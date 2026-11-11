@@ -1,6 +1,6 @@
 [package]
 name = "my-assistant"
-version = "0.2.1"
+version = "0.2.2"
 description = "A lightweight desktop assistant"
 authors = ["my-assistant"]
 edition = "2021"
@@ -40,6 +40,14 @@ windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_Graphics_
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSColor", "NSColorSpace", "NSColorSampler", "NSPasteboard", "block2"] }
+objc2-foundation = "0.3.2"
+block2 = "0.6.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "4.4", default-features = false, features = ["tokio"] }
+futures-util = "0.3"
+gtk = "0.18"
 
 [dev-dependencies]
 rand = "0.10"

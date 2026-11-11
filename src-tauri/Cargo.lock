@@ -2952,10 +2952,15 @@ dependencies = [
 
 [[package]]
 name = "my-assistant"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
+ "block2",
+ "futures-util",
+ "gtk",
  "keyring",
+ "objc2-app-kit",
+ "objc2-foundation",
  "png",
  "portable-pty",
  "rand 0.10.3",
@@ -2977,6 +2982,7 @@ dependencies = [
  "windows",
  "windows-capture",
  "windows-numerics",
+ "zbus",
  "zeroize",
 ]
 
@@ -5818,6 +5824,7 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
+ "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -7049,6 +7056,7 @@ dependencies = [
  "serde_repr",
  "sha1 0.10.7",
  "static_assertions",
+ "tokio",
  "tracing",
  "uds_windows",
  "windows-sys 0.52.0",

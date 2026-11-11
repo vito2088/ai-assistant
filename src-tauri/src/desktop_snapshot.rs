@@ -27,10 +27,15 @@ pub fn capture(display_id: usize) -> Result<DesktopFrame,String> {
     // All handles and the DIB pointer stay on this thread and are released on every exit path.
     unsafe {
         if !GetMonitorInfoW(HMONITOR(monitor.as_raw_hmonitor()), &mut info).as_bool() { return Err("无法读取显示器坐标".into()); }
-        let width=info.rcMonitor.right-info.rcMonitor.left;
-        let height=info.rcMonitor.bottom-info.rcMonitor.top;
-        let length=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)).filter(|n|*n<=512*1024*1024).ok_or("显示器尺寸超出截图限制")?;
+        capture_region(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right-info.rcMonitor.left, info.rcMonitor.bottom-info.rcMonitor.top)
+    }
+}
+
+/// Physical desktop coordinates, including monitors to the left/above the primary.
+pub fn capture_region(x: i32, y: i32, width: i32, height: i32) -> Result<DesktopFrame,String> {
+    unsafe {
         if width<=0 || height<=0 {return Err("无效显示器尺寸".into());}
+        let length=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)).filter(|n|*n<=512*1024*1024).ok_or("显示器尺寸超出截图限制")?;
         let mut resources=Bitmap {screen:GetDC(None),memory:HDC::default(),bitmap:HBITMAP::default(),previous:HGDIOBJ::default()};
         if resources.screen.0.is_null() {return Err("无法访问桌面画面".into());}
         resources.memory=CreateCompatibleDC(Some(resources.screen));
@@ -44,10 +49,10 @@ pub fn capture(display_id: usize) -> Result<DesktopFrame,String> {
         // Wait for the compositor to present any helper-window hide before the
         // copy, without relying on a throttled timer in the now-hidden WebView.
         let _=windows::Win32::Graphics::Dwm::DwmFlush();
-        BitBlt(resources.memory,0,0,width,height,Some(resources.screen),info.rcMonitor.left,info.rcMonitor.top,SRCCOPY|CAPTUREBLT).map_err(|e|e.to_string())?;
+        BitBlt(resources.memory,0,0,width,height,Some(resources.screen),x,y,SRCCOPY|CAPTUREBLT).map_err(|e|e.to_string())?;
         GdiFlush().ok().map_err(|e|e.to_string())?;
         let bytes=std::slice::from_raw_parts(bits.cast::<u8>(),length).to_vec();
-        Ok(DesktopFrame {x: info.rcMonitor.left, y: info.rcMonitor.top, width: width as u32, height: height as u32, bgra: bytes})
+        Ok(DesktopFrame {x, y, width: width as u32, height: height as u32, bgra: bytes})
     }
 }
 

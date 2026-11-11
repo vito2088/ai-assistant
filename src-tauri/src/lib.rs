@@ -20,6 +20,9 @@ mod ai_files;
 mod ai_tools;
 mod ai_workspace;
 mod capture_workspace;
+mod color_picker;
+#[cfg(windows)]
+mod color_picker_windows;
 #[cfg(windows)]
 mod desktop_snapshot;
 #[cfg(windows)]
@@ -927,6 +930,8 @@ pub fn run() {
             restore_main_position,
             persist_main_position,
             tools::tool_displays,
+            color_picker::screen_pick_color,
+            color_picker::copy_color,
             tools::native_capture_available,
             tools::start_native_capture,
             tools::configure_native_capture,

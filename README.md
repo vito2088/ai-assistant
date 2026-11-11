@@ -41,10 +41,13 @@ The unified **Reminders** tool opens a creation dialog for a countdown (with pau
 | Tools | Screenshots | Region, full screen, or previous region; pen, arrows, rectangles, ellipses, text, mosaic, and numbered markers; undo/redo, copy, save PNG, and pin images on the desktop |
 | Tools | Screen recording | Region/full-screen recording on Windows; countdown, pause/resume, draggable controls, preview, and save as MP4 |
 | Tools | Calculator | Arithmetic, parentheses, decimals, percentages, sign toggle, backspace, and the last eight calculations |
+| Tools | Color picker | Pick anywhere on screen and automatically copy `#RRGGBB`; pixel magnifier, HEX / RGB output, eight recent colors and copy again |
 | Tools | Unsaved captures | Preview, save as, and delete local capture drafts with confirmation; recover drafts after canceling a save or restarting normally |
 | Settings | — | Startup, pinning, feature visibility, interface language, model configurations, capture directories, countdown, frame rate, and cursor capture |
 
 The Tools home shows launchers and recording status. Unsaved screenshots appear only in Screenshot; videos appear only in Screen recording.
+
+Open **Tools → Color picker → Pick a color**. Select a pixel to copy its HEX value, then paste anywhere; Esc cancels without changing the clipboard. Windows uses a native multi-monitor desktop picker with a pixel magnifier: scroll up to zoom in and down to zoom out (3×–25×). macOS uses the system color sampler; Linux requires a desktop portal supporting PickColor. Visibility and ordering are configurable in the settings feature tree. See [screen color picker](docs/color-picker.md).
 
 Terminal has a session sidebar and collapsible Files/AI panels, with configurable theme, font size and scrollback. Rust handles SSH authentication and optional local system credential storage; credentials are not AI tool arguments or chat context. AI uses a separate execution channel and asks for approval of the target, directory and exact operation. The managed terminal currently supports the primary AI and API contacts, targeting Linux / POSIX remote shells. Jump hosts, MFA, Agent and CLI contact integration are planned. See [terminal usage and implementation scope](docs/terminal.md).
 

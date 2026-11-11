@@ -6,6 +6,7 @@ import { save, open } from '@tauri-apps/plugin-dialog';
 import { confirm } from './app-dialog';
 import { join } from '@tauri-apps/api/path';
 import { calculate } from './calculator';
+import { ColorPicker } from './color-picker';
 import { TimeTools } from './time-tools';
 import { captureIcon } from './capture-icons';
 import { register, unregister, unregisterAll } from '@tauri-apps/plugin-global-shortcut';
@@ -14,13 +15,14 @@ import './capture-controls.css';
 import './capture-ui.css';
 import { NativeCaptureBridge, type NativeFinished } from './native-capture-bridge';
 
-type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder';
+type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder' | 'colorPicker';
 type Display = { id: number; name: string; width: number; height: number };
 type Status = { active: boolean; startedAt: number; path: string; error: string | null; paused?: boolean };
 type Draft = { path: string; bytes: number; modified: number };
 type Preferences = { screenshotDirectory: string; recordingDirectory: string; countdown: number; fps: number; cursor: boolean; autoOcr: boolean; autoTranslate: boolean };
-const labels: Record<Section, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒' };
+const labels: Record<Section, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒', colorPicker: '取色' };
 const icons: Record<Section, string> = {
+  colorPicker: '<path d="m15 3 6 6M13 5l6 6M14 6l-9 9-1 5 5-1 9-9M4 20l-1 1"/><path d="m15 5 3-3 4 4-3 3"/>',
   reminder: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
   calculator: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8 6h8M8 10h1m6 0h1M8 14h1m6 0h1M8 18h1m6 0h1"/>',
   screenshot: '<path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4"/><rect x="7" y="7" width="10" height="10" rx="2"/>',
@@ -32,7 +34,8 @@ const delay = (ms: number) => new Promise(resolve => window.setTimeout(resolve, 
 
 export class Tools {
   section: Section | null = null;
-  private visibleSections: Section[] = ['screenshot', 'recording', 'calculator', 'reminder'];
+  private visibleSections: Section[] = ['screenshot', 'recording', 'calculator', 'reminder', 'colorPicker'];
+  private colorPicker = new ColorPicker(() => this.changed(), text => this.toast(text));
   private timeTools = new TimeTools(() => this.changed(), text => this.toast(t(text)));
 
   setVisibleSections(sections: readonly string[]) {
@@ -148,7 +151,7 @@ export class Tools {
   }
 
   private async runShortcut(kind: CaptureKind) {
-    if (this.busy || this.savingDraft || !this.shortcutsReady) return;
+    if (this.busy || this.colorPicker.picking || this.savingDraft || !this.shortcutsReady) return;
     if (kind === 'recording' && this.recording) { await this.stopRecording(); return; }
     if (!this.visibleSections.includes(kind)) { this.toast(t("请先在设置中显示此功能")); return; }
     if (kind === 'screenshot') await this.screenshot();
@@ -167,7 +170,7 @@ export class Tools {
 
   view() {
     if (!this.section) return `<div class="tools-page"><section class="tools-content"><div class="tool-launchers" aria-label="${h("常用工具")}">${this.visibleSections.map(section => `<button class="tool-launcher" data-action="tool-open" data-section="${section}"><span class="tool-launcher-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[section]}</svg>${section === 'recording' && this.recording ? '<span class="recording-dot"></span>' : ''}</span><span>${h(labels[section])}</span></button>`).join('')}</div>${this.recording ? `<div class="tool-recording-banner"><span><span class="recording-dot"></span>${h("正在录屏")} <time class="recording-time">${this.elapsed()}</time></span><button data-action="tool-stop-recording" ${this.busy ? 'disabled' : ''}>${this.busy ? t("保存中…") : t("停止并保存")}</button></div>` : ''}</section></div>`;
-    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[this.section])}</span></div><section class="tools-content">${this.section === 'reminder' ? this.timeTools.view() : this.section === 'calculator' ? this.calculatorView() : this.captureView()}</section></div>`;
+    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[this.section])}</span></div><section class="tools-content">${this.section === 'colorPicker' ? this.colorPicker.view() : this.section === 'reminder' ? this.timeTools.view() : this.section === 'calculator' ? this.calculatorView() : this.captureView()}</section></div>`;
   }
 
   afterRender() { this.timeTools.afterRender(); }
@@ -233,11 +236,16 @@ export class Tools {
     if (action === 'tool-home') { this.showHome(); this.changed(); }
     else if (action === 'tool-open') {
       const section = button.dataset.section;
-      if (section === 'calculator' || section === 'screenshot' || section === 'recording' || section === 'reminder') {
+      if (section === 'calculator' || section === 'screenshot' || section === 'recording' || section === 'reminder' || section === 'colorPicker') {
         if (!this.visibleSections.includes(section)) return true;
         this.section = section; this.error = ''; this.changed();
       }
-    } else if (action === 'tool-calc') this.press(button.dataset.key ?? '');
+    } else if (action === 'tool-pick-color') {
+      if (!this.visibleSections.includes('colorPicker')) return true;
+      if (this.busy || this.recording) { this.toast(t('请先完成当前截图或录屏')); return true; }
+      await this.colorPicker.pick();
+    } else if (action === 'tool-copy-color') await this.colorPicker.copy(button.dataset.hex ?? '');
+    else if (action === 'tool-calc') this.press(button.dataset.key ?? '');
     else if (action === 'tool-history') {
       const item = this.history[Number(button.dataset.index)];
       if (item) { this.expression = item.result; this.result = item.result; this.calculationError = ''; this.changed(); }

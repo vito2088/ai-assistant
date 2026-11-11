@@ -3,7 +3,7 @@ export const featureGroups = [
   { id: 'document', label: '文档', children: [{ id: 'todo', label: '待办' }, { id: 'note', label: '速记' }] },
   { id: 'workbench', label: '工作台', children: [{ id: 'project', label: '项目' }, { id: 'app', label: '应用' }] },
   { id: 'terminal', label: '终端', children: [{ id: 'terminalSessions', label: '本地终端与 SSH' }] },
-  { id: 'tools', label: '工具', children: [{ id: 'screenshot', label: '截图' }, { id: 'recording', label: '录屏' }, { id: 'calculator', label: '计算器' }, { id: 'reminder', label: '提醒' }] },
+  { id: 'tools', label: '工具', children: [{ id: 'screenshot', label: '截图' }, { id: 'recording', label: '录屏' }, { id: 'calculator', label: '计算器' }, { id: 'reminder', label: '提醒' }, { id: 'colorPicker', label: '取色' }] },
 ] as const;
 
 export type FeatureGroup = typeof featureGroups[number]['id'];

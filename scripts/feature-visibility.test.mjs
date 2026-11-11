@@ -42,6 +42,7 @@ test('existing users and invalid preferences retain available features', () => {
   assert.equal(restored.todo, false);
   assert.equal(restored.note, true);
   assert.equal(restored.recording, true);
+  assert.equal(restored.colorPicker, true);
   assert.equal(Object.hasOwn(restored, 'unknown'), false);
 });
 

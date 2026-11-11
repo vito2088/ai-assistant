@@ -16,7 +16,7 @@ function fixture(handler) {
     invoke: async (command, args) => { calls.push({command,args}); return handler?.(command,args) ?? (command === 'list_capture_drafts' ? [] : undefined); },
     captureKinds: ['screenshot', 'recording'], captureIcon: () => '',
     NativeCaptureBridge: class { constructor(hooks) { this.hooks = hooks; } },
-    TimeTools: class {}, CaptureShortcuts: class { values = {}; errors = {}; busy = false; },
+    TimeTools: class {}, ColorPicker: class {}, CaptureShortcuts: class { values = {}; errors = {}; busy = false; },
   };
   const exports = {};
   vm.runInNewContext(code, {exports, require: () => api, window: {setTimeout}, document: {}, DOMException, URL, clearInterval});

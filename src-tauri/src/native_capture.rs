@@ -2445,7 +2445,7 @@ unsafe fn copy_image(hwnd: HWND, image: &Image) -> Result<(), String> {
     }
     Ok(())
 }
-unsafe fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
+pub(super) unsafe fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
     let bytes = text
         .encode_utf16()
         .chain(Some(0))
