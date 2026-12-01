@@ -6,7 +6,9 @@ import { save, open } from '@tauri-apps/plugin-dialog';
 import { confirm } from './app-dialog';
 import { join } from '@tauri-apps/api/path';
 import { calculate } from './calculator';
+import { captureTextPreferences } from './capture-preferences';
 import { ColorPicker } from './color-picker';
+import { DrawingTool } from './drawing';
 import { TimeTools } from './time-tools';
 import { captureIcon } from './capture-icons';
 import { register, unregister, unregisterAll } from '@tauri-apps/plugin-global-shortcut';
@@ -15,14 +17,17 @@ import './capture-controls.css';
 import './capture-ui.css';
 import { NativeCaptureBridge, type NativeFinished } from './native-capture-bridge';
 
-type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder' | 'colorPicker';
+type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder' | 'colorPicker' | 'drawing';
+type Launcher = Section | 'screenOff';
 type Display = { id: number; name: string; width: number; height: number };
 type Status = { active: boolean; startedAt: number; path: string; error: string | null; paused?: boolean };
 type Draft = { path: string; bytes: number; modified: number };
 type Preferences = { screenshotDirectory: string; recordingDirectory: string; countdown: number; fps: number; cursor: boolean; autoOcr: boolean; autoTranslate: boolean };
-const labels: Record<Section, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒', colorPicker: '取色' };
-const icons: Record<Section, string> = {
+const labels: Record<Launcher, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒', colorPicker: '取色', screenOff: '一键灭屏', drawing: '绘画' };
+const icons: Record<Launcher, string> = {
+  screenOff: '<path d="M17 16h3a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H6M3 7v8a1 1 0 0 0 1 1h9m-1 0v4m-4 0h8M3 3l18 18"/>',
   colorPicker: '<path d="m15 3 6 6M13 5l6 6M14 6l-9 9-1 5 5-1 9-9M4 20l-1 1"/><path d="m15 5 3-3 4 4-3 3"/>',
+  drawing: '<path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 1.2-3.6A1.4 1.4 0 0 1 16 15h2a3 3 0 0 0 3-3c0-5-4-9-9-9Z"/><path stroke-width="3" d="M7.5 12h.01M9.5 7.8h.01M14 7.5h.01M17.5 10.5h.01"/>',
   reminder: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
   calculator: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8 6h8M8 10h1m6 0h1M8 14h1m6 0h1M8 18h1m6 0h1"/>',
   screenshot: '<path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4"/><rect x="7" y="7" width="10" height="10" rx="2"/>',
@@ -30,16 +35,26 @@ const icons: Record<Section, string> = {
 };
 const esc = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const message = (error: unknown) => t(error instanceof Error ? error.message : String(error));
+const systemToolError = (error: unknown) => {
+  const text = message(error);
+  return /^command \w+ not found$/i.test(text) ? t('应用界面与运行版本不一致，请完全退出并重新启动小助手。') : text;
+};
 const delay = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
 export class Tools {
   section: Section | null = null;
-  private visibleSections: Section[] = ['screenshot', 'recording', 'calculator', 'reminder', 'colorPicker'];
+  private visibleSections: Launcher[] = ['screenshot', 'recording', 'calculator', 'reminder', 'colorPicker', 'drawing'];
   private colorPicker = new ColorPicker(() => this.changed(), text => this.toast(text));
+  private drawing = new DrawingTool(async blob => {
+    const path = await this.choosePath('png', t('绘画'), '');
+    if (!path) return false;
+    await this.exportBlob(blob, path);
+    return true;
+  }, text => this.toast(text));
   private timeTools = new TimeTools(() => this.changed(), text => this.toast(t(text)));
 
   setVisibleSections(sections: readonly string[]) {
-    this.visibleSections = sections.filter((section): section is Section => Object.hasOwn(icons, section));
+    this.visibleSections = sections.filter((section): section is Launcher => Object.hasOwn(icons, section));
     if (this.section && !this.visibleSections.includes(this.section)) this.showHome();
   }
   private native: boolean | null = null;
@@ -60,6 +75,7 @@ export class Tools {
   private hideHelper = true;
   private helperBeforeCapture: {visible:boolean;minimized:boolean;focused:boolean} | null = null;
   private busy = false;
+  private screenOffPending = false;
   private error = '';
   private expression = '';
   private result = '0';
@@ -74,6 +90,7 @@ export class Tools {
   private timer: number | undefined;
   private nativePollBusy = false;
   private preferences: Preferences = { screenshotDirectory: '', recordingDirectory: '', countdown: 3, fps: 30, cursor: true, autoOcr: false, autoTranslate: false };
+  private savingTextPreferences = false;
   private drafts: Draft[] = [];
   private overlaySource = '';
   private savingDraft = false;
@@ -97,12 +114,12 @@ export class Tools {
   get backendNative() { return this.native; }
 
   async reloadSettings() {
-    if (this.busy || this.recording || this.savingDraft || this.shortcuts.busy) return false;
+    if (this.busy || this.recording || this.savingDraft || this.savingTextPreferences || this.shortcuts.busy) return false;
     const [preferences, shortcuts] = await Promise.all([
       invoke<string | null>('get_setting', { key: 'capture_preferences' }),
       invoke<string | null>('get_setting', { key: 'capture_shortcuts' }),
     ]);
-    this.preferences = { screenshotDirectory: '', recordingDirectory: '', countdown: 3, fps: 30, cursor: true, autoOcr: false, autoTranslate: false, ...JSON.parse(preferences ?? '{}') };
+    this.loadPreferences(preferences);
     await this.shortcuts.initialize(shortcuts);
     this.shortcutsReady = true;
     return true;
@@ -112,7 +129,7 @@ export class Tools {
     try { await this.timeTools.initialize(); } catch (error) { this.toast(message(error)); }
     try {
       const saved = await invoke<string | null>('get_setting', { key: 'capture_preferences' });
-      if (saved) this.preferences = { ...this.preferences, ...JSON.parse(saved) };
+      this.loadPreferences(saved);
       await this.refreshDrafts();
     } catch (error) { this.toast(t("读取捕获设置失败：{0}", [message(error)])); }
     await listen<{path: string; pinned?: boolean}>('capture-finished', event => { void this.finishScreenshot(event.payload.path, event.payload.pinned).catch(error => this.report(error)); });
@@ -169,19 +186,41 @@ export class Tools {
   }
 
   view() {
-    if (!this.section) return `<div class="tools-page"><section class="tools-content"><div class="tool-launchers" aria-label="${h("常用工具")}">${this.visibleSections.map(section => `<button class="tool-launcher" data-action="tool-open" data-section="${section}"><span class="tool-launcher-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[section]}</svg>${section === 'recording' && this.recording ? '<span class="recording-dot"></span>' : ''}</span><span>${h(labels[section])}</span></button>`).join('')}</div>${this.recording ? `<div class="tool-recording-banner"><span><span class="recording-dot"></span>${h("正在录屏")} <time class="recording-time">${this.elapsed()}</time></span><button data-action="tool-stop-recording" ${this.busy ? 'disabled' : ''}>${this.busy ? t("保存中…") : t("停止并保存")}</button></div>` : ''}</section></div>`;
-    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[this.section])}</span></div><section class="tools-content">${this.section === 'colorPicker' ? this.colorPicker.view() : this.section === 'reminder' ? this.timeTools.view() : this.section === 'calculator' ? this.calculatorView() : this.captureView()}</section></div>`;
+    if (!this.section) {
+      const launchers = this.visibleSections.map(section => {
+        const action = section === 'screenOff'
+          ? `data-action="tool-screen-off" title="${h('关闭显示器并保持电脑运行。移动鼠标或按键可亮屏。')}"`
+          : `data-action="tool-open" data-section="${section}"`;
+        return `<button type="button" class="tool-launcher" ${action}><span class="tool-launcher-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[section]}</svg>${section === 'recording' && this.recording ? '<span class="recording-dot"></span>' : ''}</span><span>${h(labels[section])}</span></button>`;
+      }).join('');
+      return `<div class="tools-page"><section class="tools-content"><div class="tool-launchers" aria-label="${h("常用工具")}">${launchers}</div>${this.recording ? `<div class="tool-recording-banner"><span><span class="recording-dot"></span>${h("正在录屏")} <time class="recording-time">${this.elapsed()}</time></span><button data-action="tool-stop-recording" ${this.busy ? 'disabled' : ''}>${this.busy ? t("保存中…") : t("停止并保存")}</button></div>` : ''}</section></div>`;
+    }
+    const section = this.section;
+    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[section])}</span></div><section class="tools-content" ${section === 'drawing' ? 'data-drawing-slot data-scroll-key="drawing"' : ''}>${this.sectionView(section)}</section></div>`;
   }
 
-  afterRender() { this.timeTools.afterRender(); }
+  private sectionView(section: Section) {
+    switch (section) {
+      case 'colorPicker': return this.colorPicker.view();
+      case 'reminder': return this.timeTools.view();
+      case 'calculator': return this.calculatorView();
+      case 'drawing': return '';
+      default: return this.captureView();
+    }
+  }
+
+  afterRender() {
+    this.timeTools.afterRender();
+    this.drawing.mount(document.querySelector<HTMLElement>('[data-drawing-slot]'));
+  }
 
   showHome() { this.timeTools.close(); this.section = null; this.error = ''; }
 
   settingsView(kind?: CaptureKind) {
-    const translateSetting = `<div class="capture-auto-ocr"><div><strong>${h('截图后自动显示译文')} <span class="settings-ai-badge" title="${h('需要 AI 模型')}">AI</span></strong><p class="tool-hint">${h('开启后自动翻译并显示译文，不会连带打开识别原文；关闭后可点击工具栏的「翻译」。仅发送识别文字，中文译英文、英文译中文，需启用 AI 并选中模型。')}</p></div><label class="switch"><input type="checkbox" id="capture-auto-translate" aria-label="${h('截图后自动显示译文')}" ${this.preferences.autoTranslate ? 'checked' : ''}><span></span></label></div>`;
-    const ocrSetting = `<div class="capture-auto-ocr"><div><strong>${h('截图后自动显示识别文字')}</strong><p class="tool-hint">${h('开启后自动显示识别原文，可在面板内点击「翻译」。关闭后，通过工具栏的「识别文字」手动打开。')}</p></div><label class="switch"><input type="checkbox" id="capture-auto-ocr" aria-label="${h('截图后自动显示识别文字')}" ${this.preferences.autoOcr ? 'checked' : ''}><span></span></label></div>`;
+    const translateSetting = `<div class="capture-auto-ocr capture-auto-translation ${!this.preferences.autoOcr ? 'is-disabled' : ''}" id="capture-auto-translate-setting"><div><strong>${h('截图后自动显示译文')} <span class="settings-ai-badge" title="${h('需要 AI 模型')}">AI</span></strong><p class="tool-hint">${h('需先开启自动提取文字。开启后自动翻译识别结果并显示译文，需要启用 AI 并配置模型。')}</p></div><label class="switch"><input type="checkbox" id="capture-auto-translate" aria-label="${h('截图后自动显示译文')}" ${this.preferences.autoOcr && this.preferences.autoTranslate ? 'checked' : ''} ${!this.preferences.autoOcr || this.savingTextPreferences ? 'disabled' : ''}><span></span></label></div>`;
+    const ocrSetting = `<div class="capture-auto-ocr"><div><strong>${h('截图后自动显示识别文字')}</strong><p class="tool-hint">${h('开启后自动提取并显示文字。关闭时同时关闭自动翻译，仍可从截图工具栏手动识别文字。')}</p></div><label class="switch"><input type="checkbox" id="capture-auto-ocr" aria-label="${h('截图后自动显示识别文字')}" aria-controls="capture-auto-translate-setting" ${this.preferences.autoOcr ? 'checked' : ''} ${this.savingTextPreferences ? 'disabled' : ''}><span></span></label></div>`;
     const directory = (kind: CaptureKind) => `<label class="tool-field">${h("{0}默认保存目录", [kind === 'screenshot' ? t("截图") : t("录屏")])}<div class="capture-directory"><input readonly aria-label="${h("{0}默认保存目录", [kind === 'screenshot' ? t("截图") : t("录屏")])}" value="${esc(this.preferences[`${kind}Directory`])}" title="${esc(this.preferences[`${kind}Directory`] || t("每次选择保存位置"))}" placeholder="${h("每次选择保存位置")}"><button class="capture-icon-button directory-browse" data-action="tool-directory" data-kind="${kind}" title="${h("选择保存目录")}" aria-label="${h("选择保存目录")}">${captureIcon('folder')}</button><button class="capture-icon-button" data-action="tool-directory-clear" data-kind="${kind}" title="${h("恢复系统默认目录")}" aria-label="${h("恢复系统默认目录")}" ${this.preferences[`${kind}Directory`] ? '' : 'disabled'}>${captureIcon('clear')}</button></div></label>`;
-    const screenshot = `<section class="capture-settings" id="capture-settings-screenshot" tabindex="-1" aria-labelledby="screenshot-settings-title"><strong id="screenshot-settings-title">${h("截图设置")}</strong><p class="tool-hint">${h("完成后再选择保存位置；取消保存会保留在待保存列表。")}</p>${directory('screenshot')}${ocrSetting}${translateSetting}</section>`;
+    const screenshot = `<section class="capture-settings" id="capture-settings-screenshot" tabindex="-1" aria-labelledby="screenshot-settings-title"><strong id="screenshot-settings-title">${h("截图设置")}</strong><p class="tool-hint">${h("完成后再选择保存位置；取消保存会保留在待保存列表。")}</p>${directory('screenshot')}<div class="capture-ocr-settings" role="group" aria-label="${h('截图后自动显示识别文字')}">${ocrSetting}${translateSetting}</div></section>`;
     const recording = `<section class="capture-settings" id="capture-settings-recording" tabindex="-1" aria-labelledby="recording-settings-title"><strong id="recording-settings-title">${h("录屏设置")}</strong><p class="tool-hint">${h("完成后再选择保存位置；取消保存会保留在待保存列表。")}</p>${directory('recording')}<div class="capture-settings-row"><label class="tool-field">${h("录屏倒计时")}<select id="capture-countdown">${[0,3,5,10].map(n => `<option value="${n}" ${this.preferences.countdown === n ? 'selected' : ''}>${n === 0 ? t("关闭") : t("{0} 秒", [n])}</option>`).join('')}</select></label><label class="tool-field">${h("录屏帧率")}<select id="capture-fps">${[15,30,60].map(n => `<option value="${n}" ${this.preferences.fps === n ? 'selected' : ''}>${n} FPS</option>`).join('')}</select></label></div><label class="tool-checkbox"><input type="checkbox" id="capture-cursor" ${this.preferences.cursor ? 'checked' : ''}>${h("录屏显示鼠标指针（Windows）")}</label></section>`;
     return kind === 'screenshot' ? screenshot : kind === 'recording' ? recording : screenshot + recording;
   }
@@ -236,10 +275,19 @@ export class Tools {
     if (action === 'tool-home') { this.showHome(); this.changed(); }
     else if (action === 'tool-open') {
       const section = button.dataset.section;
-      if (section === 'calculator' || section === 'screenshot' || section === 'recording' || section === 'reminder' || section === 'colorPicker') {
-        if (!this.visibleSections.includes(section)) return true;
-        this.section = section; this.error = ''; this.changed();
+      if (section && section !== 'screenOff' && this.visibleSections.includes(section as Launcher)) {
+        this.section = section as Section; this.error = ''; this.changed();
       }
+    } else if (action === 'tool-screen-off') {
+      if (this.screenOffPending || !this.visibleSections.includes('screenOff')) return true;
+      this.screenOffPending = true;
+      try {
+        const accepted = await confirm(t('显示器将关闭，正在运行的任务会继续。移动鼠标或按键即可亮屏。'), {
+          title: t('关闭显示器？'), kind: 'warning', okLabel: t('确认灭屏'), focusCancel: true,
+        });
+        if (accepted) await invoke('turn_off_display');
+      } catch (error) { this.toast(t('灭屏失败：{0}', [systemToolError(error)])); }
+      finally { this.screenOffPending = false; }
     } else if (action === 'tool-pick-color') {
       if (!this.visibleSections.includes('colorPicker')) return true;
       if (this.busy || this.recording) { this.toast(t('请先完成当前截图或录屏')); return true; }
@@ -270,12 +318,17 @@ export class Tools {
   input(input: HTMLInputElement) {
     this.timeTools.input(input);
     if (input.id === 'capture-auto-ocr' || input.id === 'capture-auto-translate') {
-      if (input.disabled) return;
       const key = input.id === 'capture-auto-ocr' ? 'autoOcr' : 'autoTranslate';
-      const previous = this.preferences[key];
-      this.preferences[key] = input.checked; input.disabled = true;
-      void this.savePreferences().catch(error => { this.preferences[key] = previous; this.report(error); })
-        .finally(() => { input.disabled = false; this.changed(); });
+      if (input.disabled || this.savingTextPreferences || (key === 'autoTranslate' && !this.preferences.autoOcr)) {
+        input.checked = this.preferences[key]; return;
+      }
+      const previous = captureTextPreferences(this.preferences);
+      const next = captureTextPreferences({ ...this.preferences, [key]: input.checked });
+      if (next.autoOcr === this.preferences.autoOcr && next.autoTranslate === this.preferences.autoTranslate) return;
+      Object.assign(this.preferences, next);
+      this.savingTextPreferences = true; this.changed();
+      void this.savePreferences().catch(error => { Object.assign(this.preferences, previous); this.report(error); })
+        .finally(() => { this.savingTextPreferences = false; this.changed(); });
       return;
     }
     if (input.id.startsWith('capture-')) {
@@ -355,9 +408,8 @@ export class Tools {
     this.changed();
   }
 
-  private async choosePath(extension: string, label: string) {
+  private async choosePath(extension: string, label: string, directory = extension === 'png' ? this.preferences.screenshotDirectory : this.preferences.recordingDirectory) {
     const stamp = new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-');
-    const directory = extension === 'png' ? this.preferences.screenshotDirectory : this.preferences.recordingDirectory;
     const filename = `${label}-${stamp}.${extension}`;
     const path = await save({ title: t("保存{0}", [label]), defaultPath: directory ? await join(directory, filename) : filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
     return path && !/\.[^\\/.]+$/.test(path) ? `${path}.${extension}` : path;
@@ -390,6 +442,10 @@ export class Tools {
     this.toast(t('图片已复制')); this.changed();
   }
 
+  private loadPreferences(saved: string | null) {
+    const parsed = JSON.parse(saved ?? '{}');
+    this.preferences = { screenshotDirectory: '', recordingDirectory: '', countdown: 3, fps: 30, cursor: true, ...parsed, ...captureTextPreferences(parsed) };
+  }
   private savePreferences() { return invoke('set_setting', { key: 'capture_preferences', value: JSON.stringify(this.preferences) }); }
   private async saveDraft(path: string) {
     if (this.savingDraft) return;
@@ -517,7 +573,7 @@ export class Tools {
 
   private captureError(error: unknown) {
     if (error instanceof DOMException && error.name === 'NotAllowedError') return t("屏幕选择已取消或权限未允许；请允许屏幕录制后重试。");
-    return message(error);
+    return systemToolError(error);
   }
 
   private async startRecording() {

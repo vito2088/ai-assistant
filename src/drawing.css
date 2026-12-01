@@ -1,0 +1,70 @@
+.drawing-tool {
+  display: grid;
+  grid-template-rows: auto minmax(160px, 1fr) auto;
+  height: 100%;
+  gap: 12px;
+  margin-inline: auto;
+  max-width: 1000px;
+  color: #464056;
+}
+
+.drawing-toolbar, .drawing-footer, .drawing-tools, .drawing-history, .drawing-size, .drawing-color {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drawing-toolbar, .drawing-footer { gap: 10px 14px; }
+.drawing-footer { justify-content: space-between; }
+.drawing-tools, .drawing-history { gap: 4px; }
+
+.drawing-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  min-height: 32px;
+  border: 1px solid #e5e0eb;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.drawing-button svg { width: 15px; height: 15px; }
+.drawing-button:hover:not(:disabled) { background: #f3effc; }
+.drawing-button[aria-pressed="true"] { border-color: #b8aae8; background: #ebe4fc; color: #513ba6; }
+.drawing-button:disabled { opacity: .5; cursor: default; }
+.drawing-primary { padding-inline: 12px; border-color: #6d58cc; background: #6d58cc; color: #fff; }
+.drawing-primary:hover:not(:disabled) { background: #5e49bd; }
+
+.drawing-color, .drawing-size { flex-wrap: nowrap; font-size: 12px; white-space: nowrap; }
+.drawing-color input { width: 30px; height: 26px; padding: 2px; border: 1px solid #d9d3e4; border-radius: 6px; background: #fff; }
+.drawing-size input { width: 78px; accent-color: #6d58cc; }
+.drawing-size output { min-width: 34px; font-variant-numeric: tabular-nums; }
+
+.drawing-surface {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  overflow: hidden;
+  border: 1px solid #ded8e9;
+  border-radius: 12px;
+  background: #f3f0f7;
+}
+
+.drawing-surface canvas {
+  display: block;
+  width: min(100%, max(260px, calc(160vh - 370px)));
+  width: min(100cqw, 160cqh);
+  height: auto;
+  margin-inline: auto;
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.drawing-surface canvas:focus-visible { outline: 2px solid #6d58cc; outline-offset: -2px; }

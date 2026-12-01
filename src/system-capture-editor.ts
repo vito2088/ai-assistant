@@ -6,6 +6,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import './system-capture-editor.css';
 import { captureIcon } from './capture-icons';
 import { translateCaptureText } from './capture-translation';
+import { captureTextPreferences } from './capture-preferences';
 
 type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
@@ -61,6 +62,22 @@ function scale() { return { x: canvas.width / innerWidth, y: canvas.height / inn
 function point(e: PointerEvent): Point { const s = scale(); return { x: Math.max(0, Math.min(canvas.width, e.clientX * s.x)), y: Math.max(0, Math.min(canvas.height, e.clientY * s.y)) }; }
 function rect(a: Point, b: Point): Rect { return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }; }
 function inside(p: Point, r: Rect) { return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height; }
+function endpoint(kind: Kind, a: Point, p: Point, r: Rect, shift: boolean): Point {
+  if (kind !== 'arrow' && (!shift || !['rectangle','ellipse'].includes(kind))) return { x: Math.max(r.x,Math.min(r.x+r.width,p.x)), y: Math.max(r.y,Math.min(r.y+r.height,p.y)) };
+  let dx = p.x - a.x, dy = p.y - a.y;
+  if (shift && kind === 'arrow') {
+    const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4, length = Math.hypot(dx, dy);
+    dx = length * Math.cos(angle); dy = length * Math.sin(angle);
+  } else if (shift && (kind === 'rectangle' || kind === 'ellipse')) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy)); dx = dx < 0 ? -side : side; dy = dy < 0 ? -side : side;
+  }
+  let ratio = 1;
+  for (const [delta, origin, low, high] of [[dx, a.x, r.x, r.x + r.width], [dy, a.y, r.y, r.y + r.height]]) {
+    if (delta > 0) ratio = Math.min(ratio, (high - origin) / delta);
+    else if (delta < 0) ratio = Math.min(ratio, (low - origin) / delta);
+  }
+  return { x: a.x + dx * Math.max(0, ratio), y: a.y + dy * Math.max(0, ratio) };
+}
 function positionBar() {
   const container = recording ? bar : dock;
   const s = scale();
@@ -156,16 +173,25 @@ function drawMark(context: CanvasRenderingContext2D, mark: Mark) {
   } else if (mark.kind === 'step') {
     const radius = mark.width * 2 + 14; context.beginPath(); context.arc(a.x, a.y, radius, 0, Math.PI * 2); context.fill();
     context.fillStyle = '#fff'; context.font = `bold ${radius}px sans-serif`; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillText(mark.text ?? '1', a.x, a.y);
+  } else if (mark.kind === 'arrow') {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length >= 2) {
+      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+      const head = Math.min(mark.width * 3.5 + 5, length * .6), half = Math.min(mark.width * 1.65 + 1, length * .26);
+      const base = { x: b.x - head * ux, y: b.y - head * uy };
+      context.lineWidth = Math.min(mark.width, length * .2);
+      context.beginPath(); context.moveTo(a.x, a.y); context.lineTo(base.x, base.y); context.stroke();
+      context.beginPath(); context.moveTo(b.x, b.y); context.lineTo(base.x - half * uy, base.y + half * ux);
+      context.lineTo(base.x + half * uy, base.y - half * ux); context.closePath(); context.fill();
+    }
+  } else if (mark.kind === 'pen' && mark.points.length === 1) {
+    context.beginPath(); context.arc(a.x, a.y, mark.width / 2, 0, 2 * Math.PI); context.fill();
   } else {
     context.beginPath();
     if (mark.kind === 'rectangle') context.rect(r.x, r.y, r.width, r.height);
     else if (mark.kind === 'ellipse') context.ellipse(r.x + r.width / 2, r.y + r.height / 2, r.width / 2, r.height / 2, 0, 0, 2 * Math.PI);
     else {
       context.moveTo(a.x, a.y); mark.points.slice(1).forEach(p => context.lineTo(p.x, p.y));
-      if (mark.kind === 'arrow') {
-        const angle = Math.atan2(b.y - a.y, b.x - a.x), length = mark.width * 4 + 12;
-        context.moveTo(b.x - length * Math.cos(angle - .45), b.y - length * Math.sin(angle - .45)); context.lineTo(b.x, b.y); context.lineTo(b.x - length * Math.cos(angle + .45), b.y - length * Math.sin(angle + .45));
-      }
     }
     context.stroke();
   }
@@ -183,7 +209,7 @@ function paint(output = false) {
     const r = region; ctx.fillRect(0, 0, canvas.width, r.y); ctx.fillRect(0, r.y + r.height, canvas.width, canvas.height - r.y - r.height); ctx.fillRect(0, r.y, r.x, r.height); ctx.fillRect(r.x + r.width, r.y, canvas.width - r.x - r.width, r.height);
     const s = scale(); border.hidden = false; Object.assign(border.style, { left: `${r.x / s.x}px`, top: `${r.y / s.y}px`, width: `${r.width / s.x}px`, height: `${r.height / s.y}px` });
     border.innerHTML = `<span class="selection-size">${Math.round(r.width)} × ${Math.round(r.height)}</span>${['nw','n','ne','e','se','s','sw','w'].map(h => `<i class="handle ${h}" data-handle="${h}"></i>`).join('')}`;
-    border.classList.toggle('editable', tool === 'select');
+    border.classList.add('editable');
   } else border.hidden = true;
   hint.textContent = recording ? t("框选录制区域 · 拖动内部移动，边缘调整 · Enter 开始 · Esc 取消") : t("拖动框选 · V 调整选区 · Ctrl+Z 撤销 · Enter 完成 · Esc 取消");
   positionBar();
@@ -196,7 +222,7 @@ root.addEventListener('pointerdown', e => {
   if (!image || toolbar || counting || completing || (e.target as HTMLElement).closest('.capture-actions,.capture-ocr,.annotation-text,.capture-hint')) return;
   if (e.button !== 0) return;
   commitText(); invalidateOcr(); const p = point(e); const target = e.target as HTMLElement;
-  if (tool === 'select' || !region) {
+  if (tool === 'select' || !region || target.dataset.handle) {
     drag = { start: p, original: region ? { ...region } : null, operation: target.dataset.handle ?? (region && inside(p, region) ? 'move' : 'new') };
     if (drag.operation === 'new') region = { ...p, width: 0, height: 0 };
   } else if (inside(p, region)) {
@@ -210,23 +236,35 @@ root.addEventListener('pointerdown', e => {
   activePointerId = e.pointerId;
   root.setPointerCapture(e.pointerId); paint();
 });
-root.addEventListener('pointermove', e => {
+function movePointer(e: PointerEvent) {
+  if (e.pointerId !== activePointerId) return;
   if (!drag && !draft) return;
   const p = point(e);
   if (drag) {
     const r = drag.original, op = drag.operation;
-    if (op === 'new' || !r) region = rect(drag.start, p);
+    if (op === 'new' || !r) region = rect(drag.start, endpoint('rectangle', drag.start, p, {x:0,y:0,width:canvas.width,height:canvas.height}, e.shiftKey));
     else if (op === 'move') region = { ...r, x: Math.max(0, Math.min(canvas.width - r.width, r.x + p.x - drag.start.x)), y: Math.max(0, Math.min(canvas.height - r.height, r.y + p.y - drag.start.y)) };
     else { const a = { x: r.x, y: r.y }, b = { x: r.x + r.width, y: r.y + r.height }; if (op.includes('w')) a.x = p.x; if (op.includes('e')) b.x = p.x; if (op.includes('n')) a.y = p.y; if (op.includes('s')) b.y = p.y; region = rect(a, b); }
-  } else if (draft) { if (draft.kind === 'pen') draft.points.push(p); else draft.points = [draft.points[0], p]; }
+  } else if (draft && region) {
+    const end = endpoint(draft.kind, draft.points[0], p, region, e.shiftKey);
+    if (draft.kind === 'pen') draft.points.push(end); else draft.points = [draft.points[0], end];
+  }
   paint();
-});
+}
+root.addEventListener('pointermove', movePointer);
 function release(e: PointerEvent) {
   // Toolbar pointerup events must preserve their buttons until click fires.
   if (e.pointerId !== activePointerId) return;
+  if (e.type === 'pointerup') movePointer(e);
   activePointerId = null;
   if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
-  drag = null; if (draft) { marks.push(draft); redo = []; draft = null; }
+  if (e.type === 'pointercancel') { if (drag) region = drag.original; draft = null; }
+  drag = null;
+  if (draft) {
+    const a = draft.points[0], b = draft.points.at(-1)!;
+    const visible = draft.kind === 'pen' || (draft.kind === 'arrow' ? Math.hypot(b.x-a.x,b.y-a.y)>=2 : Math.abs(b.x-a.x)>=1 && Math.abs(b.y-a.y)>=1);
+    if (visible) { marks.push(draft); redo = []; } draft = null;
+  }
   if (region && (region.width < 2 || region.height < 2)) region = null;
   renderBar(); paint(); scheduleOcr();
 }
@@ -321,12 +359,23 @@ async function action(a: string) {
   renderBar(); paint();
   if (['full', 'last', 'undo', 'redo'].includes(a)) scheduleOcr();
 }
-root.addEventListener('click', e => { const a = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do; if (a) void action(a).catch(error => { hint.textContent = String(error); }); });
+root.addEventListener('click', e => {
+  let a = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
+  if (a === tool && tool !== 'select') a = 'select';
+  if (a) void action(a).catch(error => { hint.textContent = String(error); });
+});
 bar.addEventListener('change', e => { const el = e.target as HTMLInputElement; if (el.id === 'color') color = el.value; if (el.id === 'width') thickness = Number(el.value); });
 document.addEventListener('keydown', e => {
   if (!sessionId) return;
   if ((e.target as HTMLElement).closest('.capture-ocr') && e.key !== 'Escape') return;
   if (e.target === textInput) { if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); commitText(); renderBar(); paint(); scheduleOcr(); } return; }
+  if (tool === 'select' && region && !drag && !draft && !e.ctrlKey && !e.metaKey && ['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(e.key)) {
+    e.preventDefault(); const step = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    region = {...region,x:Math.max(0,Math.min(canvas.width-region.width,region.x+dx)),y:Math.max(0,Math.min(canvas.height-region.height,region.y+dy))};
+    paint(); scheduleOcr(); return;
+  }
   let a = '';
   if (e.key === 'Escape') {
     a = 'cancel';
@@ -348,11 +397,12 @@ async function startSession(session: CaptureSession) {
     try {
       const saved = await invoke<string | null>('get_setting', { key: 'capture_preferences' });
       const preferences = JSON.parse(saved ?? '{}');
-      autoOcr = preferences?.autoOcr === true;
+      const textPreferences = captureTextPreferences(preferences);
+      autoOcr = textPreferences.autoOcr;
       const features = await invoke<string | null>('get_setting', { key: 'feature_visibility' });
       aiEnabled = JSON.parse(features ?? '{}')?.aiChat !== false;
-      autoTranslate = preferences?.autoTranslate === true && aiEnabled;
-    } catch { autoOcr = false; }
+      autoTranslate = textPreferences.autoTranslate && aiEnabled;
+    } catch { autoOcr = false; autoTranslate = false; }
   }
   if (sessionId !== session.id) return;
   textInput.placeholder = t('输入文字，Ctrl+Enter 确认');

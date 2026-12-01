@@ -6,6 +6,7 @@ type ConfirmOptions = {
   kind?: 'info' | 'warning' | 'error';
   okLabel?: string;
   cancelLabel?: string;
+  focusCancel?: boolean;
   destructive?: boolean;
 };
 type Request = {
@@ -24,7 +25,7 @@ let active: Active | null = null;
 
 /** Async application confirmation. Repeated clicks must never run an action twice. */
 export function confirm(message: string, options: ConfirmOptions = {}): Promise<boolean> {
-  const key = JSON.stringify([message, options.title, options.kind, options.okLabel, options.cancelLabel, options.destructive]);
+  const key = JSON.stringify([message, options.title, options.kind, options.okLabel, options.cancelLabel, options.focusCancel, options.destructive]);
   if (active?.key === key || queue.some(request => request.key === key)) return Promise.resolve(false);
   return new Promise(resolve => {
     queue.push({ message, options, key, resolve });
@@ -62,7 +63,7 @@ function showNext() {
   cancel.textContent = options.cancelLabel ?? t('取消');
   accept.textContent = options.okLabel ?? t('确认');
   dialog.querySelector('[data-confirm-close]')!.setAttribute('aria-label', t('关闭'));
-  const initialFocus = options.destructive ? cancel : accept;
+  const initialFocus = options.focusCancel || options.destructive ? cancel : accept;
   const state: Active = { ...request, dialog, previousFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null, lastFocus: initialFocus };
   active = state;
   cancel.addEventListener('click', () => finish(state, false));

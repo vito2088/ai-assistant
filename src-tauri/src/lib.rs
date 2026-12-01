@@ -25,6 +25,7 @@ mod color_picker;
 mod color_picker_windows;
 #[cfg(windows)]
 mod desktop_snapshot;
+mod display_power;
 #[cfg(windows)]
 mod native_capture;
 #[cfg(windows)]
@@ -930,6 +931,7 @@ pub fn run() {
             restore_main_position,
             persist_main_position,
             tools::tool_displays,
+            display_power::turn_off_display,
             color_picker::screen_pick_color,
             color_picker::copy_color,
             tools::native_capture_available,

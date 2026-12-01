@@ -33,6 +33,89 @@ pub struct Mark {
     pub width: f32,
     pub text: String,
 }
+impl Mark {
+    pub fn visible(&self) -> bool {
+        let (Some(a), Some(b)) = (self.points.first(), self.points.last()) else {
+            return false;
+        };
+        match self.tool {
+            Tool::Arrow => (b.0 - a.0).hypot(b.1 - a.1) >= 2.0,
+            Tool::Rectangle | Tool::Ellipse | Tool::Mosaic => {
+                (b.0 - a.0).abs() >= 1.0 && (b.1 - a.1).abs() >= 1.0
+            }
+            Tool::Select => false,
+            _ => true,
+        }
+    }
+}
+
+/// Snap before clipping, then shorten along the same ray to preserve the angle/aspect ratio.
+pub fn endpoint(
+    tool: Tool,
+    start: (f32, f32),
+    p: (f32, f32),
+    bounds: Selection,
+    shift: bool,
+) -> (f32, f32) {
+    if tool != Tool::Arrow && (!shift || !matches!(tool, Tool::Rectangle | Tool::Ellipse)) {
+        return (
+            p.0.clamp(bounds.x as f32, (bounds.x + bounds.width) as f32),
+            p.1.clamp(bounds.y as f32, (bounds.y + bounds.height) as f32),
+        );
+    }
+    let (mut dx, mut dy) = (p.0 - start.0, p.1 - start.1);
+    if shift {
+        if tool == Tool::Arrow {
+            let angle =
+                (dy.atan2(dx) / std::f32::consts::FRAC_PI_4).round() * std::f32::consts::FRAC_PI_4;
+            let length = dx.hypot(dy);
+            dx = length * angle.cos();
+            dy = length * angle.sin();
+        } else if matches!(tool, Tool::Rectangle | Tool::Ellipse) {
+            let side = dx.abs().max(dy.abs());
+            dx = if dx < 0.0 { -side } else { side };
+            dy = if dy < 0.0 { -side } else { side };
+        }
+    }
+    let mut ratio = 1.0_f32;
+    for (delta, origin, low, high) in [
+        (
+            dx,
+            start.0,
+            bounds.x as f32,
+            (bounds.x + bounds.width) as f32,
+        ),
+        (
+            dy,
+            start.1,
+            bounds.y as f32,
+            (bounds.y + bounds.height) as f32,
+        ),
+    ] {
+        if delta > 0.0 {
+            ratio = ratio.min((high - origin) / delta);
+        } else if delta < 0.0 {
+            ratio = ratio.min((low - origin) / delta);
+        }
+    }
+    (start.0 + dx * ratio.max(0.0), start.1 + dy * ratio.max(0.0))
+}
+
+fn arrow_head(a: (f32, f32), b: (f32, f32), width: f32) -> Option<[(f32, f32); 3]> {
+    let length = (b.0 - a.0).hypot(b.1 - a.1);
+    if length < 2.0 {
+        return None;
+    }
+    let (ux, uy) = ((b.0 - a.0) / length, (b.1 - a.1) / length);
+    let head = (width * 3.5 + 5.0).min(length * 0.6);
+    let half = (width * 1.65 + 1.0).min(length * 0.26);
+    let base = (b.0 - head * ux, b.1 - head * uy);
+    Some([
+        b,
+        (base.0 - half * uy, base.1 + half * ux),
+        (base.0 + half * uy, base.1 - half * ux),
+    ])
+}
 #[derive(Default)]
 pub struct History {
     pub marks: Vec<Mark>,
@@ -260,28 +343,54 @@ pub unsafe fn draw_mark(
             );
         }
         Tool::Pen | Tool::Arrow => {
-            for pair in mark.points.windows(2) {
-                target.DrawLine(
-                    point(pair[0].0 - offset.0, pair[0].1 - offset.1),
-                    point(pair[1].0 - offset.0, pair[1].1 - offset.1),
-                    &ink,
-                    mark.width,
+            let factory = target.GetFactory().map_err(|e| e.to_string())?;
+            let style = factory
+                .CreateStrokeStyle(
+                    &D2D1_STROKE_STYLE_PROPERTIES {
+                        startCap: D2D1_CAP_STYLE_ROUND,
+                        endCap: D2D1_CAP_STYLE_ROUND,
+                        lineJoin: D2D1_LINE_JOIN_ROUND,
+                        ..Default::default()
+                    },
                     None,
-                );
-            }
+                )
+                .map_err(|e| e.to_string())?;
             if mark.tool == Tool::Arrow {
-                let angle = (b.1 - a.1).atan2(b.0 - a.0);
-                let length = mark.width * 4.0 + 12.0;
-                for delta in [-0.45, 0.45] {
+                if let Some([tip, left, right]) = arrow_head(a, b, mark.width) {
                     target.DrawLine(
-                        point(b.0, b.1),
-                        point(
-                            b.0 - length * (angle + delta).cos(),
-                            b.1 - length * (angle + delta).sin(),
-                        ),
+                        point(a.0, a.1),
+                        point((left.0 + right.0) / 2.0, (left.1 + right.1) / 2.0),
+                        &ink,
+                        mark.width.min((b.0 - a.0).hypot(b.1 - a.1) * 0.2),
+                        &style,
+                    );
+                    let path = factory.CreatePathGeometry().map_err(|e| e.to_string())?;
+                    let sink = path.Open().map_err(|e| e.to_string())?;
+                    sink.BeginFigure(point(tip.0, tip.1), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(point(left.0, left.1));
+                    sink.AddLine(point(right.0, right.1));
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close().map_err(|e| e.to_string())?;
+                    target.FillGeometry(&path, &ink, None);
+                }
+            } else {
+                if mark.points.len() == 1 {
+                    target.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: point(a.0, a.1),
+                            radiusX: mark.width / 2.0,
+                            radiusY: mark.width / 2.0,
+                        },
+                        &ink,
+                    );
+                }
+                for pair in mark.points.windows(2) {
+                    target.DrawLine(
+                        point(pair[0].0 - offset.0, pair[0].1 - offset.1),
+                        point(pair[1].0 - offset.0, pair[1].1 - offset.1),
                         &ink,
                         mark.width,
-                        None,
+                        &style,
                     );
                 }
             }
@@ -413,27 +522,172 @@ pub unsafe fn render(frame: &DesktopFrame, s: Selection, marks: &[Mark]) -> Resu
 mod tests {
     use super::*;
     #[test]
+    fn constrained_marks_keep_angles_and_aspect_ratio_at_selection_edges() {
+        let r = Selection {
+            x: 10,
+            y: 20,
+            width: 100,
+            height: 80,
+        };
+        let square = endpoint(Tool::Rectangle, (60.0, 60.0), (150.0, 70.0), r, true);
+        assert_eq!(square, (100.0, 100.0));
+        let circle = endpoint(Tool::Ellipse, (60.0, 60.0), (-50.0, 50.0), r, true);
+        assert_eq!(circle, (20.0, 20.0));
+        let diagonal = endpoint(Tool::Arrow, (60.0, 60.0), (200.0, 180.0), r, true);
+        assert!((diagonal.0 - 100.0).abs() < 0.01 && (diagonal.1 - 100.0).abs() < 0.01);
+        let horizontal = endpoint(Tool::Arrow, (60.0, 60.0), (100.0, 65.0), r, true);
+        assert!((horizontal.1 - 60.0).abs() < 0.01);
+        for tool in [
+            Tool::Pen,
+            Tool::Arrow,
+            Tool::Rectangle,
+            Tool::Ellipse,
+            Tool::Mosaic,
+        ] {
+            let p = endpoint(tool, (60.0, 60.0), (500.0, -500.0), r, false);
+            assert!(p.0 >= 10.0 && p.0 <= 110.0 && p.1 >= 19.999 && p.1 <= 100.0);
+        }
+    }
+    #[test]
+    fn arrow_heads_stay_proportional_and_empty_shapes_do_not_enter_history() {
+        for end in [
+            (4.0, 0.0),
+            (-4.0, 0.0),
+            (0.0, 4.0),
+            (3.0, -3.0),
+            (100.0, 80.0),
+        ] {
+            let [tip, left, right] = arrow_head((0.0, 0.0), end, 12.0).unwrap();
+            let length = end.0.hypot(end.1);
+            assert_eq!(tip, end);
+            for p in [left, right] {
+                assert!((p.0 - tip.0).hypot(p.1 - tip.1) < length);
+            }
+        }
+        for tool in [Tool::Arrow, Tool::Rectangle, Tool::Ellipse, Tool::Mosaic] {
+            let mark = Mark {
+                tool,
+                points: vec![(10.0, 10.0), (10.0, 10.0)],
+                color: 0,
+                width: 4.0,
+                text: String::new(),
+            };
+            assert!(!mark.visible());
+        }
+    }
+    #[test]
+    fn export_renders_solid_arrowheads_without_short_arrow_spikes() {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+            let frame = DesktopFrame {
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 150,
+                bgra: [255, 255, 255, 255].repeat(200 * 150),
+            };
+            let selection = Selection {
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 150,
+            };
+            let mark = |a, b, width| Mark {
+                tool: Tool::Arrow,
+                points: vec![a, b],
+                color: 0x00ff00,
+                width,
+                text: String::new(),
+            };
+            let image =
+                render(&frame, selection, &[mark((70.0, 60.0), (170.0, 60.0), 4.0)]).unwrap();
+            let pixel = |image: &Image, x: usize, y: usize| {
+                image.bgra[(y * 200 + x) * 4..(y * 200 + x) * 4 + 3].to_vec()
+            };
+            assert_eq!(pixel(&image, 158, 63), [0, 255, 0]);
+            let short = render(
+                &frame,
+                selection,
+                &[mark((50.0, 100.0), (54.0, 100.0), 12.0)],
+            )
+            .unwrap();
+            assert_eq!(pixel(&short, 40, 100), [255, 255, 255]);
+            assert!(short
+                .bgra
+                .chunks_exact(4)
+                .any(|p| p[0] < 200 && p[1] == 255 && p[2] < 200));
+            CoUninitialize();
+        }
+    }
+    #[test]
     fn annotated_export_keeps_crop_coordinates_and_renders_every_tool() {
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
-            let frame = DesktopFrame { x: -400, y: 100, width: 320, height: 220, bgra: [32, 96, 192, 255].repeat(320*220) };
-            let selection = Selection { x: 40, y: 20, width: 240, height: 180 };
-            for tool in [Tool::Pen, Tool::Arrow, Tool::Rectangle, Tool::Ellipse, Tool::Text, Tool::Step] {
-                let mark = Mark {tool, points: vec![(70.0, 60.0), (200.0, 150.0)], color: 0x00ff00, width: 4.0, text: "原生 Test 1".into()};
+            let frame = DesktopFrame {
+                x: -400,
+                y: 100,
+                width: 320,
+                height: 220,
+                bgra: [32, 96, 192, 255].repeat(320 * 220),
+            };
+            let selection = Selection {
+                x: 40,
+                y: 20,
+                width: 240,
+                height: 180,
+            };
+            for tool in [
+                Tool::Pen,
+                Tool::Arrow,
+                Tool::Rectangle,
+                Tool::Ellipse,
+                Tool::Text,
+                Tool::Step,
+            ] {
+                let mark = Mark {
+                    tool,
+                    points: vec![(70.0, 60.0), (200.0, 150.0)],
+                    color: 0x00ff00,
+                    width: 4.0,
+                    text: "原生 Test 1".into(),
+                };
                 let image = render(&frame, selection, &[mark]).unwrap();
-                assert_eq!((image.width,image.height),(240,180));
-                assert_eq!(&image.bgra[..4], &[32,96,192,255], "background offset: {tool:?}");
-                assert!(image.bgra.chunks_exact(4).any(|p|p[1]>150 && p[0]<25 && p[2]<25), "missing mark: {tool:?}");
-                assert!(image.bgra.chunks_exact(4).all(|p|p[3]==255));
+                assert_eq!((image.width, image.height), (240, 180));
+                assert_eq!(
+                    &image.bgra[..4],
+                    &[32, 96, 192, 255],
+                    "background offset: {tool:?}"
+                );
+                assert!(
+                    image
+                        .bgra
+                        .chunks_exact(4)
+                        .any(|p| p[1] > 150 && p[0] < 25 && p[2] < 25),
+                    "missing mark: {tool:?}"
+                );
+                assert!(image.bgra.chunks_exact(4).all(|p| p[3] == 255));
             }
             let mut gradient = frame;
-            for (i,p) in gradient.bgra.chunks_exact_mut(4).enumerate() {p[0]=(i%320)as u8; p[1]=(i/320)as u8;}
-            let mark = Mark {tool:Tool::Mosaic,points:vec![(70.0,60.0),(200.0,150.0)],color:0,width:4.0,text:String::new()};
-            let mosaic = render(&gradient,selection,&[mark]).unwrap();
-            let at = ((65-20)*240+(75-40))*4;
-            assert_eq!(&mosaic.bgra[at..at+4],&mosaic.bgra[at+4..at+8]);
-            assert_ne!(&mosaic.bgra[at..at+4],&crop(&gradient,selection).unwrap().bgra[at..at+4]);
+            for (i, p) in gradient.bgra.chunks_exact_mut(4).enumerate() {
+                p[0] = (i % 320) as u8;
+                p[1] = (i / 320) as u8;
+            }
+            let mark = Mark {
+                tool: Tool::Mosaic,
+                points: vec![(70.0, 60.0), (200.0, 150.0)],
+                color: 0,
+                width: 4.0,
+                text: String::new(),
+            };
+            let mosaic = render(&gradient, selection, &[mark]).unwrap();
+            let at = ((65 - 20) * 240 + (75 - 40)) * 4;
+            assert_eq!(&mosaic.bgra[at..at + 4], &mosaic.bgra[at + 4..at + 8]);
+            assert_ne!(
+                &mosaic.bgra[at..at + 4],
+                &crop(&gradient, selection).unwrap().bgra[at..at + 4]
+            );
             CoUninitialize();
         }
     }

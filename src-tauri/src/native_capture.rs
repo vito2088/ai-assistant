@@ -93,6 +93,41 @@ impl Selection {
             && p.0 < (self.x + self.width) as i32
             && p.1 < (self.y + self.height) as i32
     }
+    fn edges(self, p: (i32, i32), padding: i32) -> u8 {
+        let (left, top, right, bottom) = (
+            self.x as i32,
+            self.y as i32,
+            (self.x + self.width) as i32,
+            (self.y + self.height) as i32,
+        );
+        if p.0 < left - padding
+            || p.0 > right + padding
+            || p.1 < top - padding
+            || p.1 > bottom + padding
+        {
+            return 0;
+        }
+        // On tiny selections pick the nearest edge, never both opposite edges.
+        let horizontal = if (p.0 - left).abs().min((p.0 - right).abs()) <= padding {
+            if (p.0 - left).abs() <= (p.0 - right).abs() {
+                1
+            } else {
+                2
+            }
+        } else {
+            0
+        };
+        let vertical = if (p.1 - top).abs().min((p.1 - bottom).abs()) <= padding {
+            if (p.1 - top).abs() <= (p.1 - bottom).abs() {
+                4
+            } else {
+                8
+            }
+        } else {
+            0
+        };
+        horizontal | vertical
+    }
     fn rect(self) -> D2D_RECT_F {
         area(
             self.x as f32,
@@ -116,6 +151,9 @@ enum Action {
     Step,
     Color,
     Width,
+    ColorChoice(u32),
+    WidthChoice(u8),
+    CustomColor,
     Undo,
     Redo,
     Pin,
@@ -167,7 +205,11 @@ impl Action {
             Self::Pause => "pause",
             Self::Stop => "stop",
             Self::CopyText | Self::CopyTranslation => "copy",
-            Self::Color | Self::Width => "",
+            Self::Color
+            | Self::Width
+            | Self::ColorChoice(_)
+            | Self::WidthChoice(_)
+            | Self::CustomColor => "",
         }
     }
     fn label(self, o: &Options) -> &str {
@@ -193,8 +235,9 @@ impl Action {
             ),
             Self::Mosaic => ("马赛克 (M)", "Mosaic (M)", "Mosaico (M)"),
             Self::Step => ("序号 (N)", "Number (N)", "Número (N)"),
-            Self::Color => ("标注颜色", "Color", "Color"),
-            Self::Width => ("线条粗细", "Line width", "Grosor"),
+            Self::Color | Self::ColorChoice(_) => ("标注颜色", "Color", "Color"),
+            Self::Width | Self::WidthChoice(_) => ("线条粗细", "Line width", "Grosor"),
+            Self::CustomColor => ("自定义颜色", "Custom color", "Color personalizado"),
             Self::Undo => ("撤销 Ctrl+Z", "Undo Ctrl+Z", "Deshacer Ctrl+Z"),
             Self::Redo => (
                 "重做 Ctrl+Shift+Z",
@@ -244,6 +287,18 @@ enum DragKind {
     New,
     Move,
     Resize(u8),
+}
+fn drag_cursor(kind: DragKind) -> PCWSTR {
+    match kind {
+        DragKind::New => IDC_CROSS,
+        DragKind::Move => IDC_SIZEALL,
+        DragKind::Resize(bits) => match bits {
+            1 | 2 => IDC_SIZEWE,
+            4 | 8 => IDC_SIZENS,
+            5 | 10 => IDC_SIZENWSE,
+            _ => IDC_SIZENESW,
+        },
+    }
 }
 struct Drag {
     start: (i32, i32),
@@ -358,22 +413,41 @@ impl Renderer {
             radiusY: 9.0 * s.scale,
         };
         let selected = a.tool().is_some_and(|t| t == s.tool)
-            || a == Action::Pause && s.recording.as_ref().is_some_and(|r| r.paused);
+            || a == Action::Pause && s.recording.as_ref().is_some_and(|r| r.paused)
+            || matches!(a, Action::Color | Action::Width) && s.style_open
+            || matches!(a, Action::ColorChoice(c) if c == s.color)
+            || matches!(a, Action::WidthChoice(w) if w as f32 == s.width);
         let enabled = s.enabled(a);
+        let pressed = s.pressed == Some(a) && s.hover == Some(a) && enabled;
         if a == Action::Done {
+            self.accent.SetColor(&editor::color(if pressed {
+                0x5142b3
+            } else if s.hover == Some(a) {
+                0x6253c8
+            } else {
+                0x7164d7
+            }));
             self.accent.SetOpacity(if enabled { 1.0 } else { 0.35 });
             self.target.FillRoundedRectangle(&rounded, &self.accent);
             self.accent.SetOpacity(1.0);
+            self.accent.SetColor(&editor::color(0x7164d7));
         } else if a == Action::Stop {
-            self.tint.SetColor(&editor::color(if s.hover == Some(a) {
+            self.tint.SetColor(&editor::color(if pressed {
+                0xefc6d1
+            } else if s.hover == Some(a) {
                 0xf9dde5
             } else {
                 0xfcecef
             }));
             self.target.FillRoundedRectangle(&rounded, &self.tint);
-        } else if selected || s.hover == Some(a) {
-            self.tint
-                .SetColor(&editor::color(if selected { 0xe4ddff } else { 0xece9fb }));
+        } else if selected || s.hover == Some(a) && enabled {
+            self.tint.SetColor(&editor::color(if pressed {
+                0xd2c6f6
+            } else if selected {
+                0xe4ddff
+            } else {
+                0xece9fb
+            }));
             self.target.FillRoundedRectangle(&rounded, &self.tint);
             if selected {
                 self.border.SetColor(&editor::color(0xc8bbfa));
@@ -388,14 +462,19 @@ impl Renderer {
             0xc45d72
         } else if selected {
             0x5746c3
-        } else if s.hover == Some(a) {
+        } else if s.hover == Some(a) && enabled {
             0x6555c9
         } else {
             0x71778a
         }));
         self.ink.SetOpacity(if enabled { 1.0 } else { 0.35 });
-        if a == Action::Color {
-            self.accent.SetColor(&editor::color(s.color));
+        if a == Action::Color || matches!(a, Action::ColorChoice(_)) {
+            let rgb = if let Action::ColorChoice(c) = a {
+                c
+            } else {
+                s.color
+            };
+            self.accent.SetColor(&editor::color(rgb));
             self.target.FillEllipse(
                 &D2D1_ELLIPSE {
                     point: point((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0),
@@ -404,9 +483,33 @@ impl Renderer {
                 },
                 &self.accent,
             );
+            self.target.DrawEllipse(
+                &D2D1_ELLIPSE {
+                    point: point((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0),
+                    radiusX: 7.0 * s.scale,
+                    radiusY: 7.0 * s.scale,
+                },
+                &self.border,
+                s.scale,
+                None,
+            );
             self.accent.SetColor(&editor::color(0x7164d7));
-        } else if a == Action::Width {
-            self.label(&format!("{}", s.width as u32), r);
+        } else if a == Action::Width || matches!(a, Action::WidthChoice(_)) {
+            let width = if let Action::WidthChoice(w) = a {
+                w as f32
+            } else {
+                s.width
+            };
+            self.target.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: point((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0),
+                    radiusX: width * s.scale / 2.0 + 1.0,
+                    radiusY: width * s.scale / 2.0 + 1.0,
+                },
+                &self.ink,
+            );
+        } else if a == Action::CustomColor {
+            self.label("+", r);
         } else {
             let name = if a == Action::Done && s.options.kind == Kind::Recording
                 || a == Action::Pause && s.recording.as_ref().is_some_and(|r| r.paused)
@@ -570,9 +673,8 @@ impl Renderer {
                 ] {
                     self.target.FillRectangle(&a, &self.mask);
                 }
-                self.target
-                    .DrawRectangle(&r, &self.ink, 2.0 * s.scale, None);
-                if s.tool == Tool::Select {
+                self.target.DrawRectangle(&r, &self.accent, s.scale, None);
+                if s.drag.is_none() {
                     for (x, y) in [
                         (r.left, r.top),
                         ((r.left + r.right) / 2.0, r.top),
@@ -590,7 +692,7 @@ impl Renderer {
                             6.0 * s.scale,
                         );
                         self.target.FillRectangle(&a, &self.paper);
-                        self.target.DrawRectangle(&a, &self.ink, s.scale, None);
+                        self.target.DrawRectangle(&a, &self.accent, s.scale, None);
                     }
                 }
                 let size = area(
@@ -663,6 +765,19 @@ impl Renderer {
                     .DrawRoundedRectangle(&rounded, &self.border, s.scale, None);
                 for (a, r) in s.buttons() {
                     self.button(s, a, r);
+                }
+                if s.style_open {
+                    let rect = D2D1_ROUNDED_RECT {
+                        rect: s.style_rect(),
+                        radiusX: 10.0 * s.scale,
+                        radiusY: 10.0 * s.scale,
+                    };
+                    self.target.FillRoundedRectangle(&rect, &self.paper);
+                    self.target
+                        .DrawRoundedRectangle(&rect, &self.border, s.scale, None);
+                    for (a, r) in s.style_buttons() {
+                        self.button(s, a, r);
+                    }
                 }
             }
             let hint_w = (900.0 * s.scale).min(w - 16.0);
@@ -780,6 +895,8 @@ struct CaptureUi {
     ocr_error: String,
     notice: Option<String>,
     hover: Option<Action>,
+    pressed: Option<Action>,
+    style_open: bool,
     counting: Option<u32>,
     toolbar: bool,
     recording: Option<RecordingStatus>,
@@ -913,6 +1030,65 @@ impl CaptureUi {
             ),
         ]
     }
+    fn style_rect(&self) -> D2D_RECT_F {
+        let bar = self.toolbar_rect();
+        let width = (268.0 * self.scale).min(self.frame.width as f32 - 16.0);
+        let height = 80.0 * self.scale;
+        let anchor = self
+            .buttons()
+            .into_iter()
+            .find(|(a, _)| *a == Action::Color)
+            .map_or(bar.left, |(_, r)| r.left);
+        let x = anchor.clamp(8.0, (self.frame.width as f32 - width - 8.0).max(8.0));
+        let y = if bar.bottom + height + 16.0 * self.scale <= self.frame.height as f32 {
+            bar.bottom + 8.0 * self.scale
+        } else {
+            (bar.top - height - 8.0 * self.scale).max(8.0)
+        };
+        area(x, y, width, height)
+    }
+    fn style_buttons(&self) -> Vec<(Action, D2D_RECT_F)> {
+        let r = self.style_rect();
+        let step = ((r.right - r.left - 16.0 * self.scale) / 9.0).min(28.0 * self.scale);
+        let mut buttons = [
+            0xff4d5a, 0xffa629, 0xf4d03f, 0x35b779, 0x3989ef, 0x8b62d9, 0x242738, 0xffffff,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            (
+                Action::ColorChoice(c),
+                area(
+                    r.left + 8.0 * self.scale + i as f32 * step,
+                    r.top + 8.0 * self.scale,
+                    step - 2.0 * self.scale,
+                    26.0 * self.scale,
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+        buttons.push((
+            Action::CustomColor,
+            area(
+                r.left + 8.0 * self.scale + 8.0 * step,
+                r.top + 8.0 * self.scale,
+                step - 2.0 * self.scale,
+                26.0 * self.scale,
+            ),
+        ));
+        for (i, w) in [2, 4, 8, 12].into_iter().enumerate() {
+            buttons.push((
+                Action::WidthChoice(w),
+                area(
+                    r.left + 8.0 * self.scale + i as f32 * 36.0 * self.scale,
+                    r.top + 44.0 * self.scale,
+                    30.0 * self.scale,
+                    26.0 * self.scale,
+                ),
+            ));
+        }
+        buttons
+    }
     fn dual_result(&self) -> bool {
         self.translate && self.options.auto_ocr && self.options.auto_translate
     }
@@ -945,11 +1121,16 @@ impl CaptureUi {
         let h = ((if self.dual_result() { 324.0 } else { 184.0 }) * self.scale)
             .min(self.frame.height as f32 - 100.0 * self.scale);
         let x = bar.left.min(self.frame.width as f32 - w - 8.0).max(8.0);
-        let below = bar.bottom + 8.0 * self.scale;
+        let style = if self.style_open {
+            self.style_rect()
+        } else {
+            bar
+        };
+        let below = bar.bottom.max(style.bottom) + 8.0 * self.scale;
         let y = if below + h < self.frame.height as f32 {
             below
         } else {
-            (bar.top - h - 8.0 * self.scale).max(60.0 * self.scale)
+            (bar.top.min(style.top) - h - 8.0 * self.scale).max(60.0 * self.scale)
         };
         area(x, y, w, h)
     }
@@ -993,10 +1174,17 @@ impl CaptureUi {
         buttons
     }
     fn action_at(&self, p: (i32, i32)) -> Option<Action> {
+        if self.counting.is_some() || self.drag.is_some() || self.draft.is_some() {
+            return None;
+        }
         let buttons = if self.toolbar {
             self.toolbar_buttons()
+        } else if self.style_open && hit(self.style_rect(), p) {
+            self.style_buttons()
         } else if self.panel_open && hit(self.panel_rect(), p) {
             self.panel_buttons()
+        } else if self.text_edit.is_some() {
+            return None;
         } else {
             self.buttons()
         };
@@ -1007,7 +1195,10 @@ impl CaptureUi {
     }
     fn cursor_at(&self, p: (i32, i32)) -> PCWSTR {
         // Keep the drawing cursor while captured, even when a drag crosses the toolbar.
-        if self.drag.is_some() || self.draft.is_some() {
+        if let Some(d) = &self.drag {
+            return drag_cursor(d.kind);
+        }
+        if self.draft.is_some() {
             return IDC_CROSS;
         }
         if self.counting.is_some() {
@@ -1027,8 +1218,20 @@ impl CaptureUi {
                 IDC_ARROW
             };
         }
-        if hit(self.toolbar_rect(), p) || (self.panel_open && hit(self.panel_rect(), p)) {
+        if hit(self.toolbar_rect(), p)
+            || (self.panel_open && hit(self.panel_rect(), p))
+            || (self.style_open && hit(self.style_rect(), p))
+        {
             return IDC_ARROW;
+        }
+        if let Some(r) = self.selection {
+            let bits = r.edges(p, (6.0 * self.scale) as i32);
+            if bits != 0 {
+                return drag_cursor(DragKind::Resize(bits));
+            }
+            if self.tool == Tool::Select && r.contains(p) {
+                return IDC_SIZEALL;
+            }
         }
         IDC_CROSS
     }
@@ -1054,7 +1257,7 @@ impl CaptureUi {
                 )
                 .into();
         }
-        self.options.tr("拖动框选 · V 调整 · Ctrl+Z 撤销 · Enter 完成 · Esc 取消","Drag to select · V adjust · Ctrl+Z undo · Enter finish · Esc cancel","Arrastra para seleccionar · V ajustar · Ctrl+Z deshacer · Enter finalizar · Esc cancelar").into()
+        self.options.tr("拖动框选 · 方向键微调 · Shift 约束绘制 · Ctrl+Z 撤销 · Enter 复制","Drag to select · Arrow keys nudge · Shift constrain · Ctrl+Z undo · Enter copy","Arrastra para seleccionar · Flechas ajustar · Shift restringir · Ctrl+Z deshacer · Enter copiar").into()
     }
     unsafe fn repaint(&self, hwnd: HWND) {
         let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1090,10 +1293,9 @@ impl CaptureUi {
         let _ = KillTimer(Some(hwnd), OCR_TIMER);
     }
     unsafe fn schedule_ocr(&self, hwnd: HWND) {
-        if self.options.kind == Kind::Screenshot
+        if self.options.automatic_ocr().is_some()
             && !self.panel_dismissed
             && self.selection.is_some()
-            && (self.options.auto_ocr || (self.options.auto_translate && self.options.ai_enabled))
         {
             SetTimer(Some(hwnd), OCR_TIMER, 450, None);
         }
@@ -1403,8 +1605,20 @@ impl CaptureUi {
         self.notice = None;
         if let Some(tool) = action.tool() {
             self.tool = tool;
+            self.style_open = tool != Tool::Select;
+            self.update_panel(hwnd)?;
             self.repaint(hwnd);
             return Ok(());
+        }
+        if !matches!(
+            action,
+            Action::Color
+                | Action::Width
+                | Action::ColorChoice(_)
+                | Action::WidthChoice(_)
+                | Action::CustomColor
+        ) {
+            self.style_open = false;
         }
         match action {
             Action::Full => {
@@ -1424,7 +1638,13 @@ impl CaptureUi {
                     self.schedule_ocr(hwnd);
                 }
             }
-            Action::Color => {
+            Action::Color | Action::Width => {
+                self.style_open = !self.style_open;
+                self.update_panel(hwnd)?;
+            }
+            Action::ColorChoice(color) => self.color = color,
+            Action::WidthChoice(width) => self.width = width as f32,
+            Action::CustomColor => {
                 let mut c = CHOOSECOLORW {
                     lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
                     hwndOwner: hwnd,
@@ -1440,15 +1660,6 @@ impl CaptureUi {
                 if ChooseColorW(&mut c).as_bool() {
                     let n = c.rgbResult.0;
                     self.color = ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255);
-                }
-            }
-            Action::Width => {
-                self.width = if self.width == 2.0 {
-                    4.0
-                } else if self.width == 4.0 {
-                    8.0
-                } else {
-                    2.0
                 }
             }
             Action::Undo => {
@@ -1603,12 +1814,20 @@ impl CaptureUi {
     }
     unsafe fn pointer_down(&mut self, hwnd: HWND, p: (i32, i32)) -> Result<(), String> {
         let _ = SetFocus(Some(hwnd));
-        if self.toolbar {
-            for (a, r) in self.toolbar_buttons() {
-                if hit(r, p) {
-                    return self.act(hwnd, a);
-                }
+        if self.counting.is_some() {
+            return Ok(());
+        }
+        self.commit_text(hwnd);
+        if let Some(action) = self.action_at(p) {
+            if self.enabled(action) {
+                self.pressed = Some(action);
+                self.hover = Some(action);
+                SetCapture(hwnd);
+                self.repaint(hwnd);
             }
+            return Ok(());
+        }
+        if self.toolbar {
             if p.0 < (182.0 * self.scale) as i32 {
                 let _ = ReleaseCapture();
                 SendMessageW(
@@ -1620,46 +1839,25 @@ impl CaptureUi {
             }
             return Ok(());
         }
-        if self.counting.is_some() {
+        if hit(self.toolbar_rect(), p)
+            || self.panel_open && hit(self.panel_rect(), p)
+            || self.style_open && hit(self.style_rect(), p)
+        {
             return Ok(());
         }
-        self.commit_text(hwnd);
-        if self.panel_open {
-            for (a, r) in self.panel_buttons() {
-                if hit(r, p) {
-                    return self.act(hwnd, a);
-                }
-            }
-            if hit(self.panel_rect(), p) {
-                return Ok(());
-            }
-        }
-        for (a, r) in self.buttons() {
-            if hit(r, p) {
-                return self.act(hwnd, a);
-            }
-        }
-        self.edit_changed(hwnd);
+        self.style_open = false;
+        self.hover = None;
+        self.update_panel(hwnd)?;
         self.notice = None;
-        if self.tool == Tool::Select || self.selection.is_none() {
+        let edges = self
+            .selection
+            .map_or(0, |r| r.edges(p, (6.0 * self.scale) as i32));
+        if self.tool == Tool::Select || self.selection.is_none() || edges != 0 {
+            self.edit_changed(hwnd);
             let original = self.selection;
             let kind = original.map_or(DragKind::New, |r| {
-                let d = (6.0 * self.scale) as i32;
-                let mut bits = 0;
-                if (p.0 - r.x as i32).abs() < d {
-                    bits |= 1;
-                }
-                if (p.0 - (r.x + r.width) as i32).abs() < d {
-                    bits |= 2;
-                }
-                if (p.1 - r.y as i32).abs() < d {
-                    bits |= 4;
-                }
-                if (p.1 - (r.y + r.height) as i32).abs() < d {
-                    bits |= 8;
-                }
-                if bits != 0 {
-                    DragKind::Resize(bits)
+                if edges != 0 {
+                    DragKind::Resize(edges)
                 } else if r.contains(p) {
                     DragKind::Move
                 } else {
@@ -1675,6 +1873,7 @@ impl CaptureUi {
                 kind,
             });
         } else if self.selection.is_some_and(|r| r.contains(p)) {
+            self.edit_changed(hwnd);
             if self.tool == Tool::Text {
                 return self.begin_text(hwnd, p);
             }
@@ -1703,15 +1902,35 @@ impl CaptureUi {
                 self.draft = Some(mark);
             }
         }
-        SetCapture(hwnd);
+        if self.drag.is_some() || self.draft.is_some() {
+            SetCapture(hwnd);
+        }
         self.repaint(hwnd);
         Ok(())
     }
     unsafe fn pointer_move(&mut self, hwnd: HWND, p: (i32, i32)) {
+        let shift = (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
         if let Some(d) = &self.drag {
             self.selection = match (d.kind, d.original) {
                 (DragKind::New, _) | (_, None) => {
-                    Selection::between(d.start, p, self.frame.width, self.frame.height)
+                    let end = editor::endpoint(
+                        Tool::Rectangle,
+                        (d.start.0 as f32, d.start.1 as f32),
+                        (p.0 as f32, p.1 as f32),
+                        Selection {
+                            x: 0,
+                            y: 0,
+                            width: self.frame.width,
+                            height: self.frame.height,
+                        },
+                        shift,
+                    );
+                    Selection::between(
+                        d.start,
+                        (end.0.round() as i32, end.1.round() as i32),
+                        self.frame.width,
+                        self.frame.height,
+                    )
                 }
                 (DragKind::Move, Some(r)) => Some(Selection {
                     x: (r.x as i32 + p.0 - d.start.0).clamp(0, (self.frame.width - r.width) as i32)
@@ -1744,9 +1963,18 @@ impl CaptureUi {
             };
             self.repaint(hwnd);
         } else if let Some(m) = self.draft.as_mut() {
-            let p = (
-                p.0.clamp(0, self.frame.width as i32) as f32,
-                p.1.clamp(0, self.frame.height as i32) as f32,
+            let bounds = self.selection.unwrap_or(Selection {
+                x: 0,
+                y: 0,
+                width: self.frame.width,
+                height: self.frame.height,
+            });
+            let p = editor::endpoint(
+                m.tool,
+                *m.points.first().unwrap(),
+                (p.0 as f32, p.1 as f32),
+                bounds,
+                shift,
             );
             if m.tool == Tool::Pen {
                 if m.points.len() < 50_000
@@ -1769,18 +1997,54 @@ impl CaptureUi {
             }
         }
     }
-    unsafe fn pointer_up(&mut self, hwnd: HWND, p: (i32, i32)) {
+    unsafe fn pointer_up(&mut self, hwnd: HWND, p: (i32, i32)) -> Result<(), String> {
+        if let Some(pressed) = self.pressed.take() {
+            self.hover = self.action_at(p);
+            let _ = ReleaseCapture();
+            if self.hover == Some(pressed) {
+                let action = if pressed
+                    .tool()
+                    .is_some_and(|t| t == self.tool && t != Tool::Select)
+                {
+                    Action::Select
+                } else {
+                    pressed
+                };
+                self.act(hwnd, action)?;
+            }
+            self.repaint(hwnd);
+            return Ok(());
+        }
         if self.drag.is_some() || self.draft.is_some() {
             self.pointer_move(hwnd, p);
-            self.drag = None;
+            if let Some(d) = self.drag.take() {
+                if self.selection.is_none() && !matches!(d.kind, DragKind::New) {
+                    self.selection = d.original;
+                }
+            }
             if let Some(m) = self.draft.take() {
-                self.history.push(m);
+                if m.visible() {
+                    self.history.push(m);
+                }
             }
             let _ = ReleaseCapture();
             self.schedule_ocr(hwnd);
             let _ = self.update_panel(hwnd);
             self.repaint(hwnd);
         }
+        Ok(())
+    }
+    unsafe fn cancel_gesture(&mut self, hwnd: HWND) {
+        self.pressed = None;
+        self.draft = None;
+        if let Some(d) = self.drag.take() {
+            self.selection = d.original;
+        }
+        self.hover = None;
+        let _ = ReleaseCapture();
+        self.schedule_ocr(hwnd);
+        let _ = self.update_panel(hwnd);
+        self.repaint(hwnd);
     }
 }
 
@@ -1899,12 +2163,28 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            s.pointer_up(hwnd, p);
+            if let Err(e) = s.pointer_up(hwnd, p) {
+                s.notice = Some(e);
+                s.repaint(hwnd);
+            }
             s.update_cursor(p);
             LRESULT(0)
         }
+        WM_CAPTURECHANGED => {
+            if s.pressed.is_some() || s.drag.is_some() || s.draft.is_some() {
+                s.cancel_gesture(hwnd);
+            }
+            LRESULT(0)
+        }
         WM_LBUTTONDBLCLK => {
-            if !s.toolbar && s.selection.is_some_and(|r| r.contains(p)) {
+            if !s.toolbar
+                && s.tool == Tool::Select
+                && s.action_at(p).is_none()
+                && !hit(s.toolbar_rect(), p)
+                && !(s.style_open && hit(s.style_rect(), p))
+                && !(s.panel_open && hit(s.panel_rect(), p))
+                && s.selection.is_some_and(|r| r.contains(p))
+            {
                 if let Err(e) = s.act(hwnd, Action::Done) {
                     s.notice = Some(e);
                     s.repaint(hwnd);
@@ -1915,10 +2195,48 @@ unsafe extern "system" fn procedure(
         WM_KEYDOWN => {
             let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
             let shift = (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+            if wparam.0 == 27 && (s.pressed.is_some() || s.drag.is_some() || s.draft.is_some()) {
+                s.cancel_gesture(hwnd);
+                return LRESULT(0);
+            }
+            if wparam.0 == 27 && s.style_open {
+                s.style_open = false;
+                let _ = s.update_panel(hwnd);
+                s.repaint(hwnd);
+                return LRESULT(0);
+            }
             if wparam.0 == 27 && s.counting.is_some() {
                 s.counting = None;
                 let _ = KillTimer(Some(hwnd), COUNTDOWN);
                 s.repaint(hwnd);
+                return LRESULT(0);
+            }
+            if !ctrl
+                && s.tool == Tool::Select
+                && !s.toolbar
+                && s.counting.is_none()
+                && s.drag.is_none()
+                && s.pressed.is_none()
+                && (0x25..=0x28).contains(&wparam.0)
+            {
+                if let Some(r) = s.selection {
+                    let step = if shift { 10 } else { 1 };
+                    let (dx, dy) = match wparam.0 {
+                        0x25 => (-step, 0),
+                        0x26 => (0, -step),
+                        0x27 => (step, 0),
+                        _ => (0, step),
+                    };
+                    s.selection = Some(Selection {
+                        x: (r.x as i32 + dx).clamp(0, (s.frame.width - r.width) as i32) as u32,
+                        y: (r.y as i32 + dy).clamp(0, (s.frame.height - r.height) as i32) as u32,
+                        ..r
+                    });
+                    s.edit_changed(hwnd);
+                    s.schedule_ocr(hwnd);
+                    let _ = s.update_panel(hwnd);
+                    s.repaint(hwnd);
+                }
                 return LRESULT(0);
             }
             let action = match wparam.0 {
@@ -1950,7 +2268,21 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
-        WM_RBUTTONUP | WM_CLOSE => {
+        WM_RBUTTONUP => {
+            if s.drag.is_some() || s.draft.is_some() || s.pressed.is_some() {
+                s.cancel_gesture(hwnd);
+            } else if s.style_open || s.tool != Tool::Select {
+                s.style_open = false;
+                s.tool = Tool::Select;
+                s.hover = None;
+                let _ = s.update_panel(hwnd);
+                s.repaint(hwnd);
+            } else {
+                s.close(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
             s.close(hwnd);
             LRESULT(0)
         }
@@ -1971,10 +2303,11 @@ unsafe extern "system" fn procedure(
                 }
                 OCR_TIMER => {
                     let _ = KillTimer(Some(hwnd), OCR_TIMER);
-                    let tr = s.options.auto_translate && s.options.ai_enabled;
-                    if let Err(e) = s.ocr(hwnd, tr) {
-                        s.notice = Some(e);
-                        s.repaint(hwnd);
+                    if let Some(translate) = s.options.automatic_ocr() {
+                        if let Err(e) = s.ocr(hwnd, translate) {
+                            s.notice = Some(e);
+                            s.repaint(hwnd);
+                        }
                     }
                 }
                 CLOCK => {
@@ -2114,6 +2447,8 @@ pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResul
             ocr_error: String::new(),
             notice: None,
             hover: None,
+            pressed: None,
+            style_open: false,
             counting: None,
             toolbar: false,
             recording: None,
@@ -2156,7 +2491,13 @@ pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResul
             (&disabled as *const i32).cast(),
             4,
         );
-        let _ = SetWindowDisplayAffinity(window.0, WDA_EXCLUDEFROMCAPTURE);
+        // Let desktop QA inspect this native surface in debug builds. Release builds
+        // always exclude it so it cannot appear in an ongoing screen recording.
+        if !(cfg!(debug_assertions)
+            && std::env::var("MY_ASSISTANT_CAPTURE_UI_TEST").as_deref() == Ok("1"))
+        {
+            let _ = SetWindowDisplayAffinity(window.0, WDA_EXCLUDEFROMCAPTURE);
+        }
         service::attach(&app, &options, window.0);
         let scale = (GetDpiForWindow(window.0) as f32 / 96.0).max(1.0);
         state.get_mut().scale = scale;
@@ -2461,6 +2802,29 @@ pub(super) unsafe fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selection_edges_are_bounded_and_tiny_regions_choose_one_edge() {
+        let r = Selection {
+            x: 100,
+            y: 100,
+            width: 200,
+            height: 100,
+        };
+        assert_eq!(r.edges((100, 20), 6), 0);
+        assert_eq!(r.edges((400, 100), 6), 0);
+        assert_eq!(r.edges((98, 98), 6), 5);
+        assert_eq!(r.edges((302, 202), 6), 10);
+        assert_eq!(r.edges((200, 150), 6), 0);
+        assert_eq!(r.edges((200, 100), 6), 4);
+        let tiny = Selection {
+            x: 100,
+            y: 100,
+            width: 4,
+            height: 4,
+        };
+        assert_eq!(tiny.edges((100, 100), 6), 5);
+        assert_eq!(tiny.edges((104, 104), 6), 10);
+    }
     #[test]
     fn reverse_drag_clamps_and_rejects_tiny() {
         assert_eq!(

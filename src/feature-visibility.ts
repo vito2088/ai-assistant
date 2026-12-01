@@ -3,13 +3,18 @@ export const featureGroups = [
   { id: 'document', label: '文档', children: [{ id: 'todo', label: '待办' }, { id: 'note', label: '速记' }] },
   { id: 'workbench', label: '工作台', children: [{ id: 'project', label: '项目' }, { id: 'app', label: '应用' }] },
   { id: 'terminal', label: '终端', children: [{ id: 'terminalSessions', label: '本地终端与 SSH' }] },
-  { id: 'tools', label: '工具', children: [{ id: 'screenshot', label: '截图' }, { id: 'recording', label: '录屏' }, { id: 'calculator', label: '计算器' }, { id: 'reminder', label: '提醒' }, { id: 'colorPicker', label: '取色' }] },
+  { id: 'tools', label: '工具', children: [{ id: 'screenshot', label: '截图' }, { id: 'recording', label: '录屏' }, { id: 'calculator', label: '计算器' }, { id: 'reminder', label: '提醒' }, { id: 'colorPicker', label: '取色' }, { id: 'screenOff', label: '一键灭屏' }, { id: 'drawing', label: '绘画' }] },
 ] as const;
 
 export type FeatureGroup = typeof featureGroups[number]['id'];
 export type Feature = typeof featureGroups[number]['children'][number]['id'];
 export type FeatureVisibility = Record<Feature, boolean>;
 export type FeaturePage = FeatureGroup | 'settings';
+
+const isWindows = /\bWindows\b/.test(globalThis.navigator?.userAgent ?? '');
+export function isFeatureAvailable(id: Feature): boolean {
+  return id !== 'screenOff' || isWindows;
+}
 
 export function parseVisibility(saved: string | null): FeatureVisibility {
   let value: Record<string, unknown> = {};
@@ -18,13 +23,17 @@ export function parseVisibility(saved: string | null): FeatureVisibility {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) value = parsed as Record<string, unknown>;
   } catch { /* Missing or damaged preferences keep all features available. */ }
   if (typeof value.timer === 'boolean') value.reminder = typeof value.reminder === 'boolean' ? value.reminder || value.timer : value.timer;
+  const previousTools = featureGroups.find(group => group.id === 'tools')!.children.filter(child => child.id !== 'screenOff' && child.id !== 'drawing');
+  const previousToolsHidden = previousTools.every(child => value[child.id] === false);
+  if (typeof value.screenOff !== 'boolean' && previousToolsHidden) value.screenOff = false;
+  if (typeof value.drawing !== 'boolean' && previousToolsHidden && (!isWindows || value.screenOff === false)) value.drawing = false;
   return Object.fromEntries(featureGroups.flatMap(group => group.children.map(child =>
     [child.id, typeof value[child.id] === 'boolean' ? value[child.id] : true],
   ))) as FeatureVisibility;
 }
 
 export function groupState(visibility: FeatureVisibility, id: FeatureGroup) {
-  const children = featureGroups.find(group => group.id === id)!.children;
+  const children = featureGroups.find(group => group.id === id)!.children.filter(child => isFeatureAvailable(child.id));
   const count = children.filter(child => visibility[child.id]).length;
   return { checked: count === children.length, partial: count > 0 && count < children.length, visible: count > 0 };
 }
@@ -32,8 +41,9 @@ export function groupState(visibility: FeatureVisibility, id: FeatureGroup) {
 export function setFeatureVisible(visibility: FeatureVisibility, id: string, checked: boolean): FeatureVisibility {
   const next = { ...visibility };
   const group = featureGroups.find(group => group.id === id);
-  if (group) for (const child of group.children) next[child.id] = checked;
-  else if (Object.hasOwn(next, id)) next[id as Feature] = checked;
+  if (group) {
+    for (const child of group.children) if (isFeatureAvailable(child.id)) next[child.id] = checked;
+  } else if (Object.hasOwn(next, id)) next[id as Feature] = checked;
   return next;
 }
 

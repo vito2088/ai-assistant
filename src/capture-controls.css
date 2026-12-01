@@ -19,6 +19,8 @@
 .capture-icon-button.primary { background: var(--capture-accent); color: white; }
 .capture-icon-button.primary:hover { background: #6255cc; }
 .capture-icon-button.danger:hover { background: #fcecef; color: #c45d72; }
+.capture-icon-button:enabled:active { background: #d2c6f6; color: #5746c3; border-color: #b9a9ee; }
+.capture-icon-button.primary:enabled:active { background: #5142b3; color: white; }
 .capture-icon-button:focus-visible { outline: 2px solid #8a8df1; outline-offset: 2px; }
 .capture-icon-button:disabled { opacity: .35; cursor: default; }
 .capture-icon-button:disabled:hover { background: transparent; color: var(--capture-muted); }

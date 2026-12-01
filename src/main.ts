@@ -6,14 +6,13 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { confirm as confirmDialog, keepConfirmationOnTop } from './app-dialog';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
-import './style.css';
 import './sidebar.css';
 import { Tools } from './tools';
 import { Ai } from './ai';
 import { TerminalWorkspace } from './terminal';
 import { openSettingsEditor, type SettingsDocument } from './settings-editor';
 import { parseFeatureOrder, orderedGroups, moveFeature, type FeatureOrder } from './feature-order';
-import { featureGroups, parseVisibility, groupState, setFeatureVisible } from './feature-visibility';
+import { featureGroups, parseVisibility, groupState, isFeatureAvailable, setFeatureVisible } from './feature-visibility';
 
 type Mode = 'expanded' | 'icon' | 'compact';
 type Page = 'document' | 'workbench' | 'terminal' | 'tools' | 'ai' | 'settings';
@@ -48,7 +47,9 @@ app.append(appView);
 let visibility = parseVisibility(null);
 let featureOrder = parseFeatureOrder(null);
 let savingFeatureOrder = false;
-const orderedFeatures = () => orderedGroups(featureOrder);
+const orderedFeatures = () => orderedGroups(featureOrder).map(group => ({
+  ...group, children: group.children.filter(child => isFeatureAvailable(child.id)),
+}));
 const orderedPages = (): Page[] => [...orderedFeatures().filter(group=>groupState(visibility,group.id).visible).map(group=>group.id), 'settings'];
 let savingVisibility = false;
 let mode: Mode = 'expanded';
@@ -213,7 +214,7 @@ function topBar() {
       <button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button>
       <button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button>
       <button class="icon-button" data-action="minimize" title="${h("最小化")}" aria-label="${h("最小化")}">${svgIcon('minimize')}</button>
-      <button class="icon-button close-button" data-action="quit" title="${h("退出小助手")}" aria-label="${h("退出小助手")}">${svgIcon('close')}</button>
+      <button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button>
     </div>
   </header>`;
 }
@@ -361,7 +362,7 @@ function settingsSectionContent() {
     case 'general': return `<div class="settings-card language-settings"><div><strong>${h('界面语言')}</strong><p>${h('选择后立即生效，下次启动会保留')}</p></div><select id="ui-language" aria-label="${h('界面语言')}" ${savingLanguage ? 'disabled' : ''}>${languages.map(language => `<option value="${language.id}" ${language.id === getLocale() ? 'selected' : ''}>${language.name}</option>`).join('')}</select></div>
     <div class="settings-card"><div><strong>${h("开机启动")}</strong><p>${h("登录系统后自动打开小助手")}</p></div><label class="switch"><input type="checkbox" id="autostart-toggle" ${autostart ? 'checked' : ''} ${updatingAutostart ? 'disabled' : ''} /><span></span></label></div>
     <div class="settings-card"><div><strong>${h("固定并置顶")}</strong><p>${h("锁定位置，显示在普通窗口上方")}</p></div><label class="switch"><input type="checkbox" id="pin-toggle" ${pinned ? 'checked' : ''} /><span></span></label></div>
-    <div class="settings-note">${h("数据保存在本机。最小化后可点击任务栏图标恢复，也可通过系统托盘显示或退出应用。")}</div>`;
+    <div class="settings-note">${h("数据保存在本机。点击右上角 × 收起到系统托盘，小助手继续运行。托盘菜单可显示或退出应用。")}</div>`;
     case 'features': return featureSettings();
     case 'screenshot': case 'recording': return tools.settingsView(settingsSection);
     case 'shortcuts': return tools.shortcutSettingsView();
@@ -422,7 +423,7 @@ function iconView() {
 
 function compactView() {
   const remaining = todos.filter(t => !t.completed).length;
-  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${svgIcon('sparkle')}${aiBadge()}</span><span>${h("待办")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button><button class="icon-button close-button" data-action="quit" title="${h("退出小助手")}" aria-label="${h("退出小助手")}">${svgIcon('close')}</button></div></header>
+  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${svgIcon('sparkle')}${aiBadge()}</span><span>${h("待办")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button></div></header>
     <div class="compact-list scroll-area">${todos.length ? todos.map(t => `<div class="compact-row ${t.completed ? 'done' : ''}"><button class="check ${t.completed ? 'checked' : ''}" data-action="toggle-todo" data-id="${t.id}" aria-label="${t.completed ? tr("标记未完成") : tr("标记完成")}">${t.completed ? svgIcon('check') : ''}</button><span title="${esc(t.text)}">${esc(t.text)}</span><button class="row-menu" data-action="delete-todo" data-id="${t.id}" title="${h("删除待办")}" aria-label="${h("删除待办：")}${esc(t.text)}">${svgIcon('close')}</button></div>`).join('') : `<div class="compact-empty">${h("还没有待办，点击下方新增")}</div>`}</div>
     <div class="compact-foot"><button data-action="expand">${h("展开主界面")}</button><button data-action="new-todo">${h("＋ 新增")}</button><button data-action="minimize">${h("最小化")}</button></div>
     ${compactTodoOpen ? `<dialog class="compact-todo-dialog" aria-labelledby="compact-todo-title"><div class="compact-dialog-heading"><strong id="compact-todo-title">${h("新增待办")}</strong><button class="icon-button" data-action="cancel-compact-todo" title="${h("关闭")}" aria-label="${h("关闭新增待办")}" ${savingTodo ? 'disabled' : ''}>${svgIcon('close')}</button></div>${todoForm()}</dialog>` : ''}
@@ -643,7 +644,7 @@ async function runAction(action: string, button: HTMLElement) {
     case 'compact': await applyMode('compact'); break;
     case 'pin': await togglePin(); break;
     case 'minimize': await windowRef.minimize(); break;
-    case 'quit': await tools.beforeQuit(); await invoke('quit_app'); break;
+    case 'hide-to-tray': await windowRef.hide(); break;
     case 'new-todo':
       if (!visibility.todo) break;
       if (mode === 'compact') { compactTodoOpen = true; todoError = ''; render(); break; }

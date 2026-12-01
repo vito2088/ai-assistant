@@ -38,7 +38,7 @@ The unified **Reminders** tool opens a creation dialog for a countdown (with pau
 | Workspace | Projects | Save project folders and preferred editors; open with a click, search, edit, and delete |
 | Workspace | Apps | Save executable paths; launch with a click, search, edit, and delete |
 | Terminal | Local and SSH | Multiple CMD / PowerShell / system shell sessions; SSH password or private-key authentication, host fingerprint checks, SFTP browsing and file transfers, and individually approved AI commands/file reads |
-| Tools | Screenshots | Region, full screen, or previous region; pen, arrows, rectangles, ellipses, text, mosaic, and numbered markers; undo/redo, copy, save PNG, and pin images on the desktop |
+| Tools | Screenshots | Region, full screen, or previous region; eight resize handles and keyboard nudging; pen, solid arrows, rectangles, ellipses, text, mosaic, and numbered markers; inline colors/widths, Shift constraints, undo/redo, copy, save PNG, and desktop pinning |
 | Tools | Screen recording | Region/full-screen recording on Windows; countdown, pause/resume, draggable controls, preview, and save as MP4 |
 | Tools | Calculator | Arithmetic, parentheses, decimals, percentages, sign toggle, backspace, and the last eight calculations |
 | Tools | Color picker | Pick anywhere on screen and automatically copy `#RRGGBB`; pixel magnifier, HEX / RGB output, eight recent colors and copy again |
@@ -51,9 +51,13 @@ Open **Tools → Color picker → Pick a color**. Select a pixel to copy its HEX
 
 Terminal has a session sidebar and collapsible Files/AI panels, with configurable theme, font size and scrollback. Rust handles SSH authentication and optional local system credential storage; credentials are not AI tool arguments or chat context. AI uses a separate execution channel and asks for approval of the target, directory and exact operation. The managed terminal currently supports the primary AI and API contacts, targeting Linux / POSIX remote shells. Jump hosts, MFA, Agent and CLI contact integration are planned. See [terminal usage and implementation scope](docs/terminal.md).
 
-Tools provide **Screenshot, Screen recording, Calculator, and Reminders** icons. Reorder them by dragging the feature tree in Settings. Click an icon to open a tool and use the back button to return. Returning to the list does not stop recording; its icon shows a red indicator.
+Tools provide **Screenshot, Screen recording, Calculator, Reminders, Color picker, and Drawing** icons. Reorder them by dragging the feature tree in Settings. A recording continues when you return to the list, and its icon shows a red indicator.
 
-The screenshot toolbar includes text recognition and an AI-marked translation button. Results appear below the toolbar and can be copied or closed with ×. Click the toolbar button to reopen a result. Settings provides two independent options, both off by default: automatically show recognized text, and automatically show its translation after a screenshot. Enabling only translation shows only the translation; enabling only recognition shows the original text with a manual translation button that reuses the recognized text. Enabling both shows both results. With both disabled, use the toolbar manually. Once closed, a result panel will not reopen automatically during that capture.
+Open **Tools → Drawing** to sketch with a brush, eraser, line, rectangle, or ellipse. Choose a color and stroke width, undo or redo edits, and save the drawing as a local PNG. The canvas stays available when you switch tools while Assistant is running.
+
+On Windows, click **Tools → Turn off display** and confirm the action. The display switches off and the computer stays awake so apps such as Codex can keep running. Move the mouse or press a key to turn the display back on and release the power request. Windows limits how long the request can last on battery-powered Modern Standby devices. [Microsoft power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
+
+The screenshot toolbar includes text recognition and an AI-marked translation button. Results appear below the toolbar and can be copied or closed with ×. Click the toolbar button to reopen a result. In Settings, automatic translation is nested beneath automatic text recognition; both are off by default. Enable text recognition before turning on automatic translation. Turning recognition off also turns translation off and disables its switch; re-enabling recognition does not automatically restore translation. Older translation-only preferences are treated as off. Recognition alone shows the original text; enabling its translation option shows both original and translated text. Manual toolbar actions remain available when automatic display is off. Once closed, a result panel will not reopen automatically during that capture.
 
 Windows uses a Rust / Win32 / Direct2D native screenshot editor and native recording region picker, countdown and controls by default. Capture, recording and text-result surfaces share the existing light theme and SVG icon shapes. The compact recording bar separates status/timing from pause/stop controls; original and translated text have separate copy actions. Annotations, copying, saving, pins, offline OCR and AI translation are retained. Rust registers global shortcuts and opens native windows directly, even while the main JavaScript thread is busy. The old Windows capture WebView, warm-up window and trial/full selector have been removed. See the [native capture migration notes](docs/native-capture-v0.2.md).
 
@@ -86,7 +90,7 @@ Choose an installer under the release's **Assets**. `Source code` archives are n
 - **Desktop icon:** Drag to reposition and click to expand. Hover for actions to expand, add a task, pin, or open the compact list.
 - **Compact list:** View, complete, delete, and add tasks in a small window.
 - **Pinning and always-on-top mode:** Lock the window's position and keep it above ordinary windows.
-- **Minimize and tray:** Minimizing keeps the taskbar icon. The tray menu can show the window or quit; quitting finishes encoding an active recording first.
+- **Minimize and tray:** Minimizing keeps the taskbar icon. Click × to hide the window to the system tray and keep Assistant running. Use the tray menu to show the window or quit. Quitting finishes encoding an active recording first.
 - **Feature visibility:** Toggle sections and individual features in Settings. Changes apply immediately and persist after restart. Hiding a feature does not delete data.
 
 ### Tools

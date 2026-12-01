@@ -43,7 +43,27 @@ test('existing users and invalid preferences retain available features', () => {
   assert.equal(restored.note, true);
   assert.equal(restored.recording, true);
   assert.equal(restored.colorPicker, true);
+  assert.equal(restored.screenOff, true);
+  assert.equal(restored.drawing, true);
   assert.equal(Object.hasOwn(restored, 'unknown'), false);
+});
+
+test('a previously hidden tools group stays hidden when the screen-off launcher is added', () => {
+  const saved = { screenshot: false, recording: false, calculator: false, reminder: false, colorPicker: false };
+  assert.equal(parseVisibility(JSON.stringify(saved)).screenOff, false);
+  assert.equal(parseVisibility(JSON.stringify(saved)).drawing, false);
+  assert.equal(parseVisibility(JSON.stringify({ ...saved, screenOff: true })).screenOff, true);
+});
+
+test('only Windows counts the screen-off launcher among available tools', () => {
+  const { outputText: commonJs } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const saved = JSON.stringify({ screenshot: false, recording: false, calculator: false, reminder: false, colorPicker: false, screenOff: true });
+  for (const [userAgent, visible] of [['Mozilla/5.0 (Windows NT 10.0)', true], ['Mozilla/5.0 (Macintosh)', false]]) {
+    const exports = {};
+    vm.runInNewContext(commonJs, { exports, navigator: { userAgent } });
+    assert.equal(exports.isFeatureAvailable('screenOff'), visible);
+    assert.equal(exports.groupState(exports.parseVisibility(saved), 'tools').visible, visible);
+  }
 });
 
 test('parent selection, partial selection, and child restoration stay consistent', () => {

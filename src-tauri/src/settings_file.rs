@@ -14,7 +14,7 @@ fn defaults() -> Value {
     json!({
         "ui_language": "zh-CN", "pinned": false, "autostart": null,
         "feature_order": {"groups":[],"children":{}},
-        "feature_visibility": {"aiChat":true,"todo":true,"note":true,"project":true,"app":true,"terminalSessions":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true},
+        "feature_visibility": {"aiChat":true,"todo":true,"note":true,"project":true,"app":true,"terminalSessions":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true},
         "capture_preferences": {"screenshotDirectory":"","recordingDirectory":"","countdown":3,"fps":30,"cursor":true,"autoOcr":false,"autoTranslate":false},
         "capture_shortcuts": {"screenshot":"Ctrl+Alt+KeyA","recording":"Ctrl+Alt+KeyR"},
         "ai_config_v2": {"profiles":[],"activeId":""}
@@ -42,7 +42,7 @@ pub fn validate(value: &Value) -> Result<(), String> {
     check(valid_list(&order["groups"],&groups),"feature_order.groups","必须是无重复的栏目列表")?;
     let children=order["children"].as_object().ok_or("feature_order.children：必须是 JSON 对象")?;
     for (group,items) in children {
-        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker"],_=>return Err("feature_order.children：未知栏目".into()) };
+        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker","screenOff","drawing"],_=>return Err("feature_order.children：未知栏目".into()) };
         check(valid_list(items,ids),&format!("feature_order.children.{group}"),"必须是所属栏目内无重复的功能列表")?;
     }
     check(matches!(value["ui_language"].as_str(), Some("zh-CN" | "en" | "es")), "ui_language", "仅支持 zh-CN、en、es")?;
@@ -50,7 +50,11 @@ pub fn validate(value: &Value) -> Result<(), String> {
     check(value["autostart"].is_boolean() || value["autostart"].is_null(), "autostart", "必须是布尔值或 null（保留系统设置）")?;
     let visibility=value["feature_visibility"].as_object().ok_or("feature_visibility：必须是 JSON 对象")?;
     let mut legacy_visibility=value["feature_visibility"].clone();
-    if let Some(fields)=legacy_visibility.as_object_mut() { fields.remove("timer");fields.remove("reminder");fields.remove("terminalSessions");fields.remove("colorPicker"); }
+    if let Some(fields) = legacy_visibility.as_object_mut() {
+        for key in ["timer", "reminder", "terminalSessions", "colorPicker", "screenOff", "drawing"] {
+            fields.remove(key);
+        }
+    }
     object(&legacy_visibility,"feature_visibility",&["aiChat","todo","note","project","app","calculator","screenshot","recording"])?;
     for (key, entry) in visibility { check(entry.is_boolean(), &format!("feature_visibility.{key}"), "必须是布尔值")?; }
     let p = &value["capture_preferences"];
@@ -242,11 +246,49 @@ mod tests {
         assert_eq!(read(&conn, "ui_language").unwrap().as_deref(), Some("es"));
         assert_eq!(read(&conn, "pinned").unwrap().as_deref(), Some("true"));
     }
+    #[test]
+    fn legacy_translation_without_ocr_is_disabled_without_losing_other_settings() {
+        let (dir,conn)=fixture();
+        let file=dir.path().join("settings.json");
+        let mut value=defaults();
+        value["ui_language"]=json!("es");
+        value["capture_preferences"]["fps"]=json!(15);
+        value["capture_preferences"]["autoTranslate"]=json!(true);
+        let original=pretty(&value).unwrap();
+        fs::write(&file,&original).unwrap();
+        let read_preferences=|| -> Value {serde_json::from_str(&read(&conn,"capture_preferences").unwrap().unwrap()).unwrap()};
+        assert_eq!(read_preferences()["autoTranslate"],false);
+        assert_eq!(read_preferences()["autoOcr"],false);
+        assert_eq!(read_preferences()["fps"],15);
+        assert_eq!(read(&conn,"ui_language").unwrap().as_deref(),Some("es"));
+        assert_eq!(fs::read_to_string(&file).unwrap(),original);
+        store(&conn,"ui_language","en").unwrap();
+        let saved:Value=serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved["capture_preferences"]["autoTranslate"],false);
+        assert_eq!(saved["capture_preferences"]["fps"],15);
+        value["capture_preferences"]["autoOcr"]=json!(true);
+        store(&conn,"capture_preferences",&value["capture_preferences"].to_string()).unwrap();
+        assert_eq!(read_preferences()["autoTranslate"],true);
+        value["capture_preferences"].as_object_mut().unwrap().remove("autoOcr");
+        store(&conn,"capture_preferences",&value["capture_preferences"].to_string()).unwrap();
+        assert_eq!(read_preferences()["autoTranslate"],false);
+        let current=fs::read_to_string(&file).unwrap();
+        let saved=save_document(&file,&pretty(&value).unwrap(),&current).unwrap();
+        let saved:Value=serde_json::from_str(&saved).unwrap();
+        assert_eq!(saved["capture_preferences"]["autoTranslate"],false);
+    }
+}
+fn normalize_capture_preferences(value: &mut Value) {
+    let preferences = &mut value["capture_preferences"];
+    if preferences["autoOcr"].as_bool() != Some(true) && preferences["autoTranslate"].as_bool() == Some(true) {
+        preferences["autoTranslate"] = json!(false);
+    }
 }
 fn parse(content: &str) -> Result<Value, String> {
     let mut value: Value = serde_json::from_str(content.trim_start_matches('\u{feff}')).map_err(|e| format!("settings.json 第 {} 行，第 {} 列：{}", e.line(), e.column(), e))?;
     if value.is_object() && value.get("feature_order").is_none() { value["feature_order"]=json!({"groups":[],"children":{}}); }
     validate(&value)?;
+    normalize_capture_preferences(&mut value);
     Ok(value)
 }
 fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
@@ -295,6 +337,7 @@ pub fn store(conn: &Connection, key: &str, raw: &str) -> Result<(), String> {
         let mut value = parse(&fs::read_to_string(&path).map_err(|e| e.to_string())?)?;
         value[key] = if key == "ui_language" { Value::String(raw.to_owned()) } else { serde_json::from_str(raw).map_err(|e| format!("{key}：{e}"))? };
         validate(&value)?;
+        normalize_capture_preferences(&mut value);
         return atomic_write(&path, &pretty(&value)?);
     }
     conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", rusqlite::params![key,raw]).map_err(|e| e.to_string())?;

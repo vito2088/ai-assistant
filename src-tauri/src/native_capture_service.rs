@@ -69,6 +69,11 @@ pub struct Options {
     pub ai_enabled: bool,
 }
 impl Options {
+    /// None means automatic analysis is off; Some selects OCR with/without translation.
+    pub fn automatic_ocr(&self) -> Option<bool> {
+        (self.kind == Kind::Screenshot && self.auto_ocr)
+            .then_some(self.auto_translate && self.ai_enabled)
+    }
     pub fn tr<'a>(&self, zh: &'a str, en: &'a str, es: &'a str) -> &'a str {
         match self.language.as_str() {
             "en" => en,
@@ -475,6 +480,23 @@ pub fn shortcut(app: &AppHandle, key: &Shortcut, event: ShortcutEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_translation_requires_ocr_and_never_starts_for_recording() {
+        for auto_ocr in [false,true] {
+            for auto_translate in [false,true] {
+                for ai_enabled in [false,true] {
+                    let mut options=Options {
+                        id:"test".into(),kind:Kind::Screenshot,display_id:1,language:"en".into(),
+                        screenshot_directory:String::new(),countdown:3,fps:30,cursor:true,
+                        auto_ocr,auto_translate,ai_enabled,
+                    };
+                    assert_eq!(options.automatic_ocr(), if auto_ocr {Some(auto_translate && ai_enabled)} else {None});
+                    options.kind=Kind::Recording;
+                    assert_eq!(options.automatic_ocr(),None);
+                }
+            }
+        }
+    }
     #[test]
     fn hotkey_ids_normalize_and_require_a_global_modifier() {
         assert_eq!(

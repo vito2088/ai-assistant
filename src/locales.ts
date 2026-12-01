@@ -205,9 +205,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Minimize",
     "es": "Minimizar"
   },
-  "退出小助手": {
-    "en": "Quit Assistant",
-    "es": "Salir del asistente"
+  "收起到系统托盘": {
+    "en": "Hide to system tray",
+    "es": "Ocultar en el área de notificación"
   },
   "解除固定与置顶": {
     "en": "Unlock and unpin",
@@ -513,9 +513,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Lock position and stay above other windows",
     "es": "Bloquear posición y mantener sobre otras ventanas"
   },
-  "数据保存在本机。最小化后可点击任务栏图标恢复，也可通过系统托盘显示或退出应用。": {
-    "en": "Data stays on this computer. Restore the window from the taskbar, or use the system tray to show or quit the app.",
-    "es": "Los datos se guardan en este equipo. Restaura la ventana desde la barra de tareas o usa la bandeja del sistema para mostrar o salir."
+  "数据保存在本机。点击右上角 × 收起到系统托盘，小助手继续运行。托盘菜单可显示或退出应用。": {
+    "en": "Data stays on this computer. Click × to hide Assistant to the system tray while it keeps running. Use the tray menu to show or quit the app.",
+    "es": "Los datos se guardan en este equipo. Pulsa × para ocultar el asistente en el área de notificación y mantenerlo en ejecución. Usa el menú del icono para mostrar o cerrar la aplicación."
   },
   "文档": {
     "en": "Documents",
@@ -773,6 +773,32 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Common tools",
     "es": "Herramientas"
   },
+  "一键灭屏": { "en": "Turn off display", "es": "Apagar pantalla" },
+  "绘画": { "en": "Drawing", "es": "Dibujo" },
+  "绘画工具": { "en": "Drawing tools", "es": "Herramientas de dibujo" },
+  "绘画画布": { "en": "Drawing canvas", "es": "Lienzo de dibujo" },
+  "画笔": { "en": "Brush", "es": "Pincel" },
+  "橡皮擦": { "en": "Eraser", "es": "Borrador" },
+  "直线": { "en": "Line", "es": "Línea" },
+  "矩形": { "en": "Rectangle", "es": "Rectángulo" },
+  "椭圆": { "en": "Ellipse", "es": "Elipse" },
+  "画笔颜色": { "en": "Brush color", "es": "Color del pincel" },
+  "撤销": { "en": "Undo", "es": "Deshacer" },
+  "重做": { "en": "Redo", "es": "Rehacer" },
+  "清空画布": { "en": "Clear canvas", "es": "Limpiar lienzo" },
+  "保存 PNG": { "en": "Save PNG", "es": "Guardar PNG" },
+  "无法生成 PNG": { "en": "Could not generate the PNG", "es": "No se pudo generar el PNG" },
+  "绘画已保存": { "en": "Drawing saved", "es": "Dibujo guardado" },
+  "保存绘画失败：{0}": { "en": "Could not save the drawing: {0}", "es": "No se pudo guardar el dibujo: {0}" },
+  "请打开桌面小助手": { "en": "Open Desktop Assistant", "es": "Abre el asistente de escritorio" },
+  "截图、录屏和一键灭屏需要桌面应用。": { "en": "Screenshots, screen recording, and turning off the display require the desktop app.", "es": "Las capturas, la grabación y el apagado de pantalla requieren la aplicación de escritorio." },
+  "关闭显示器？": { "en": "Turn off the display?", "es": "¿Apagar la pantalla?" },
+  "确认灭屏": { "en": "Turn off display", "es": "Apagar pantalla" },
+  "显示器将关闭，正在运行的任务会继续。移动鼠标或按键即可亮屏。": { "en": "The display will turn off and running tasks will continue. Move the mouse or press a key to turn the display back on.", "es": "La pantalla se apagará y las tareas en curso continuarán. Mueve el ratón o pulsa una tecla para volver a encenderla." },
+  "关闭显示器并保持电脑运行。移动鼠标或按键可亮屏。": { "en": "Turn off the display and keep the computer awake. Move the mouse or press a key to turn the display back on.", "es": "Apaga la pantalla y mantiene el equipo activo. Mueve el ratón o pulsa una tecla para volver a encenderla." },
+  "灭屏失败：{0}": { "en": "Could not turn off the display: {0}", "es": "No se pudo apagar la pantalla: {0}" },
+  "Windows 未确认屏幕已关闭": { "en": "Windows did not confirm that the display turned off", "es": "Windows no confirmó que la pantalla se apagara" },
+  "一键灭屏仅支持 Windows": { "en": "Turning off the display is only supported on Windows", "es": "Solo se puede apagar la pantalla en Windows" },
   "停止并保存": {
     "en": "Stop and save",
     "es": "Detener y guardar"
@@ -2008,6 +2034,8 @@ export const translations: Record<string, { en: string; es: string }> = {
   },
   "截图后自动显示识别文字": { "en": "Show recognized text after capture", "es": "Mostrar texto reconocido tras capturar" },
   "截图后自动显示译文": { "en": "Translate and show results after capture", "es": "Traducir y mostrar resultados tras capturar" },
+  "需先开启自动提取文字。开启后自动翻译识别结果并显示译文，需要启用 AI 并配置模型。": { "en": "Enable automatic text recognition first. Then translate and display the recognized text automatically; AI and a configured model are required.", "es": "Activa primero el reconocimiento automático de texto. Después traduce y muestra los resultados automáticamente; requiere IA y un modelo configurado." },
+  "开启后自动提取并显示文字。关闭时同时关闭自动翻译，仍可从截图工具栏手动识别文字。": { "en": "Automatically recognize and show text after capture. Turning this off also turns off automatic translation. Manual recognition remains available in the screenshot toolbar.", "es": "Reconoce y muestra texto automáticamente. Al desactivarlo también se desactiva la traducción automática. Puedes seguir reconociendo texto manualmente desde la barra de captura." },
   "开启后自动显示识别原文，可在面板内点击「翻译」。关闭后，通过工具栏的「识别文字」手动打开。": { "en": "Automatically show recognized text, with a Translate button in the panel. When off, open it manually with Recognize text in the toolbar.", "es": "Muestra el texto reconocido con un botón Traducir en el panel. Si se desactiva, ábrelo con Reconocer texto en la barra." },
   "开启后自动翻译并显示译文，不会连带打开识别原文；关闭后可点击工具栏的「翻译」。仅发送识别文字，中文译英文、英文译中文，需启用 AI 并选中模型。": { "en": "Automatically translate and show the translation without opening the source text. When off, click Translate in the toolbar. Only recognized text is sent to the selected AI model, translating between Chinese and English. AI must be enabled and a model selected.", "es": "Traduce y muestra la traducción sin abrir el texto original. Si se desactiva, pulsa Traducir en la barra. Solo se envía el texto reconocido al modelo de IA seleccionado para traducir entre chino e inglés. Requiere activar la IA y seleccionar un modelo." },
   "正在准备录制…": { "en": "Preparing recording…", "es": "Preparando la grabación…" },
