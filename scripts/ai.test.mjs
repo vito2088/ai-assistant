@@ -8,20 +8,20 @@ import ts from 'typescript';
 const compile = async name => ts.transpileModule(await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const modelCode = await compile('ai-model');
-const presetsCode = await compile('ai-presets');
-const uiCode = await compile('ai');
-const translationCode = await compile('capture-translation');
+const modelCode = await compile('features/ai/ai-model');
+const presetsCode = await compile('features/ai/ai-presets');
+const uiCode = await compile('features/ai/ai');
+const translationCode = await compile('features/capture/capture-translation');
 function load(code, bindings = {}) {
   const exports = {};
   vm.runInNewContext(code, { exports, ...bindings });
   return exports;
 }
 const presets = load(presetsCode);
-const localeData = load(await compile('locales'));
-const i18n = load(await compile('i18n'), { require: () => localeData });
-const toolState = load(await compile('ai-tool-state'), { require: () => i18n });
-const connection = load(await compile('ai-connection'), { require: () => i18n });
+const localeData = load(await compile('shared/locales'));
+const i18n = load(await compile('shared/i18n'), { require: () => localeData });
+const toolState = load(await compile('features/ai/ai-tool-state'), { require: () => i18n });
+const connection = load(await compile('features/ai/ai-connection'), { require: () => i18n });
 const model = load(modelCode, { require: () => toolState });
 const plain = value => JSON.parse(JSON.stringify(value));
 const session = id => ({ id, title: id, updatedAt: 1, messages: [], attachments: [] });
@@ -61,7 +61,7 @@ async function fixture({ config = {}, profiles, sessions = [session('s1')], hand
   };
   const { Ai } = load(uiCode, {
     structuredClone,
-    require: name => name === './ai-workspace' ? { AiWorkspace: class { ready=false; afterRender(){} async initialize(){} async syncProfiles(){} async clearHistory(){} input(){return false} async change(){return false} async submit(){return false} async action(){return false} } } : name === './i18n' ? i18n : name === './ai-tool-state' ? toolState : name === './ai-connection' ? connection : name === './ai-model' ? model : name === './ai-presets' ? presets : name === './ai.css' ? {} : name === '@tauri-apps/api/event' ? { listen: async (name, callback) => { listeners.set(name, callback); return () => listeners.delete(name); } } : name === '@tauri-apps/api/core' ? { invoke, Channel: class {} } : { confirm: async () => true },
+    require: name => name === './ai-workspace' ? { AiWorkspace: class { ready=false; afterRender(){} async initialize(){} async syncProfiles(){} async clearHistory(){} input(){return false} async change(){return false} async submit(){return false} async action(){return false} } } : name === '../../shared/i18n' ? i18n : name === './ai-tool-state' ? toolState : name === './ai-connection' ? connection : name === './ai-model' ? model : name === './ai-presets' ? presets : name === './ai.css' ? {} : name === '@tauri-apps/api/event' ? { listen: async (name, callback) => { listeners.set(name, callback); return () => listeners.delete(name); } } : name === '@tauri-apps/api/core' ? { invoke, Channel: class {} } : { confirm: async () => true },
     crypto: { randomUUID }, clearTimeout: id => timers.delete(id),
     window: { setTimeout: fn => { timers.set(++timerId, fn); return timerId; } },
     document: { querySelectorAll: () => [], querySelector: () => null },
@@ -94,7 +94,7 @@ test('changing the primary AI persists the binding and the next translation uses
   await f.ai.reloadSettings();
   const generated=[];
   const {translateCaptureText}=load(translationCode,{
-    crypto:{randomUUID},require:name=>name==='./i18n'?i18n:{Channel:class{},invoke:async(name,args)=>{
+    crypto:{randomUUID},require:name=>name==='../../shared/i18n'?i18n:{Channel:class{},invoke:async(name,args)=>{
       if(name==='ai_settings')return plain(f.catalog);
       if(name==='ai_generate'){generated.push(args);return 'Translation';}
       throw Error('Unexpected '+name);

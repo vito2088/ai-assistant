@@ -82,15 +82,15 @@ CLI 采用非交互结构化输出，展示文本与执行活动，保留会话 
 
 | 文件 | 责任 |
 | --- | --- |
-| `src/ai-workspace-model.ts` | 联系人、会话、任务状态、点名与依赖规则 |
-| `src/ai-workspace.ts` / `.css` | 聊天、通讯录、群组、权限、筛选、调度界面 |
-| `src-tauri/src/ai_workspace.rs` | 持久化、可信任务绑定、审批、取消、结果与并发管理 |
-| `src-tauri/src/ai_agent.rs` | 自定义 API 工具循环，独立 Host / Events 接口 |
-| `src-tauri/src/ai_files.rs` | 文件范围、命令、小助手工具及权限适配 |
-| `src-tauri/src/ai_cli.rs` | CLI 检测、进程、版本探测、结构化输出、会话恢复 |
-| `src-tauri/src/ai_bridge.rs` | 每轮 CLI 的 MCP 工具桥接 |
-| `src-tauri/src/ai_desktop.rs` | Windows 桌面观察与输入 |
-| `src-tauri/src/ai_tools.rs` | 小助手工具注册表，见 [工具扩展说明](ai-tools.md) |
+| `src/features/ai/ai-workspace-model.ts` | 联系人、会话、任务状态、点名与依赖规则 |
+| `src/features/ai/ai-workspace.ts` / `.css` | 聊天、通讯录、群组、权限、筛选、调度界面 |
+| `src-tauri/src/ai/ai_workspace.rs` | 持久化、可信任务绑定、审批、取消、结果与并发管理 |
+| `src-tauri/src/ai/ai_agent.rs` | 自定义 API 工具循环，独立 Host / Events 接口 |
+| `src-tauri/src/ai/ai_files.rs` | 文件范围、命令、小助手工具及权限适配 |
+| `src-tauri/src/ai/ai_cli.rs` | CLI 检测、进程、版本探测、结构化输出、会话恢复 |
+| `src-tauri/src/ai/ai_bridge.rs` | 每轮 CLI 的 MCP 工具桥接 |
+| `src-tauri/src/ai/ai_desktop.rs` | Windows 桌面观察与输入 |
+| `src-tauri/src/ai/ai_tools.rs` | 小助手工具注册表，见 [工具扩展说明](ai-tools.md) |
 
 新增工具先定义 schema、权限和后端处理，再加入工具集合。新增执行端在联系人类型和后端 adapter 中接入，沿用同一任务、事件和审批协议，避免把权限判断写进模型提示词。
 

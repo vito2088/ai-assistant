@@ -11,10 +11,10 @@ async function load(name, bindings = {}) {
   vm.runInNewContext(outputText, { exports, ...bindings });
   return exports;
 }
-const { translations } = await load('locales');
+const { translations } = await load('shared/locales');
 const storage = new Map();
 const document = { documentElement: { lang: '' } };
-const i18n = await load('i18n', { require: () => ({ translations }), document,
+const i18n = await load('shared/i18n', { require: () => ({ translations }), document,
   localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
 });
 
@@ -47,7 +47,7 @@ test('all static UI messages have both translations and preserve interpolation a
       assert.deepEqual(params(entry[language]), params(key), `${key}: ${language}`);
     }
   }
-  for (const name of ['bootstrap', 'main', 'terminal', 'app-dialog', 'ai-connection', 'tools', 'drawing', 'color-picker', 'ai', 'ai-tool-state', 'ai-workspace', 'system-capture-editor', 'capture-pin', 'settings-editor', 'capture-translation']) {
+  for (const name of ['app/bootstrap', 'app/main', 'features/terminal/terminal', 'shared/app-dialog', 'features/ai/ai-connection', 'features/tools/tools', 'features/tools/drawing', 'features/tools/color-picker', 'features/ai/ai', 'features/ai/ai-tool-state', 'features/ai/ai-workspace', 'features/capture/system-capture-editor', 'features/capture/capture-pin', 'features/settings/settings-editor', 'features/capture/capture-translation', 'features/settings/about', 'features/documents/todo-view', 'features/documents/todo-editor', 'features/documents/notes-view']) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     const ast = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
     function visit(node) {

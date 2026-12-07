@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import ts from 'typescript';
-const source=await readFile(new URL('../src/ai-workspace-model.ts',import.meta.url),'utf8');
+const source=await readFile(new URL('../src/features/ai/ai-workspace-model.ts',import.meta.url),'utf8');
 const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,crypto:{randomUUID},require:()=>({})});
 const {createConversation,planTasks,materializePlan,nextTasks,visibleMessages,restoreConversation,mentions}=exports;
 const contacts=[{id:'ds',name:'DeepSeek',aliases:['DS']},{id:'gpt',name:'GPT',aliases:['审查员']},{id:'codex',name:'Codex',aliases:[]}];
@@ -30,7 +30,7 @@ test('recovery restores committed outputs and never silently restarts interrupte
 });
 test('contact aliases with regexp characters and similar names route to exact IDs',()=>{const people=[{id:'a',name:'GPT+',aliases:[]},{id:'b',name:'GPT',aliases:[]}];assert.deepEqual(plain(mentions('@GPT+ 帮忙',people)).map(m=>m.id),['a']);});
 
-const uiSource=await readFile(new URL('../src/ai-workspace.ts',import.meta.url),'utf8');
+const uiSource=await readFile(new URL('../src/features/ai/ai-workspace.ts',import.meta.url),'utf8');
 const uiCode=ts.transpileModule(uiSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function deferred(){let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};}
@@ -40,7 +40,7 @@ function uiFixture(handler){
  const profiles=[{id:'p',name:'Service',model:'test',baseUrl:'http://localhost:1234/v1',hasKey:false,vision:true}];
  const mock={invoke:async(name,args)=>{calls.push({name,args});const result=await handler?.(name,args);if(result!==undefined)return result;if(name==='ai_workspace_save_conversation'){saved.set(args.value.id,plain(args.value));return;}if(name==='ai_workspace_cancel')return;if(name==='ai_cli_detect')return{installed:true,version:'test',path:'C:/test.exe'};throw Error('Unexpected '+name);},Channel:class{}};
  const translations={t:(s,args=[])=>s.replace(/\{(\d+)\}/g,(_,i)=>args[i]??''),h:s=>s};
- const module={};vm.runInNewContext(uiCode,{exports:module,require:name=>name==='./ai-workspace-model'?exports:name==='./ai-tool-state'?{toolActivityView:()=>'',applyToolEvent:()=>[]}:name==='./i18n'?translations:name==='@tauri-apps/api/core'?mock:name==='@tauri-apps/api/event'?{listen:async()=>{}}:name==='./app-dialog'?{confirm:async()=>true}:name==='@tauri-apps/plugin-dialog'?{open:async()=>null}: {},crypto:{randomUUID},window:{setTimeout},clearTimeout,Date,console,structuredClone,document:{querySelector:()=>null},navigator:{},URL});
+ const module={};vm.runInNewContext(uiCode,{exports:module,require:name=>name==='./ai-workspace-model'?exports:name==='./ai-tool-state'?{toolActivityView:()=>'',applyToolEvent:()=>[]}:name==='../../shared/i18n'?translations:name==='@tauri-apps/api/core'?mock:name==='@tauri-apps/api/event'?{listen:async()=>{}}:name==='../../shared/app-dialog'?{confirm:async()=>true}:name==='@tauri-apps/plugin-dialog'?{open:async()=>null}: {},crypto:{randomUUID},window:{setTimeout},clearTimeout,Date,console,structuredClone,document:{querySelector:()=>null},navigator:{},URL});
  const workspace=new module.AiWorkspace(()=>{},s=>notices.push(s),()=>profiles);
  workspace.ready=true;workspace.contacts=contacts.map(c=>({...c,kind:'api',profileId:'p',model:'',permission:{...exports.defaultPermission('api'),mode:'workspace',appTools:true},instructions:'',executable:''}));
  const c=group();workspace.conversations=[c];workspace.current=c.id;return{workspace,c,calls,saved,notices};

@@ -42,9 +42,9 @@ AI 翻译、速记整理/摘要/提取待办、截图解释等单 AI 功能共�
 
 ## 实现与验证
 
-- `src-tauri/src/ai_connection.rs`：独立草稿测试命令、同地址凭据读取、超时/取消、结构化错误和响应检查。
-- `src/ai-connection.ts`：错误分类的中英西文展示。
-- `src/ai-presets.ts`：标准 API 与 Coding Plan 分别提供预设，已有标准 API 配置不会自动改地址。
-- `src/ai.ts`：顶部测试、底部取消/保存、进行中取消与结果反馈。
+- `src-tauri/src/ai/ai_connection.rs`：独立草稿测试命令、同地址凭据读取、超时/取消、结构化错误和响应检查。
+- `src/features/ai/ai-connection.ts`：错误分类的中英西文展示。
+- `src/features/ai/ai-presets.ts`：标准 API 与 Coding Plan 分别提供预设，已有标准 API 配置不会自动改地址。
+- `src/features/ai/ai.ts`：顶部测试、底部取消/保存、进行中取消与结果反馈。
 
 验证覆盖真实本地 HTTP 请求、Bearer 认证、当前草稿模型、错误码分类与脱敏、测试不保存/不切换、取消测试、配置保存失败保留编辑。另使用现有智谱配置的密钥进行最小文本请求验证：Coding Plan Chat 接口返回 HTTP 200 和文本；未复制或修改 CC Switch 配置，也未为此测试保存模型配置。

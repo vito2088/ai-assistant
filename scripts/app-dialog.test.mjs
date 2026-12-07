@@ -6,7 +6,8 @@ import ts from 'typescript';
 
 test('confirmation callers use the application dialog and await the user decision', async () => {
   const root = new URL('../src/', import.meta.url);
-  for (const name of (await readdir(root)).filter(name => name.endsWith('.ts'))) {
+  for (const file of (await readdir(root, { recursive: true })).filter(name => name.endsWith('.ts'))) {
+    const name = file.replaceAll('\\', '/');
     const source = ts.createSourceFile(name, await readFile(new URL(name, root), 'utf8'), ts.ScriptTarget.Latest, true);
     const confirmations = new Set();
     for (const node of source.statements) {
@@ -16,7 +17,7 @@ test('confirmation callers use the application dialog and await the user decisio
       for (const item of bindings.elements) {
         const imported = (item.propertyName ?? item.name).text;
         if (node.moduleSpecifier.text === '@tauri-apps/plugin-dialog') assert.ok(!['confirm', 'ask'].includes(imported), `${name}: native confirmation import`);
-        if (node.moduleSpecifier.text === './app-dialog' && imported === 'confirm') confirmations.add(item.name.text);
+        if (node.moduleSpecifier.text.endsWith('/app-dialog') && imported === 'confirm') confirmations.add(item.name.text);
       }
     }
     function visit(node) {
@@ -37,7 +38,7 @@ test('confirmation callers use the application dialog and await the user decisio
 });
 
 test('the actual todo deletion handler never deletes before approval or after cancellation', async () => {
-  const source = ts.createSourceFile('main', await readFile(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile('main', await readFile(new URL('../src/app/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const handler = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name.text === 'runAction');
   const code = ts.transpileModule(handler.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const calls = [];

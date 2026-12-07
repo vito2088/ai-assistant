@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import ts from 'typescript';
 
-const { outputText } = ts.transpileModule(await readFile(new URL('../src/drawing.ts', import.meta.url), 'utf8'), {
+const { outputText } = ts.transpileModule(await readFile(new URL('../src/features/tools/drawing.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
 

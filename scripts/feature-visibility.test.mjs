@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
 
-const source = await readFile(new URL('../src/feature-visibility.ts', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/features/settings/feature-visibility.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
 const { featureGroups, parseVisibility, groupState, setFeatureVisible, visiblePages, availablePage } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
-const orderSource = await readFile(new URL('../src/feature-order.ts', import.meta.url), 'utf8');
+const orderSource = await readFile(new URL('../src/features/settings/feature-order.ts', import.meta.url), 'utf8');
 const orderExports = {};
 vm.runInNewContext(ts.transpileModule(orderSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports:orderExports, require:()=>({featureGroups}), structuredClone });
 const {parseFeatureOrder, orderedGroups, moveFeature} = orderExports;

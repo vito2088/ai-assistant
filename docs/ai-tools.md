@@ -26,9 +26,9 @@ macOS/Linux 当前没有这些原生捕获控制工具，模型不会收到不�
 
 ## 分层与扩展接口
 
-1. **工具注册**：`src-tauri/src/ai_tools.rs` 的 `Definition` 包含稳定工具名、显示名称、说明、对应功能开关、平台要求、JSON Schema 函数和 Rust 处理函数。
-2. **模型编排**：`src-tauri/src/ai_agent.rs` 负责流式工具参数重组、完整性验证、按顺序执行、带调用 ID 回传结果，以及继续读取模型答复。它通过 `Host` 和 `Events` 接口工作，不依赖具体业务工具。
-3. **界面与记录**：`src/ai-tool-state.ts` 管理通用操作记录、原生事件对账和展示。`src/ai.ts` 将记录保存进原会话，切换会话后仍更新原来的消息。
+1. **工具注册**：`src-tauri/src/ai/ai_tools.rs` 的 `Definition` 包含稳定工具名、显示名称、说明、对应功能开关、平台要求、JSON Schema 函数和 Rust 处理函数。
+2. **模型编排**：`src-tauri/src/ai/ai_agent.rs` 负责流式工具参数重组、完整性验证、按顺序执行、带调用 ID 回传结果，以及继续读取模型答复。它通过 `Host` 和 `Events` 接口工作，不依赖具体业务工具。
+3. **界面与记录**：`src/features/ai/ai-tool-state.ts` 管理通用操作记录、原生事件对账和展示。`src/features/ai/ai.ts` 将记录保存进原会话，切换会话后仍更新原来的消息。
 
 后续新增工具的步骤：
 

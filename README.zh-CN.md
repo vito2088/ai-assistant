@@ -159,6 +159,8 @@ cargo test --lib
 
 ## 更多文档
 
+从[项目文档首页](docs/README.md)查看源码结构、开发流程和后续计划。
+
 ### JSON 设置文件
 
 设置采用二级侧栏，按常规、功能显示、截图、录屏、快捷键、AI 模型、高级和关于分类，右侧仅显示当前分类内容。「高级设置」提供「编辑 JSON」「外部编辑器打开」「打开文件夹」「重新加载」和「恢复默认」。用户设置保存在应用数据目录的 `settings.json`，Windows 默认位置为 `%APPDATA%\com.myassistant.desktop\settings.json`；同目录的 `settings.default.json` 是默认配置参考。已有设置会从 SQLite 自动迁移，待办、速记、聊天记录及窗口位置仍保存在数据库，模型密钥仍由系统凭据库管理。

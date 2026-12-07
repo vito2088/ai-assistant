@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
 
-const source = await readFile(new URL('../src/calculator.ts', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/features/tools/calculator.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
 const { calculate } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 

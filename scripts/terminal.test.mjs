@@ -7,8 +7,8 @@ import ts from 'typescript';
 import {parseHTML} from 'linkedom';
 
 function module(source,bindings={}){const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,...bindings});return exports;}
-const model=module(await readFile(new URL('../src/terminal-model.ts',import.meta.url),'utf8'));
-const source=await readFile(new URL('../src/terminal.ts',import.meta.url),'utf8');
+const model=module(await readFile(new URL('../src/features/terminal/terminal-model.ts',import.meta.url),'utf8'));
+const source=await readFile(new URL('../src/features/terminal/terminal.ts',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function fixture(handler=async()=>undefined,accept=false){
   const {window,document}=parseHTML('<html><body><div id="terminal-workspace-mount"></div></body></html>');
@@ -31,8 +31,8 @@ function fixture(handler=async()=>undefined,accept=false){
     if(name==='@xterm/addon-fit')return {FitAddon:class {fit(){}}};
     if(name==='@tauri-apps/api/core')return {invoke,Channel:class {onmessage=()=>{};}};
     if(name==='@tauri-apps/plugin-dialog')return {open:async()=>null,save:async()=>null};
-    if(name==='./app-dialog')return {confirm:async()=>accept};
-    if(name==='./i18n')return {t:s=>s,h:escape,getLocale:()=> 'zh-CN'};return {};
+    if(name==='../../shared/app-dialog')return {confirm:async()=>accept};
+    if(name==='../../shared/i18n')return {t:s=>s,h:escape,getLocale:()=> 'zh-CN'};return {};
   }});
   const workspace=new TerminalWorkspace(text=>messages.push(text),()=>{},()=>{});
   return {workspace,document,window,calls,messages,terminals};

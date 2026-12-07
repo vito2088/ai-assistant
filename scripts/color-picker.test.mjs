@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source=await readFile(new URL('../src/color-picker.ts',import.meta.url),'utf8');
+const source=await readFile(new URL('../src/features/tools/color-picker.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function fixture({native=true,invoke=async()=>null,eyeDropper,clipboard=async()=>{}}={}) {
   const calls=[],notices=[],writes=[],exports={};

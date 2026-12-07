@@ -1,4 +1,5 @@
 #[cfg(all(test, windows, target_env = "msvc"))]
+#[path = "platform/test_manifest.rs"]
 mod test_manifest;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
@@ -11,37 +12,63 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
+#[path = "ai/ai.rs"]
 mod ai;
+#[path = "ai/ai_agent.rs"]
 mod ai_agent;
+#[path = "ai/ai_bridge.rs"]
 mod ai_bridge;
+#[path = "ai/ai_cli.rs"]
 mod ai_cli;
+#[path = "ai/ai_desktop.rs"]
 mod ai_desktop;
+#[path = "ai/ai_files.rs"]
 mod ai_files;
+#[path = "ai/ai_tools.rs"]
 mod ai_tools;
+#[path = "ai/ai_workspace.rs"]
 mod ai_workspace;
+#[path = "capture/capture_workspace.rs"]
 mod capture_workspace;
+#[path = "tools/color_picker.rs"]
 mod color_picker;
 #[cfg(windows)]
+#[path = "tools/color_picker_windows.rs"]
 mod color_picker_windows;
 #[cfg(windows)]
+#[path = "capture/desktop_snapshot.rs"]
 mod desktop_snapshot;
+#[path = "tools/display_power.rs"]
 mod display_power;
 #[cfg(windows)]
+#[path = "capture/native_capture.rs"]
 mod native_capture;
 #[cfg(windows)]
+#[path = "capture/native_capture_service.rs"]
 mod native_capture_service;
 #[cfg(windows)]
+#[path = "capture/native_editor.rs"]
 mod native_editor;
 #[cfg(windows)]
+#[path = "capture/native_icon_data.rs"]
 mod native_icon_data;
 #[cfg(windows)]
+#[path = "capture/native_icons.rs"]
 mod native_icons;
+#[path = "reminders/reminders.rs"]
 mod reminders;
+#[path = "tools/tools.rs"]
 mod tools;
+#[path = "terminal/terminal.rs"]
 mod terminal;
+#[path = "platform/window_recovery.rs"]
 mod window_recovery;
+mod documents;
 pub use ai_bridge::run_stdio_bridge;
+#[path = "platform/settings_file.rs"]
 mod settings_file;
+#[path = "platform/releases.rs"]
+mod releases;
 static TRAY_RECORDING: AtomicBool = AtomicBool::new(false);
 fn tray_labels(locale: &str) -> [&'static str; 4] {
     match locale {
@@ -117,40 +144,7 @@ fn show_from_tray(app: &AppHandle) {
     let _ = app.emit("assistant-show", ());
 }
 
-#[tauri::command]
-fn open_project_repository() -> Result<(), String> {
-    #[cfg(windows)]
-    let mut command = Command::new("explorer.exe");
-    #[cfg(target_os = "macos")]
-    let mut command = Command::new("open");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let mut command = Command::new("xdg-open");
-    command
-        .arg("https://github.com/vito2088/ai-assistant")
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
 static DATABASE_READY: OnceLock<Result<(), String>> = OnceLock::new();
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Todo {
-    id: i64,
-    text: String,
-    completed: bool,
-    created_at: i64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Note {
-    id: i64,
-    content: String,
-    created_at: i64,
-    updated_at: i64,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,136 +326,6 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-fn list_todos(app: AppHandle) -> Result<Vec<Todo>, String> {
-    let conn = db(&app)?;
-    let mut stmt = conn
-        .prepare("SELECT id, text, completed, created_at FROM todos ORDER BY completed, created_at DESC, id DESC")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(Todo {
-                id: r.get(0)?,
-                text: r.get(1)?,
-                completed: r.get::<_, i64>(2)? != 0,
-                created_at: r.get(3)?,
-            })
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn add_todo(app: AppHandle, text: String) -> Result<Todo, String> {
-    let text = text.trim();
-    if text.is_empty() || text.chars().count() > 200 {
-        return Err("待办内容需要在 1～200 个字符之间".into());
-    }
-    let conn = db(&app)?;
-    let created_at = now_ms();
-    conn.execute(
-        "INSERT INTO todos(text, created_at) VALUES(?1, ?2)",
-        params![text, created_at],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(Todo {
-        id: conn.last_insert_rowid(),
-        text: text.to_string(),
-        completed: false,
-        created_at,
-    })
-}
-
-#[tauri::command]
-fn set_todo_completed(app: AppHandle, id: i64, completed: bool) -> Result<(), String> {
-    db(&app)?
-        .execute(
-            "UPDATE todos SET completed=?1 WHERE id=?2",
-            params![completed as i64, id],
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-fn delete_todo(app: AppHandle, id: i64) -> Result<(), String> {
-    db(&app)?
-        .execute("DELETE FROM todos WHERE id=?1", params![id])
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
-fn list_notes(app: AppHandle) -> Result<Vec<Note>, String> {
-    let conn = db(&app)?;
-    let mut stmt = conn
-        .prepare("SELECT id, content, created_at, updated_at FROM notes ORDER BY updated_at DESC, id DESC")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok(Note {
-                id: r.get(0)?,
-                content: r.get(1)?,
-                created_at: r.get(2)?,
-                updated_at: r.get(3)?,
-            })
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn save_note(app: AppHandle, id: Option<i64>, content: String) -> Result<Note, String> {
-    let content = content.trim();
-    if content.is_empty() || content.chars().count() > 2000 {
-        return Err("速记内容需要在 1～2000 个字符之间".into());
-    }
-    let conn = db(&app)?;
-    let updated_at = now_ms();
-    let note_id = if let Some(id) = id {
-        let changed = conn
-            .execute(
-                "UPDATE notes SET content=?1, updated_at=?2 WHERE id=?3",
-                params![content, updated_at, id],
-            )
-            .map_err(|e| e.to_string())?;
-        if changed == 0 {
-            return Err("速记不存在或已被删除".into());
-        }
-        id
-    } else {
-        conn.execute(
-            "INSERT INTO notes(content, created_at, updated_at) VALUES(?1, ?2, ?2)",
-            params![content, updated_at],
-        )
-        .map_err(|e| e.to_string())?;
-        conn.last_insert_rowid()
-    };
-    conn.query_row(
-        "SELECT id, content, created_at, updated_at FROM notes WHERE id=?1",
-        [note_id],
-        |r| {
-            Ok(Note {
-                id: r.get(0)?,
-                content: r.get(1)?,
-                created_at: r.get(2)?,
-                updated_at: r.get(3)?,
-            })
-        },
-    )
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn delete_note(app: AppHandle, id: i64) -> Result<(), String> {
-    db(&app)?
-        .execute("DELETE FROM notes WHERE id=?1", params![id])
-        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -727,6 +591,8 @@ fn set_setting(app: AppHandle, key: String, value: String) -> Result<(), String>
 fn validate_public_setting(key: &str, value: &str) -> Result<(), String> {
     if ![
         "ui_language",
+        "todo_date_display",
+        "todo_grouping",
         "feature_order",
         "feature_visibility",
         "capture_preferences",
@@ -909,13 +775,14 @@ pub fn run() {
             ai::ai_image,
             ai::ai_replace_note,
             ai::ai_add_todos,
-            list_todos,
-            add_todo,
-            set_todo_completed,
-            delete_todo,
-            list_notes,
-            save_note,
-            delete_note,
+            documents::todos::list_todos,
+            documents::todos::add_todo,
+            documents::todos::update_todo,
+            documents::todos::set_todo_completed,
+            documents::todos::delete_todo,
+            documents::notes::list_notes,
+            documents::notes::save_note,
+            documents::notes::delete_note,
             list_computers,
             add_computer,
             rename_computer,
@@ -924,7 +791,9 @@ pub fn run() {
             save_launcher,
             delete_launcher,
             launch_entry,
-            open_project_repository,
+            releases::open_project_repository,
+            releases::open_latest_release,
+            releases::check_for_update,
             get_setting,
             set_setting,
             set_tray_recording,

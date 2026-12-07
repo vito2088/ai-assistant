@@ -19,7 +19,11 @@
 
 构建失败不会新建公开 Release；在 Actions 查看失败日志，修复后发布新版本，或对临时网络失败使用 Re-run failed jobs。上传中断会留下草稿，重跑发布任务可继续上传。完整重跑会替换同名附件，因此已公开版本的源码标签应保持不变。
 
-流程使用 GitHub 自带 `GITHUB_TOKEN`，不需要创建个人访问令牌。仓库需允许 GitHub Actions 和流程使用的 actions；发布任务有 `contents: write` 权限。此流程不包含应用内自动升级。
+流程使用 GitHub 自带 `GITHUB_TOKEN`。仓库需允许 GitHub Actions 和流程使用的 actions，发布任务有 `contents: write` 权限。
+
+## 应用内检查版本
+
+在「设置 → 关于」点击「检查更新」，应用会读取 GitHub 最新正式发行版并与当前版本比较，也可以直接点击「打开发布页」自行下载安装包。网络异常或查询受限时，界面会显示原因，发布页入口仍可使用。[GitHub 最新发行版 API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
 ## 发布入口
 

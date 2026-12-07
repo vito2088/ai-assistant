@@ -4,7 +4,7 @@ Run: python scripts/generate-native-icons.py (standard library only).
 from pathlib import Path
 import re, math, hashlib, xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
-source=(root/'src/capture-icons.ts').read_text(encoding='utf-8')
+source=(root/'src/features/capture/capture-icons.ts').read_text(encoding='utf-8')
 def n(v):
     v=0 if abs(v)<1e-6 else v
     text=f'{v:.6f}'.rstrip('0').rstrip('.')
@@ -77,5 +77,5 @@ for name,markup in re.findall(r"^\s*(\w+): '([^']*)',",source,re.M):
         shapes.append(shape)
     out.append('    ("'+name+'",&['+','.join(shapes)+']),')
 out.append('];\n')
-(root/'src-tauri/src/native_icon_data.rs').write_text('\n'.join(out),encoding='utf-8')
+(root/'src-tauri/src/capture/native_icon_data.rs').write_text('\n'.join(out),encoding='utf-8')
 print('Generated shared native SVG icons')

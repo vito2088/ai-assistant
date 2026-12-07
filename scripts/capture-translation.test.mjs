@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import ts from 'typescript';
-const { outputText } = ts.transpileModule(await readFile(new URL('../src/capture-translation.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+const { outputText } = ts.transpileModule(await readFile(new URL('../src/features/capture/capture-translation.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
 function load(invoke) {
   const exports = {};
-  vm.runInNewContext(outputText, { exports, crypto: { randomUUID }, require: name => name === './i18n' ? { t: key => key } : { invoke, Channel: class {} } });
+  vm.runInNewContext(outputText, { exports, crypto: { randomUUID }, require: name => name === '../../shared/i18n' ? { t: key => key } : { invoke, Channel: class {} } });
   return exports;
 }
 test('Chinese and English translate in opposite directions, including mixed text', () => {

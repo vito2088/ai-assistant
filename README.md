@@ -162,6 +162,8 @@ cargo test --lib
 
 ## More documentation
 
+See the [project documentation index](docs/README.md) for the source layout, development workflow, and roadmap.
+
 ### JSON settings
 
 Settings uses a secondary sidebar for General, Feature visibility, Screenshot, Recording, Shortcuts, AI models, Advanced, and About, with only the selected category shown on the right. Advanced provides actions to edit JSON, open it in an external editor, open its folder, reload it, and restore defaults. User settings are stored in `settings.json` in the application data directory. The default Windows path is `%APPDATA%\com.myassistant.desktop\settings.json`. The adjacent `settings.default.json` provides a reference configuration. Existing settings migrate automatically from SQLite; tasks, notes, chats, and window positions remain in the database, and model keys remain in the operating system's credential store.

@@ -9,9 +9,9 @@ import { parseHTML } from 'linkedom';
 const compile = async file => ts.transpileModule(await readFile(new URL(file, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const code = await compile('../src/tools.ts');
+const code = await compile('../src/features/tools/tools.ts');
 const preferenceExports = {};
-vm.runInNewContext(await compile('../src/capture-preferences.ts'), {exports:preferenceExports});
+vm.runInNewContext(await compile('../src/features/capture/capture-preferences.ts'), {exports:preferenceExports});
 const {captureTextPreferences} = preferenceExports;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture(handler, confirm) {
@@ -106,12 +106,12 @@ test('late completion cannot clear a newer capture and recording stop waits for 
 test('Windows shortcut registrations are delegated directly to Rust', async () => {
   const f=fixture();
   await f.tools.shortcuts; // Backend is separately verified by capture-shortcuts tests.
-  const source=await readFile(new URL('../src/tools.ts',import.meta.url),'utf8');
+  const source=await readFile(new URL('../src/features/tools/tools.ts',import.meta.url),'utf8');
   assert.match(source,/this.native \? invoke\('register_native_capture_shortcut'/);
   assert.doesNotMatch(source,/native_screenshot_prototype|tool-capture-engine|warm_capture_overlay/);
 });
 
-const bridgeCode=await compile('../src/native-capture-bridge.ts');
+const bridgeCode=await compile('../src/features/capture/native-capture-bridge.ts');
 test('OCR bridge rehydrates pending requests and discards stale translations after a new request', async()=>{
   const listeners=new Map(), replies=[]; let resolveTranslation;
   const api={
@@ -135,8 +135,8 @@ test('OCR bridge rehydrates pending requests and discards stale translations aft
 
 
 test('native icons are generated from the current Web UI SVG source',async()=>{
-  const source=await readFile(new URL('../src/capture-icons.ts',import.meta.url),'utf8');
-  const native=await readFile(new URL('../src-tauri/src/native_icon_data.rs',import.meta.url),'utf8');
+  const source=await readFile(new URL('../src/features/capture/capture-icons.ts',import.meta.url),'utf8');
+  const native=await readFile(new URL('../src-tauri/src/capture/native_icon_data.rs',import.meta.url),'utf8');
   assert.ok(native.includes(createHash('sha256').update(source.replace(/\r\n/g,'\n')).digest('hex')),'Regenerate native icons with python scripts/generate-native-icons.py');
 });
 
@@ -193,7 +193,7 @@ test('pending saves block conflicting switch updates and failures restore both s
   assert.match(f.notices[0],/write failed/);
 });
 
-const editorSource=ts.createSourceFile('editor',await readFile(new URL('../src/system-capture-editor.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
+const editorSource=ts.createSourceFile('editor',await readFile(new URL('../src/features/capture/system-capture-editor.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
 const editorFunctions=['startSession','scheduleOcr','invalidateOcr'].map(name=>editorSource.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(editorSource)).join('\n');
 const editorCode=ts.transpileModule(editorFunctions,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 function editorFixture(preferences,aiEnabled=true) {

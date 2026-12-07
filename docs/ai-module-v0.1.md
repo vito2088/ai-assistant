@@ -16,7 +16,7 @@ Rust 使用 reqwest 调用配置服务的流式 Chat Completions 接口，不引
 
 最多保存 50 个独立模型配置，同一服务可以添加多个模型或账号。每个配置包含名称、服务预设、可编辑地址与模型 ID、密钥、图片能力、默认翻译语言和连接测试。在设置的模型列表点击「使用」选择当前模型；聊天、速记和截图共用此选择，聊天页不显示模型切换控件。新增或测试第二个模型不会自动切换正在使用的模型；生成中禁止切换或修改配置。删除当前配置后选择剩余的第一个，删除最后一个后提示重新配置；聊天记录保持不变。
 
-预设涵盖 DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、硅基流动、腾讯 TokenHub、百度千帆，以及 OpenAI、Claude、Gemini、Grok、Mistral、Groq、OpenRouter、Ollama 和 LM Studio。预设地址和模型建议依据 2026-10-24 的官方文档整理，来源在 `src/ai-presets.ts` 的 docs 字段。模型清单随服务变化，账号专属模型或接入点需手动填写。当前使用流式 Chat Completions 协议，Claude 使用其官方兼容接口，不包含各厂商专属工具和 Responses 功能。
+预设涵盖 DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、硅基流动、腾讯 TokenHub、百度千帆，以及 OpenAI、Claude、Gemini、Grok、Mistral、Groq、OpenRouter、Ollama 和 LM Studio。预设地址和模型建议依据 2026-10-24 的官方文档整理，来源在 `src/features/ai/ai-presets.ts` 的 docs 字段。模型清单随服务变化，账号专属模型或接入点需手动填写。当前使用流式 Chat Completions 协议，Claude 使用其官方兼容接口，不包含各厂商专属工具和 Responses 功能。
 
 图片能力由用户按模型实际能力配置，连接测试仅验证文本请求。密钥通过 keyring 保存在系统凭据库，不进入 SQLite 设置或前端返回值。新增配置的密钥按配置编号和服务地址隔离，更换地址或预设会清空尚未保存的密钥。无密钥的本机服务可留空。旧 `ai_config` 在读取时转换为 legacy 配置，保留原有凭据位置；第一次修改后保存至 `ai_config_v2`，空列表也不会重新导入旧配置。
 

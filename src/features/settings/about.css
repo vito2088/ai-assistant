@@ -1,0 +1,18 @@
+.about-settings{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.about-brand{display:flex;align-items:center;gap:12px}
+.about-brand>.brand-mark{width:42px;height:42px;border-radius:13px;box-shadow:none}
+.about-brand>.brand-mark svg{width:27px;height:27px}
+.about-brand>div{min-width:0}
+.about-brand p{line-height:1.65;margin-bottom:0}
+.about-details{display:grid;gap:10px;margin:0;padding-top:14px;border-top:1px solid #eeebf3;font-size:12px;line-height:1.5}
+.about-details>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+.about-details dt{flex:none;color:#8b90a0}
+.about-details dd{min-width:0;margin:0;text-align:right;overflow-wrap:anywhere;color:#555d71}
+.about-repository{color:#7164d7;text-decoration:none;border-radius:3px}
+.about-repository:hover{text-decoration:underline;color:#6255cc}
+.about-repository:focus-visible{outline:2px solid #9a85dc;outline-offset:3px}
+.about-update{display:grid;gap:6px;padding-top:12px;border-top:1px solid #eeebf3}
+.about-update-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.about-update p[role="status"]{margin:0;color:#62547a}
+.about-update p[role="status"]:empty{display:none}
+.about-update button:disabled{opacity:.6;cursor:default}

@@ -10,7 +10,7 @@ Windows 截图和录屏默认进入原生窗口。界面按钮调用 Rust，系�
 
 ## 界面与图标
 
-主界面保持现有 Web UI。原生捕获工具栏沿用 `capture-controls.css` 的浅色底、紫色选中态和主按钮，采用一致的圆角、固定图标尺寸与居中布局。图标由 `src/capture-icons.ts` 的同一份 SVG 轮廓生成 Direct2D 路径，包含圆弧转贝塞尔、圆角矩形、填充和线段，几何体在窗口创建时缓存，不使用字体字符替代。修改图标后运行 `python scripts/generate-native-icons.py`，前端测试检查源文件指纹，防止两套图标失配。
+主界面保持现有 Web UI。原生捕获工具栏沿用 `capture-controls.css` 的浅色底、紫色选中态和主按钮，采用一致的圆角、固定图标尺寸与居中布局。图标由 `src/features/capture/capture-icons.ts` 的同一份 SVG 轮廓生成 Direct2D 路径，包含圆弧转贝塞尔、圆角矩形、填充和线段，几何体在窗口创建时缓存，不使用字体字符替代。修改图标后运行 `python scripts/generate-native-icons.py`，前端测试检查源文件指纹，防止两套图标失配。
 
 ## 保留的能力
 

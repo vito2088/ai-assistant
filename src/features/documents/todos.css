@@ -1,0 +1,23 @@
+.todo-date{flex:none;min-inline-size:3.2em;color:#68637a;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.todo-row.done .todo-date,.compact-row.done .todo-date{color:#797484}
+.todo-row-actions,.todo-list-controls{display:flex;align-items:center;gap:3px;flex:none}
+.todo-summary{flex-wrap:wrap;gap:6px}
+.todo-list-controls{flex-wrap:wrap;gap:8px}
+.todo-list-controls label{display:flex;align-items:center;gap:6px;color:#625b72}
+.todo-list-controls select{min-height:28px;padding:3px 7px;border:1px solid #e0ddeb;border-radius:7px;background:#fff;color:#51465f;font-size:12px}
+.todo-list-layout{display:grid;grid-template-columns:minmax(88px,min(27%,160px)) minmax(0,1fr);gap:14px;flex:1;min-height:0}
+.todo-timeline{min-height:0;overflow-y:auto;scrollbar-width:thin}
+.todo-timeline ol{margin:0 4px;padding:2px 4px 2px 0;list-style:none;border-inline-start:1px solid #ddd5ef}
+.todo-timeline li{position:relative;padding:0 0 4px 8px}
+.todo-timeline li::before{content:'';position:absolute;inset-inline-start:-4px;top:11px;width:7px;height:7px;border-radius:50%;background:#947bce}
+.todo-timeline button{width:100%;padding:6px;border:0;border-radius:6px;background:transparent;color:#5c497d;text-align:start;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.todo-timeline button:hover,.todo-timeline button:focus-visible{background:#eee7fa}
+.todo-group{padding-bottom:8px}
+.todo-group h2{margin:0;padding:5px 4px;border-bottom:1px solid #eae8ed;color:#62547a;font-size:12px;font-weight:700}
+.todo-group h2:focus-visible{outline:2px solid #a494df;outline-offset:-2px;border-radius:4px}
+.todo-edit-dialog{max-width:430px}
+.todo-edit-form{display:grid;gap:8px}
+.todo-edit-form label{color:#625b72;font-size:12px}
+.todo-edit-form textarea{width:100%;padding:9px;border:1px solid #ddd7ea;border-radius:8px;color:#243047;background:#fff;font:inherit;line-height:1.5;resize:vertical}
+.todo-edit-form .form-error{margin:0;overflow-wrap:anywhere}
+.todo-edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}

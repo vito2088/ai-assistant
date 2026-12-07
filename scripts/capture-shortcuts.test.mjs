@@ -9,8 +9,8 @@ async function moduleUrl(name, dependencies = {}) {
   for (const [path, url] of Object.entries(dependencies)) outputText = outputText.replace(`'${path}'`, `'${url}'`);
   return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
 }
-const i18nUrl = await moduleUrl('i18n', { './locales': await moduleUrl('locales') });
-const { CaptureShortcuts, defaultShortcuts, shortcutFromEvent, validShortcut } = await import(await moduleUrl('capture-shortcuts', { './i18n': i18nUrl }));
+const i18nUrl = await moduleUrl('shared/i18n', { './locales': await moduleUrl('shared/locales') });
+const { CaptureShortcuts, defaultShortcuts, shortcutFromEvent, validShortcut } = await import(await moduleUrl('features/capture/capture-shortcuts', { '../../shared/i18n': i18nUrl }));
 
 function fixture() {
   const registered = new Map(), triggered = [];
