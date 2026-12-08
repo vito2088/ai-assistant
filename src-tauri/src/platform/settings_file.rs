@@ -14,7 +14,7 @@ fn defaults() -> Value {
     json!({
         "ui_language": "zh-CN", "pinned": false, "autostart": null, "todo_date_display": "none", "todo_grouping": "none",
         "feature_order": {"groups":[],"children":{}},
-        "feature_visibility": {"aiChat":true,"todo":true,"note":true,"project":true,"app":true,"terminalSessions":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true},
+        "feature_visibility": {"aiChat":true,"todo":true,"note":true,"project":true,"app":true,"terminalSessions":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true,"diskCleanup":true},
         "capture_preferences": {"screenshotDirectory":"","recordingDirectory":"","countdown":3,"fps":30,"cursor":true,"autoOcr":false,"autoTranslate":false},
         "capture_shortcuts": {"screenshot":"Ctrl+Alt+KeyA","recording":"Ctrl+Alt+KeyR"},
         "ai_config_v2": {"profiles":[],"activeId":""}
@@ -47,7 +47,7 @@ pub fn validate(value: &Value) -> Result<(), String> {
     check(valid_list(&order["groups"],&groups),"feature_order.groups","必须是无重复的栏目列表")?;
     let children=order["children"].as_object().ok_or("feature_order.children：必须是 JSON 对象")?;
     for (group,items) in children {
-        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker","screenOff","drawing"],_=>return Err("feature_order.children：未知栏目".into()) };
+        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker","screenOff","drawing","diskCleanup"],_=>return Err("feature_order.children：未知栏目".into()) };
         check(valid_list(items,ids),&format!("feature_order.children.{group}"),"必须是所属栏目内无重复的功能列表")?;
     }
     check(matches!(value["ui_language"].as_str(), Some("zh-CN" | "en" | "es")), "ui_language", "仅支持 zh-CN、en、es")?;
@@ -56,7 +56,7 @@ pub fn validate(value: &Value) -> Result<(), String> {
     let visibility=value["feature_visibility"].as_object().ok_or("feature_visibility：必须是 JSON 对象")?;
     let mut legacy_visibility=value["feature_visibility"].clone();
     if let Some(fields) = legacy_visibility.as_object_mut() {
-        for key in ["timer", "reminder", "terminalSessions", "colorPicker", "screenOff", "drawing"] {
+        for key in ["timer", "reminder", "terminalSessions", "colorPicker", "screenOff", "drawing", "diskCleanup"] {
             fields.remove(key);
         }
     }

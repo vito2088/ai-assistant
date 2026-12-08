@@ -9,6 +9,7 @@ import { calculate } from './calculator';
 import { captureTextPreferences } from '../capture/capture-preferences';
 import { ColorPicker } from './color-picker';
 import { DrawingTool } from './drawing';
+import { DiskCleanup } from './disk-cleanup';
 import { TimeTools } from '../reminders/time-tools';
 import { captureIcon } from '../capture/capture-icons';
 import { register, unregister, unregisterAll } from '@tauri-apps/plugin-global-shortcut';
@@ -17,13 +18,13 @@ import '../capture/capture-controls.css';
 import '../capture/capture-ui.css';
 import { NativeCaptureBridge, type NativeFinished } from '../capture/native-capture-bridge';
 
-type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder' | 'colorPicker' | 'drawing';
+type Section = 'calculator' | 'screenshot' | 'recording' | 'reminder' | 'colorPicker' | 'drawing' | 'diskCleanup';
 type Launcher = Section | 'screenOff';
 type Display = { id: number; name: string; width: number; height: number };
 type Status = { active: boolean; startedAt: number; path: string; error: string | null; paused?: boolean };
 type Draft = { path: string; bytes: number; modified: number };
 type Preferences = { screenshotDirectory: string; recordingDirectory: string; countdown: number; fps: number; cursor: boolean; autoOcr: boolean; autoTranslate: boolean };
-const labels: Record<Launcher, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒', colorPicker: '取色', screenOff: '一键灭屏', drawing: '绘画' };
+const labels: Record<Launcher, string> = { calculator: '计算器', screenshot: '截图', recording: '录屏', reminder: '提醒', colorPicker: '取色', screenOff: '一键灭屏', drawing: '绘画', diskCleanup: '磁盘管理' };
 const icons: Record<Launcher, string> = {
   screenOff: '<path d="M17 16h3a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H6M3 7v8a1 1 0 0 0 1 1h9m-1 0v4m-4 0h8M3 3l18 18"/>',
   colorPicker: '<path d="m15 3 6 6M13 5l6 6M14 6l-9 9-1 5 5-1 9-9M4 20l-1 1"/><path d="m15 5 3-3 4 4-3 3"/>',
@@ -32,6 +33,7 @@ const icons: Record<Launcher, string> = {
   calculator: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8 6h8M8 10h1m6 0h1M8 14h1m6 0h1M8 18h1m6 0h1"/>',
   screenshot: '<path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4"/><rect x="7" y="7" width="10" height="10" rx="2"/>',
   recording: '<rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/><circle cx="9.5" cy="12" r="2"/>',
+  diskCleanup: '<path d="M5 14l2-8h10l2 8"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 17h.01M10 17h.01M14 17h3"/>',
 };
 const esc = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const message = (error: unknown) => t(error instanceof Error ? error.message : String(error));
@@ -52,6 +54,7 @@ export class Tools {
     return true;
   }, text => this.toast(text));
   private timeTools = new TimeTools(() => this.changed(), text => this.toast(t(text)));
+  private diskCleanup = new DiskCleanup(() => this.changed());
 
   setVisibleSections(sections: readonly string[]) {
     this.visibleSections = sections.filter((section): section is Launcher => Object.hasOwn(icons, section));
@@ -196,7 +199,9 @@ export class Tools {
       return `<div class="tools-page"><section class="tools-content"><div class="tool-launchers" aria-label="${h("常用工具")}">${launchers}</div>${this.recording ? `<div class="tool-recording-banner"><span><span class="recording-dot"></span>${h("正在录屏")} <time class="recording-time">${this.elapsed()}</time></span><button data-action="tool-stop-recording" ${this.busy ? 'disabled' : ''}>${this.busy ? t("保存中…") : t("停止并保存")}</button></div>` : ''}</section></div>`;
     }
     const section = this.section;
-    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[section])}</span></div><section class="tools-content" ${section === 'drawing' ? 'data-drawing-slot data-scroll-key="drawing"' : ''}>${this.sectionView(section)}</section></div>`;
+    const contentAttributes = section === 'drawing' ? 'data-drawing-slot data-scroll-key="drawing"'
+      : section === 'diskCleanup' ? 'data-scroll-key="disk-cleanup"' : '';
+    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[section])}</span></div><section class="tools-content" ${contentAttributes}>${this.sectionView(section)}</section></div>`;
   }
 
   private sectionView(section: Section) {
@@ -205,6 +210,7 @@ export class Tools {
       case 'reminder': return this.timeTools.view();
       case 'calculator': return this.calculatorView();
       case 'drawing': return '';
+      case 'diskCleanup': return this.diskCleanup.view();
       default: return this.captureView();
     }
   }
@@ -212,6 +218,7 @@ export class Tools {
   afterRender() {
     this.timeTools.afterRender();
     this.drawing.mount(document.querySelector<HTMLElement>('[data-drawing-slot]'));
+    this.diskCleanup.mount(document.querySelector<HTMLElement>('[data-disk-cleanup]'));
   }
 
   showHome() { this.timeTools.close(); this.section = null; this.error = ''; }
@@ -256,6 +263,10 @@ export class Tools {
   }
 
   async action(action: string, button: HTMLElement): Promise<boolean> {
+    if (action.startsWith('tool-disk-')) {
+      if (this.section === 'diskCleanup') await this.diskCleanup.action(action, button);
+      return true;
+    }
     if (await this.timeTools.action(action, button)) return true;
     if (!action.startsWith('tool-')) return false;
     if (action === 'tool-shortcut-save' || action === 'tool-shortcut-disable') {
@@ -276,7 +287,9 @@ export class Tools {
     else if (action === 'tool-open') {
       const section = button.dataset.section;
       if (section && section !== 'screenOff' && this.visibleSections.includes(section as Launcher)) {
-        this.section = section as Section; this.error = ''; this.changed();
+        this.section = section as Section; this.error = '';
+        if (section === 'diskCleanup') await this.diskCleanup.open();
+        else this.changed();
       }
     } else if (action === 'tool-screen-off') {
       if (this.screenOffPending || !this.visibleSections.includes('screenOff')) return true;

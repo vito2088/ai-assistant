@@ -41,6 +41,9 @@ mod desktop_snapshot;
 #[path = "tools/display_power.rs"]
 mod display_power;
 #[cfg(windows)]
+#[path = "tools/disk_cleanup.rs"]
+mod disk_cleanup;
+#[cfg(windows)]
 #[path = "capture/native_capture.rs"]
 mod native_capture;
 #[cfg(windows)]
@@ -656,6 +659,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(windows)]
             app.manage(native_capture_service::Service::default());
+            #[cfg(windows)]
+            app.manage(disk_cleanup::DiskCleanup::default());
             reminders::start(app.handle().clone()).map_err(std::io::Error::other)?;
             #[cfg(windows)]
             native_capture_service::sync_shortcuts(app.handle()).map_err(std::io::Error::other)?;
@@ -801,6 +806,16 @@ pub fn run() {
             persist_main_position,
             tools::tool_displays,
             display_power::turn_off_display,
+            #[cfg(windows)]
+            disk_cleanup::disk_cleanup_drives,
+            #[cfg(windows)]
+            disk_cleanup::disk_cleanup_scan,
+            #[cfg(windows)]
+            disk_cleanup::disk_cleanup_cancel,
+            #[cfg(windows)]
+            disk_cleanup::disk_cleanup_remove,
+            #[cfg(windows)]
+            disk_cleanup::disk_cleanup_open_system,
             color_picker::screen_pick_color,
             color_picker::copy_color,
             tools::native_capture_available,

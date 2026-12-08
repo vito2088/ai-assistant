@@ -2,11 +2,14 @@
 
 ## 运行与检查
 
-在仓库根目录安装依赖并启动 Tauri 开发窗口。
+On Windows, double-click [start-dev.cmd](../start-dev.cmd) in the repository root. The launcher installs missing dependencies with `npm ci`. The first run compiles Rust. Keep the launcher window open while developing. To stop, exit from the app's tray menu or press Ctrl+C in the launcher window.
+
+The development build uses the application ID `com.myassistant.desktop-dev` and localhost port 1432. It has its own todos, notes, and settings. The Windows launcher caches Rust builds in `%LOCALAPPDATA%\my-assistant-dev\target` by default. Set `CARGO_TARGET_DIR` to use another location.
+
+To start it from PowerShell in the repository root:
 
 ```powershell
-npm ci
-npm run tauri dev
+.\start-dev.cmd
 ```
 
 提交前运行对应的检查。

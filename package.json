@@ -7,9 +7,10 @@
     "predev": "node scripts/prepare-ocr.mjs",
     "prebuild": "node scripts/prepare-ocr.mjs",
     "dev": "vite",
+    "dev:desktop": "tauri dev --config src-tauri/tauri.local-dev.conf.json -- --locked",
     "build": "tsc --noEmit && vite build",
     "icons": "tauri icon src-tauri/icons/app-icon.svg",
-    "test": "node --test scripts/app-dialog.test.mjs scripts/calculator.test.mjs scripts/color-picker.test.mjs scripts/drawing.test.mjs scripts/feature-visibility.test.mjs scripts/release-assets.test.mjs scripts/capture-shortcuts.test.mjs scripts/capture-translation.test.mjs scripts/native-capture.test.mjs scripts/ai.test.mjs scripts/ai-workspace.test.mjs scripts/terminal.test.mjs scripts/i18n.test.mjs scripts/todo.test.mjs scripts/about.test.mjs",
+    "test": "node --test scripts/app-dialog.test.mjs scripts/calculator.test.mjs scripts/color-picker.test.mjs scripts/drawing.test.mjs scripts/feature-visibility.test.mjs scripts/release-assets.test.mjs scripts/capture-shortcuts.test.mjs scripts/capture-translation.test.mjs scripts/native-capture.test.mjs scripts/ai.test.mjs scripts/ai-workspace.test.mjs scripts/terminal.test.mjs scripts/i18n.test.mjs scripts/todo.test.mjs scripts/about.test.mjs scripts/disk-cleanup.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

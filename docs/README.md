@@ -13,6 +13,7 @@
 
 - **待办与速记** · [文档模块设计](document-module-v0.1.md)
 - **截图与录屏** · [原生捕获](native-capture-v0.2.md)、[启动性能](capture-startup-v0.4.md)、[取色](color-picker.md)
+- **磁盘管理** · [磁盘清理](disk-cleanup-design.md)
 - **AI** · [协作](ai-collaboration.md)、[连接](ai-connection.md)、[工具接口](ai-tools.md)
 - **终端** · [本地终端与 SSH](terminal.md)
 - **提醒与工作台** · [计时与提醒](timers-reminders.md)、[工作台设计](workbench-module-v0.1.md)

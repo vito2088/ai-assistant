@@ -23,7 +23,7 @@ function fixture(handler, confirm) {
     captureKinds: ['screenshot', 'recording'], captureIcon: () => '', captureTextPreferences,
     NativeCaptureBridge: class { constructor(hooks) { this.hooks = hooks; } },
     TimeTools: class { input() {} async action() { return false; } }, ColorPicker: class {}, CaptureShortcuts: class { values = {}; errors = {}; busy = false; async initialize() {} },
-    DrawingTool: class {},
+    DrawingTool: class {}, DiskCleanup: class { mount() {} },
   };
   const exports = {};
   vm.runInNewContext(code, {exports, require: () => api, window: {setTimeout}, document: {}, DOMException, URL, clearInterval});

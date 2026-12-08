@@ -52,6 +52,7 @@ test('a previously hidden tools group stays hidden when the screen-off launcher 
   const saved = { screenshot: false, recording: false, calculator: false, reminder: false, colorPicker: false };
   assert.equal(parseVisibility(JSON.stringify(saved)).screenOff, false);
   assert.equal(parseVisibility(JSON.stringify(saved)).drawing, false);
+  assert.equal(parseVisibility(JSON.stringify(saved)).diskCleanup, false);
   assert.equal(parseVisibility(JSON.stringify({ ...saved, screenOff: true })).screenOff, true);
 });
 
@@ -62,6 +63,7 @@ test('only Windows counts the screen-off launcher among available tools', () => 
     const exports = {};
     vm.runInNewContext(commonJs, { exports, navigator: { userAgent } });
     assert.equal(exports.isFeatureAvailable('screenOff'), visible);
+    assert.equal(exports.isFeatureAvailable('diskCleanup'), visible);
     assert.equal(exports.groupState(exports.parseVisibility(saved), 'tools').visible, visible);
   }
 });
