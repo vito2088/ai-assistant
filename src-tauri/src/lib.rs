@@ -197,6 +197,17 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
             completed INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS todo_images (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            todo_id INTEGER NOT NULL REFERENCES todos(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            png BLOB NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_todo_images_todo ON todo_images(todo_id, position);
+        CREATE TRIGGER IF NOT EXISTS delete_todo_images AFTER DELETE ON todos
+        BEGIN
+            DELETE FROM todo_images WHERE todo_id=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY,
             content TEXT NOT NULL,
@@ -783,6 +794,8 @@ pub fn run() {
             documents::todos::list_todos,
             documents::todos::add_todo,
             documents::todos::update_todo,
+            documents::todos::save_todo_with_images,
+            documents::todos::read_todo_image,
             documents::todos::set_todo_completed,
             documents::todos::delete_todo,
             documents::notes::list_notes,

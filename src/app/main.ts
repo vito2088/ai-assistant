@@ -16,6 +16,7 @@ import { featureGroups, parseVisibility, groupState, isFeatureAvailable, setFeat
 import { parseTodoGrouping, type TodoGrouping } from '../features/documents/todo-timeline';
 import { parseTodoDateDisplay, todoDateOptions, todoDatePrefix, todoForm, todoPage, todoRow, type Todo, type TodoDateDisplay } from '../features/documents/todo-view';
 import { openTodoEditor } from '../features/documents/todo-editor';
+import { openTodoImages, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, type TodoImageDraft } from '../features/documents/todo-images';
 import { notesPage, type NoteItem } from '../features/documents/notes-view';
 import { svgIcon } from '../shared/icons';
 import { AboutSettings } from '../features/settings/about';
@@ -78,6 +79,9 @@ let apps: Launcher[] = [];
 let todoDraft = '';
 let todoError = '';
 let savingTodo = false;
+let todoImages: TodoImageDraft[] = [];
+let pastingTodoImages = false;
+const todoComposer = () => ({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages });
 let compactTodoOpen = false;
 let noteDraft = '';
 let noteError = '';
@@ -216,7 +220,7 @@ function documentPage() {
   return `<div class="document-page"><nav class="document-tabs" aria-label="${h("文档子栏目")}">
     ${orderedFeatures().find(group=>group.id==='document')!.children.filter(child=>visibility[child.id]).map(child=>`<button class="document-tab ${documentSection===child.id?'selected':''}" data-action="document-section" data-section="${child.id}" aria-current="${documentSection===child.id?'page':'false'}">${h(child.label)}</button>`).join('')}
   </nav>${documentSection === 'todo'
-      ? todoPage(todos, { todoDraft, todoError, savingTodo }, todoDateDisplay, todoGrouping, savingTodoDisplay || reloadingSettings || resettingSettings)
+      ? todoPage(todos, todoComposer(), todoDateDisplay, todoGrouping, savingTodoDisplay || reloadingSettings || resettingSettings)
       : notesPage(notes, { noteDraft, noteError, editingNoteId, savingNote }, note => visibility.aiChat ? ai.noteView(note) : '')}</div>`;
 }
 
@@ -375,7 +379,7 @@ function compactView() {
   return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${svgIcon('sparkle')}${aiBadge()}</span><span>${h("待办")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button></div></header>
     <div class="compact-list scroll-area">${todos.length ? todos.map(todo => todoRow(todo, datePrefix, true)).join('') : `<div class="compact-empty">${h("还没有待办，点击下方新增")}</div>`}</div>
     <div class="compact-foot"><button data-action="expand">${h("展开主界面")}</button><button data-action="new-todo">${h("＋ 新增")}</button><button data-action="minimize">${h("最小化")}</button></div>
-    ${compactTodoOpen ? `<dialog class="compact-todo-dialog" aria-labelledby="compact-todo-title"><div class="compact-dialog-heading"><strong id="compact-todo-title">${h("新增待办")}</strong><button class="icon-button" data-action="cancel-compact-todo" title="${h("关闭")}" aria-label="${h("关闭新增待办")}" ${savingTodo ? 'disabled' : ''}>${svgIcon('close')}</button></div>${todoForm({ todoDraft, todoError, savingTodo })}</dialog>` : ''}
+    ${compactTodoOpen ? `<dialog class="compact-todo-dialog" aria-labelledby="compact-todo-title"><div class="compact-dialog-heading"><strong id="compact-todo-title">${h("新增待办")}</strong><button class="icon-button" data-action="cancel-compact-todo" title="${h("关闭")}" aria-label="${h("关闭新增待办")}" ${savingTodo ? 'disabled' : ''}>${svgIcon('close')}</button></div>${todoForm(todoComposer())}</dialog>` : ''}
   </div>`;
 }
 
@@ -634,12 +638,17 @@ async function runAction(action: string, button: HTMLElement) {
       await refresh(); break;
     case 'edit-todo': {
       const todo = todos.find(item => item.id === id);
-      if (todo) openTodoEditor(app, todo, (savedId, savedText) => {
+      if (todo) openTodoEditor(app, todo, saved => {
         todoRevision++;
-        todos = todos.map(item => item.id === savedId ? { ...item, text: savedText } : item);
+        todos = todos.map(item => item.id === saved.id ? saved : item);
         render();
         toast(tr('待办已更新'));
       });
+      break;
+    }
+    case 'view-todo-images': {
+      const todo = todos.find(item => item.id === id);
+      if (todo?.imageIds?.length) openTodoImages(app, todo.id, todo.imageIds);
       break;
     }
     case 'todo-jump': {
@@ -650,7 +659,7 @@ async function runAction(action: string, button: HTMLElement) {
     }
     case 'delete-todo': {
       const todo = todos.find(t => t.id === id);
-      if (!todo || !await confirmDialog(tr("删除待办“{0}”？", [todo.text]), { title: tr("删除待办"), kind: 'warning', okLabel: tr("删除"), destructive: true })) break;
+      if (!todo || !await confirmDialog(tr("删除待办“{0}”？", [todo.text || tr('图片待办')]), { title: tr("删除待办"), kind: 'warning', okLabel: tr("删除"), destructive: true })) break;
       await invoke('delete_todo', { id });
       todoRevision++;
       todos = todos.filter(item => item.id !== id);
@@ -756,6 +765,17 @@ app.addEventListener('keydown',event=>{
 });
 
 app.addEventListener('click', async event => {
+  const removeImage = (event.target as HTMLElement).closest<HTMLButtonElement>('#todo-form [data-remove-todo-image]');
+  if (removeImage && !savingTodo && !pastingTodoImages) {
+    const index = Number(removeImage.dataset.removeTodoImage);
+    if (!todoImages[index]) return;
+    releaseTodoImages([todoImages[index]]);
+    todoImages = todoImages.filter((_, position) => position !== index);
+    todoError = '';
+    render();
+    app.querySelector<HTMLInputElement>('#todo-draft-text')?.focus({ preventScroll: true });
+    return;
+  }
   const button = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!button) { closeEntryMenus(); return; }
   if (button.matches('a')) event.preventDefault();
@@ -823,10 +843,30 @@ window.addEventListener('pointermove', event => {
 
 window.addEventListener('pointerup', () => { miniDragStart = null; });
 
+app.addEventListener('paste', async event => {
+  const form = (event.target as HTMLElement).closest<HTMLFormElement>('#todo-form');
+  if (!form) return;
+  const files = pastedImages(event);
+  if (!files.length) return;
+  event.preventDefault();
+  if (savingTodo || pastingTodoImages) return;
+  pastingTodoImages = true;
+  todoError = '';
+  render();
+  try {
+    todoImages = [...todoImages, ...await prepareTodoImages(files, todoImages)];
+  } catch (error) {
+    todoError = errorText(error);
+  } finally {
+    pastingTodoImages = false;
+    render();
+  }
+});
+
 app.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
-  if (form.id === 'todo-form' && savingTodo) return;
+  if (form.id === 'todo-form' && (savingTodo || pastingTodoImages)) return;
   if (form.id === 'note-form' && savingNote) return;
   if (form.id === 'entry-form' && savingEntry) return;
   if (form.id === 'computer-form' && savingComputer) return;
@@ -846,12 +886,16 @@ app.addEventListener('submit', async event => {
     if (form.id === 'todo-form') {
       const input = form.querySelector<HTMLInputElement>('[name=text]')!;
       todoDraft = input.value;
-      if (!todoDraft.trim()) throw new Error(tr("请输入待办内容"));
+      if (!todoDraft.trim() && !todoImages.length) throw new Error(tr('请输入待办内容或粘贴图片'));
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = tr("添加中…"); }
-      const created = await invoke<Todo>('add_todo', { text: todoDraft });
+      input.readOnly = true;
+      form.querySelectorAll<HTMLButtonElement>('[data-remove-todo-image]').forEach(button => { button.disabled = true; });
+      const created = await invoke<Todo>('save_todo_with_images', { id: null, text: todoDraft, images: todoImagePayload(todoImages) });
       todoRevision++;
       todos.unshift(created);
       todoDraft = '';
+      releaseTodoImages(todoImages);
+      todoImages = [];
       todoError = '';
       savingTodo = false;
       compactTodoOpen = false;

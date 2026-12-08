@@ -41,8 +41,12 @@ test('the edit dialog saves only the target text and cancel keeps the task uncha
   let succeed;
   const exports = {}, saved = [];
   function invoke(name, args) { calls.push([name, args.id, args.text]); return new Promise(resolve => { succeed = resolve; }); }
-  vm.runInNewContext(compile(editor), { document, exports, require: () => ({ invoke, h: text => text, t: text => text, svgIcon: () => '' }) });
-  const open = () => { exports.openTodoEditor(app, todo, (id, text) => saved.push([id, text])); return app.querySelector('dialog[open]'); };
+  vm.runInNewContext(compile(editor), { document, exports, require: () => ({
+    invoke, h: text => text, t: text => text, svgIcon: () => '',
+    todoImageStrip: () => '', loadTodoThumbnails: () => {}, releaseTodoImages: () => {},
+    todoImagePayload: images => images,
+  }) });
+  const open = () => { exports.openTodoEditor(app, todo, item => saved.push([item.id, item.text])); return app.querySelector('dialog[open]'); };
   let dialog = open();
   dialog.querySelector('textarea').value = 'Cancelled draft';
   dialog.querySelector('[data-close-editor]').click();
@@ -55,10 +59,71 @@ test('the edit dialog saves only the target text and cancel keeps the task uncha
   const submit = () => dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
   submit();
   submit();
-  assert.deepEqual(calls, [['update_todo', 7, 'Updated']]);
+  assert.deepEqual(calls, [['save_todo_with_images', 7, 'Updated']]);
   assert.equal(saved.length, 0);
-  succeed('Updated');
+  succeed({ ...todo, text: 'Updated', imageIds: [] });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.querySelector('dialog'), null);
   assert.deepEqual(saved, [[7, 'Updated']]);
+});
+
+test('image paste shows a temporary preview and can save an image-only edit', async () => {
+  const imagesSource = await readFile(new URL('../src/features/documents/todo-images.ts', import.meta.url), 'utf8');
+  const editorSource = await readFile(new URL('../src/features/documents/todo-editor.ts', import.meta.url), 'utf8');
+  const { document, Event } = parseHTML('<main></main>');
+  const app = document.querySelector('main');
+  const createElement = document.createElement.bind(document);
+  const png = 'data:image/png;base64,AAAB';
+  document.createElement = name => {
+    const element = createElement(name);
+    if (name === 'dialog') {
+      element.showModal = () => element.setAttribute('open', '');
+      element.close = () => element.removeAttribute('open');
+    } else if (name === 'canvas') {
+      element.getContext = () => ({ drawImage() {} });
+      element.toBlob = resolve => resolve(new Blob(['png'], { type: 'image/png' }));
+    }
+    return element;
+  };
+  const revoked = [];
+  const api = {
+    invoke: async (name, arguments_) => {
+      calls.push({ name, arguments_ });
+      return { id: 7, text: '', completed: false, createdAt: 42, imageIds: [10] };
+    },
+    h: (text, values = []) => text.replace(/\{(\d+)\}/g, (_, index) => values[index]),
+    t: text => text,
+    escapeHtml: text => text,
+    svgIcon: () => '',
+  };
+  const calls = [], images = {}, editor = {}, saved = [];
+  vm.runInNewContext(compile(imagesSource), {
+    document, exports: images, require: () => api,
+    createImageBitmap: async () => ({ width: 200, height: 100, close() {} }),
+    FileReader: class {
+      readAsDataURL() { this.result = png; this.onload(); }
+    },
+    URL: { createObjectURL: () => 'blob:preview', revokeObjectURL: url => revoked.push(url) },
+  });
+  vm.runInNewContext(compile(editorSource), { document, exports: editor, require: () => ({ ...api, ...images }) });
+  editor.openTodoEditor(app, { id: 7, text: '', completed: false, createdAt: 42 }, item => saved.push(item));
+  const form = app.querySelector('form');
+  const paste = files => {
+    const event = new Event('paste', { cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { items: [], files } });
+    form.dispatchEvent(event);
+    return event;
+  };
+  assert.equal(paste([]).defaultPrevented, false);
+  assert.equal(paste([{ type: 'image/png', size: 3 }]).defaultPrevented, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.querySelector('img').getAttribute('src'), 'blob:preview');
+  assert.equal(calls.length, 0);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[0].name, 'save_todo_with_images');
+  assert.equal(calls[0].arguments_.text, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].arguments_.images)), [{ kind: 'pasted', dataUrl: png }]);
+  assert.deepEqual(saved[0].imageIds, [10]);
+  assert.deepEqual(revoked, ['blob:preview']);
 });

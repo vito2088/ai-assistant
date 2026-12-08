@@ -1,19 +1,24 @@
 import { t as tr, h, getLocale, escapeHtml as esc } from '../../shared/i18n';
 import { svgIcon } from '../../shared/icons';
 import { groupTodos, type TodoGrouping } from './todo-timeline';
+import { todoImageStrip, type TodoImageDraft } from './todo-images';
 import './todos.css';
 
-export type Todo = { id: number; text: string; completed: boolean; createdAt: number };
+export type Todo = { id: number; text: string; completed: boolean; createdAt: number; imageIds?: number[] };
 export const todoDateOptions = { none: '不显示', weekday: '星期', date: '简短日期' } as const;
 const todoGroupingOptions: Record<TodoGrouping, string> = { none: '关闭', day: '按日', week: '按周', month: '按月' };
 export type TodoDateDisplay = keyof typeof todoDateOptions;
 
-type TodoComposer = { todoDraft: string; todoError: string; savingTodo: boolean };
+type TodoComposer = { todoDraft: string; todoError: string; savingTodo: boolean; todoImages: readonly TodoImageDraft[]; pastingTodoImages: boolean };
 
-export function todoForm({ todoDraft, todoError, savingTodo }: TodoComposer) {
-  return `<form id="todo-form" class="inline-form">
-    <input name="text" maxlength="200" autocomplete="off" placeholder="${h("写下要做的事…")}" aria-label="${h("待办内容")}" value="${esc(todoDraft)}" />
-    <button type="submit" class="primary small" ${savingTodo ? 'disabled' : ''}>${savingTodo ? tr("添加中…") : tr("添加")}</button>
+export function todoForm({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages }: TodoComposer) {
+  return `<form id="todo-form" class="todo-composer">
+    <div class="inline-form">
+      <input id="todo-draft-text" name="text" maxlength="200" autocomplete="off" placeholder="${h('写下待办或粘贴图片…')}" aria-label="${h('待办内容')}" value="${esc(todoDraft)}" ${savingTodo ? 'readonly' : ''} />
+      <button type="submit" class="primary small" ${savingTodo || pastingTodoImages ? 'disabled' : ''}>${savingTodo ? tr('添加中…') : tr('添加')}</button>
+    </div>
+    ${pastingTodoImages ? `<p class="todo-image-hint" role="status">${h('正在添加图片…')}</p>` : ''}
+    ${todoImageStrip(todoImages, savingTodo || pastingTodoImages)}
   </form>${todoError ? `<p class="form-error" role="alert">${esc(todoError)}</p>` : ''}`;
 }
 
@@ -36,10 +41,12 @@ export function todoDatePrefix(todoDateDisplay: TodoDateDisplay): (timestamp: nu
 }
 
 export function todoRow(todo: Todo, datePrefix: (timestamp: number) => string, compact = false) {
+  const label = todo.text || tr('图片待办');
+  const imageCount = todo.imageIds?.length ?? 0;
   return `<div class="${compact ? 'compact-row' : 'todo-row'} ${todo.completed ? 'done' : ''}">
     <button class="check ${todo.completed ? 'checked' : ''}" data-action="toggle-todo" data-id="${todo.id}" aria-label="${todo.completed ? h('标记未完成') : h('标记完成')}">${todo.completed ? svgIcon('check') : ''}</button>
-    ${datePrefix(todo.createdAt)}<span class="todo-text" title="${esc(todo.text)}">${esc(todo.text)}</span>
-    <div class="todo-row-actions"><button type="button" class="row-menu" data-action="edit-todo" data-id="${todo.id}" title="${h('编辑待办')}" aria-label="${h('编辑待办“{0}”', [todo.text])}">${svgIcon('edit')}</button><button type="button" class="row-menu" data-action="delete-todo" data-id="${todo.id}" title="${h('删除待办')}" aria-label="${h('删除待办：')}${esc(todo.text)}">${svgIcon('close')}</button></div>
+    ${datePrefix(todo.createdAt)}<span class="todo-text" title="${esc(label)}">${esc(label)}</span>
+    <div class="todo-row-actions">${imageCount ? `<button type="button" class="todo-image-count" data-action="view-todo-images" data-id="${todo.id}" title="${h('查看 {0} 张图片', [imageCount])}" aria-label="${h('查看 {0} 张图片', [imageCount])}">${svgIcon('image')}${imageCount}</button>` : ''}<button type="button" class="row-menu" data-action="edit-todo" data-id="${todo.id}" title="${h('编辑待办')}" aria-label="${h('编辑待办“{0}”', [label])}">${svgIcon('edit')}</button><button type="button" class="row-menu" data-action="delete-todo" data-id="${todo.id}" title="${h('删除待办')}" aria-label="${h('删除待办：')}${esc(label)}">${svgIcon('close')}</button></div>
   </div>`;
 }
 
