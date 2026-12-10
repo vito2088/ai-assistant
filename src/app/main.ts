@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { currentMonitor, primaryMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { confirm as confirmDialog, keepConfirmationOnTop } from '../shared/app-dialog';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import './sidebar.css';
@@ -95,6 +95,7 @@ let settingsFile: SettingsDocument | null = null;
 let settingsRevision = '';
 let reloadingSettings = false;
 let resettingSettings = false;
+let transferringDatabase = false;
 let applyingMode = false;
 let resizeTimer: number | undefined;
 const defaultExpandedSize = [880, 620] as const;
@@ -321,6 +322,7 @@ function settingsSectionContent() {
     case 'ai': return ai.settingsView();
     case 'terminal': return terminal.settingsView();
     case 'advanced': return `<div class="settings-card json-settings-card"><div><strong>${h('设置文件（JSON）')}</strong><p>${h('可直接编辑 settings.json，修正后重新加载即可生效。')}</p>${settingsFile ? `<p class="json-path">${esc(settingsFile.path)}</p>` : ''}</div><div class="json-settings-actions"><button data-action="edit-settings-json">${h('编辑 JSON')}</button><button data-action="open-settings-external">${h('外部编辑器打开')}</button><button data-action="reveal-settings-json">${h('打开文件夹')}</button><button data-action="reload-settings-json" ${reloadingSettings ? 'disabled' : ''}>${h('重新加载')}</button></div></div>
+    <div class="settings-card json-settings-card"><div><strong>${h('数据备份与迁移')}</strong><p>${h('导出或恢复待办、图片、速记等数据库内容。设置文件和系统凭据另行保存。')}</p></div><div class="json-settings-actions"><button type="button" data-action="export-database" ${transferringDatabase ? 'disabled' : ''}>${h('导出数据')}</button><button type="button" data-action="import-database" ${transferringDatabase ? 'disabled' : ''}>${h('导入数据')}</button><button type="button" data-action="backup-database">${h('立即备份')}</button><button type="button" data-action="open-database-backups">${h('打开备份文件夹')}</button></div></div>
     <div class="settings-card reset-settings"><div><strong>${h('恢复默认设置')}</strong><p>${h('恢复窗口、语言、待办日期显示、功能显示和截图录屏偏好，保留业务数据与 AI 配置。')}</p></div><button type="button" class="open-button" data-action="reset-settings" ${resettingSettings ? 'disabled' : ''}>${h('恢复默认')}</button></div>`;
     case 'about': return about.view(appVersion);
   }
@@ -485,6 +487,40 @@ function toggleEntryMenu(button: HTMLElement) {
   button.setAttribute('aria-expanded', 'true');
 }
 
+async function transferDatabase(action: 'export' | 'import') {
+  if (transferringDatabase) return;
+  transferringDatabase = true;
+  render();
+  try {
+    const name = tr('SQLite 数据库');
+    if (action === 'export') {
+      const path = await save({
+        title: tr('导出数据'),
+        filters: [{ name, extensions: ['sqlite3'] }],
+        defaultPath: `desktop-assistant-${Date.now()}.sqlite3`,
+      });
+      if (path) {
+        await invoke('export_database', { path });
+        toast(tr('数据已导出'));
+      }
+      return;
+    }
+
+    const path = await open({ title: tr('导入数据'), multiple: false, filters: [{ name, extensions: ['sqlite3', 'db'] }] });
+    if (!path) return;
+    const preview = await invoke<{ token: string; todos: number; notes: number; images: number }>('preview_database_import', { path });
+    const accepted = await confirmDialog(
+      tr('备份包含 {0} 条待办、{1} 条速记和 {2} 张待办图片。下次启动将先备份当前数据库，再用所选备份替换它。确认后应用会退出，请从桌面或开始菜单重新打开。', [preview.todos, preview.notes, preview.images]),
+      { title: tr('导入数据'), okLabel: tr('确认导入并退出'), destructive: true },
+    );
+    if (accepted) await invoke('queue_database_import', { token: preview.token });
+    else await invoke('discard_database_import', { token: preview.token });
+  } finally {
+    transferringDatabase = false;
+    render();
+  }
+}
+
 async function runAction(action: string, button: HTMLElement) {
   if (action === 'settings-section') {
     if (!rememberSettingsSection(button.dataset.section ?? '')) return;
@@ -562,6 +598,14 @@ async function runAction(action: string, button: HTMLElement) {
     case 'edit-settings-json': await openSettingsEditor(() => reloadFileSettings()); break;
     case 'open-settings-external': await invoke('open_settings_external'); break;
     case 'reveal-settings-json': await invoke('read_settings_file'); await invoke('reveal_settings_file'); break;
+    case 'backup-database':
+      button.setAttribute('disabled', '');
+      try { await invoke('backup_database_now'); toast(tr('已备份数据库')); }
+      finally { button.removeAttribute('disabled'); }
+      break;
+    case 'open-database-backups': await invoke('open_database_backups'); break;
+    case 'export-database': await transferDatabase('export'); break;
+    case 'import-database': await transferDatabase('import'); break;
     case 'reload-settings-json': await reloadFileSettings(); break;
     case 'page':
       if (draft && (draft.name || draft.target || draft.editor) && !await confirmDialog(tr("当前项目或应用尚未保存，确定离开吗？"))) break;
@@ -1140,6 +1184,8 @@ async function init() {
     settingsFile = await invoke<SettingsDocument>('read_settings_file');
     settingsRevision = settingsFile.error ? settingsFile.defaults : settingsFile.content;
     render();
+    const imported = await invoke<{ error: string | null } | null>('take_database_import_result');
+    if (imported) toast(imported.error ? tr('导入失败，当前数据已保留：{0}', [imported.error]) : tr('数据已导入，原数据库已备份'));
   } catch (error) { toast(tr("初始化失败：{0}", [errorText(error)])); }
 }
 

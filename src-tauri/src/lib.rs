@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -70,6 +70,10 @@ mod documents;
 pub use ai_bridge::run_stdio_bridge;
 #[path = "platform/settings_file.rs"]
 mod settings_file;
+#[path = "platform/database_backups.rs"]
+mod database_backups;
+#[path = "platform/database_transfer.rs"]
+mod database_transfer;
 #[path = "platform/releases.rs"]
 mod releases;
 static TRAY_RECORDING: AtomicBool = AtomicBool::new(false);
@@ -147,7 +151,8 @@ fn show_from_tray(app: &AppHandle) {
     let _ = app.emit("assistant-show", ());
 }
 
-static DATABASE_READY: OnceLock<Result<(), String>> = OnceLock::new();
+static DATABASE_READY: Mutex<bool> = Mutex::new(false);
+const DATABASE_SCHEMA_VERSION: i64 = 1;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -180,17 +185,64 @@ fn now_ms() -> i64 {
 fn db(app: &AppHandle) -> Result<Connection, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut ready = DATABASE_READY.lock().map_err(|e| e.to_string())?;
     let mut conn = Connection::open(dir.join("assistant.db")).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(2))
         .map_err(|e| e.to_string())?;
-    DATABASE_READY
-        .get_or_init(|| initialize_schema(&mut conn))
-        .clone()?;
+    if !*ready {
+        app.state::<database_transfer::DatabaseTransfer>().restore_on_startup(&mut conn, &dir);
+        prepare_database(&mut conn, &dir)?;
+        *ready = true;
+    }
     Ok(conn)
 }
 
+fn schema_version(conn: &Connection) -> Result<i64, String> {
+    let version = conn.pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if version > DATABASE_SCHEMA_VERSION {
+        return Err("数据库由更新版本的桌面小助手创建，请使用更新版本打开。".into());
+    }
+    Ok(version)
+}
+
+fn prepare_database(conn: &mut Connection, data_dir: &Path) -> Result<(), String> {
+    let version = schema_version(conn)?;
+    let has_data: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%')",
+        [],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if has_data {
+        if version < DATABASE_SCHEMA_VERSION {
+            database_backups::snapshot(conn, data_dir, &format!("before-schema-{version}"))?;
+        } else {
+            match database_backups::snapshot(conn, data_dir, "startup") {
+                Ok(path) => {
+                    if let Some(dir) = path.parent() {
+                        if let Err(e) = database_backups::prune_startup_backups(dir) {
+                            eprintln!("无法整理数据库启动备份：{e}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+    }
+    if version < DATABASE_SCHEMA_VERSION {
+        initialize_schema(conn)?;
+    }
+    Ok(())
+}
+
 fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
-    conn.execute_batch(
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    if schema_version(&tx)? == DATABASE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS todos (
             id INTEGER PRIMARY KEY,
             text TEXT NOT NULL,
@@ -232,9 +284,6 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
         );",
     )
     .map_err(|e| e.to_string())?;
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
     let current: Option<String> = tx
         .query_row(
             "SELECT computer_id FROM local_binding WHERE singleton=1",
@@ -339,6 +388,7 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
         tx.execute_batch("DROP TABLE launchers_legacy;")
             .map_err(|e| e.to_string())?;
     }
+    tx.pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -637,14 +687,19 @@ fn store_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String
     settings_file::store(conn, key, value)
 }
 
-#[tauri::command]
-async fn quit_app(app: AppHandle) -> Result<(), String> {
+async fn stop_for_exit(app: &AppHandle) -> Result<(), String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || tools::stop_recording(&handle))
         .await
         .map_err(|e| e.to_string())??;
     ai_workspace::stop_all().await;
     terminal::stop_all().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn quit_app(app: AppHandle) -> Result<(), String> {
+    stop_for_exit(&app).await?;
     app.exit(0);
     Ok(())
 }
@@ -652,6 +707,7 @@ async fn quit_app(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(tools::ToolState::default())
+        .manage(database_transfer::DatabaseTransfer::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -763,6 +819,13 @@ pub fn run() {
             reminders::close_reminder_alert,
             reminders::animate_reminder_alert,
             settings_file::read_settings_file,
+            database_backups::backup_database_now,
+            database_backups::open_database_backups,
+            database_transfer::export_database,
+            database_transfer::preview_database_import,
+            database_transfer::discard_database_import,
+            database_transfer::queue_database_import,
+            database_transfer::take_database_import_result,
             settings_file::validate_settings_json,
             settings_file::save_settings_json,
             settings_file::reveal_settings_file,
@@ -870,6 +933,47 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_captures_existing_todos_before_migration() {
+        let profile = tempfile::tempdir().unwrap();
+        let data_dir = profile.path().join("desktop");
+        std::fs::create_dir(&data_dir).unwrap();
+        let mut conn = Connection::open(data_dir.join("assistant.db")).unwrap();
+        conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get::<_, String>(0)).unwrap();
+        conn.execute_batch("CREATE TABLE todos (id INTEGER PRIMARY KEY, text TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+            INSERT INTO todos VALUES (12, 'existing task', 1, 42);").unwrap();
+
+        prepare_database(&mut conn, &data_dir).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), DATABASE_SCHEMA_VERSION);
+        let path = std::fs::read_dir(profile.path().join("desktop-backups")).unwrap().next().unwrap().unwrap().path();
+        let backup = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(schema_version(&backup).unwrap(), 0);
+        for database in [&backup, &conn] {
+            let task = database.query_row("SELECT id, text, completed, created_at FROM todos", [], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
+            }).unwrap();
+            assert_eq!(task, (12, "existing task".into(), 1, 42));
+        }
+    }
+
+    #[test]
+    fn backup_failure_leaves_the_legacy_schema_untouched() {
+        let profile = tempfile::tempdir().unwrap();
+        let data_dir = profile.path().join("desktop");
+        std::fs::create_dir(&data_dir).unwrap();
+        std::fs::write(profile.path().join("desktop-backups"), "blocks backup directory").unwrap();
+        let mut conn = Connection::open(data_dir.join("assistant.db")).unwrap();
+        conn.execute_batch("CREATE TABLE todos (id INTEGER PRIMARY KEY, text TEXT NOT NULL);
+            INSERT INTO todos VALUES (12, 'existing task');").unwrap();
+
+        assert!(prepare_database(&mut conn, &data_dir).is_err());
+        assert_eq!(schema_version(&conn).unwrap(), 0);
+        let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE type = 'table'", [], |row| row.get(0)).unwrap();
+        assert_eq!(tables, 1);
+        let count: i64 = conn.query_row("SELECT count(*) FROM todos", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1);
+    }
 
     #[test]
     fn capture_shortcuts_can_be_saved_and_read_back() {
