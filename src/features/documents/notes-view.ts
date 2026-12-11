@@ -14,13 +14,16 @@ export function notesPage(notes: readonly NoteItem[], noteActions: (note: NoteIt
       <span>${notes.length} ${h('条速记')}</span>
       <button type="button" class="primary small" data-action="new-note" aria-haspopup="dialog">${h('新增速记')}</button>
     </div>
-    <div class="list scroll-area note-list">${notes.length ? notes.map(note => `<article class="note-row">
+    <div class="list scroll-area note-list">${notes.length ? notes.map(note => `<article class="note-card">
+      <header class="note-card-header">
+        <time>${noteTime(note.updatedAt)}</time>
+        <div class="note-card-actions">
+          <button type="button" class="note-details-button" data-action="note-details" data-id="${note.id}" aria-haspopup="dialog">${h('详情')}</button>
+          <button type="button" data-action="edit-note" data-id="${note.id}" aria-haspopup="dialog">${h('编辑')}</button>
+          <button type="button" data-action="delete-note" data-id="${note.id}">${h('删除')}</button>
+        </div>
+      </header>
       <div class="note-content">${esc(note.content)}</div>
-      <div class="note-meta"><time>${noteTime(note.updatedAt)}</time><div>
-        <button type="button" data-action="note-details" data-id="${note.id}" aria-haspopup="dialog">${h('详情')}</button>
-        <button type="button" data-action="edit-note" data-id="${note.id}" aria-haspopup="dialog">${h('编辑')}</button>
-        <button type="button" data-action="delete-note" data-id="${note.id}">${h('删除')}</button>
-      </div></div>
       ${noteActions(note)}
     </article>`).join('') : `<div class="empty"><div class="empty-icon">✎</div><strong>${h('还没有速记')}</strong></div>`}</div>
   </section>`;
