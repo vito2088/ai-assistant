@@ -22,8 +22,19 @@ Object.assign(icons,{
 });
 type Approval={id:string;title:string;detail:{target:string;environment:string;cwd:string;content:string}};
 type AiTask={id:string;prompt:string;answer:string;error:string;busy:boolean;approvals:Approval[];tools:{callId:string;title:string;state:string;result?:unknown}[]};
-type LiveSession={id:string;profile:TerminalProfile;name:string;status:'opening'|'connected'|'closed'|'error';cwd:string;error:string;host:HTMLDivElement;term?:XTerminal;fit?:FitAddon;observer?:ResizeObserver;writeQueue:Promise<unknown>;path:string;entries:RemoteEntry[];fileBusy:boolean;fileError:string;truncated:boolean;aiDraft:string;contactId:string;tasks:AiTask[]};
+type GitSummary={head:{name:string;detached:boolean};staged:number;unstaged:number;untracked:number;conflicts:number};
+type LiveSession={id:string;profile:TerminalProfile;projectId?:number;name:string;status:'opening'|'connected'|'closed'|'error';cwd:string;git?:GitSummary|null;gitLoading?:boolean;gitDirty?:boolean;error:string;host:HTMLDivElement;term?:XTerminal;fit?:FitAddon;observer?:ResizeObserver;writeQueue:Promise<unknown>;path:string;entries:RemoteEntry[];fileBusy:boolean;fileError:string;truncated:boolean;aiDraft:string;contactId:string;tasks:AiTask[]};
 type Transfer={id:string;session:string;name:string;direction:string;done:number;total:number;speed:number;status:'running'|'done'|'error';error:string};
+
+function promptDirectory(data:string):string|null {
+  if (!data.startsWith('file:')) return data;
+  try {
+    const url=new URL(data);
+    if(url.hostname&&url.hostname!=='localhost')return null;
+    const path=decodeURIComponent(url.pathname);
+    return /^\/[a-z]:\//i.test(path)?path.slice(1):path;
+  } catch { return null; }
+}
 
 export class TerminalWorkspace {
   private profiles:TerminalProfile[]=[];
@@ -46,6 +57,7 @@ export class TerminalWorkspace {
   private dialog:HTMLDialogElement|null=null;
   private menu:{popup:HTMLDivElement;trigger:HTMLElement;details:HTMLDetailsElement}|null=null;
   private renderTimer:number|undefined;
+  private gitTimer:number|undefined;
   constructor(private toast:(text:string)=>void,private goSettings:()=>void,private goAiSettings:()=>void,private settingsChanged:()=>void=()=>{}){
     this.root.className='terminal-workspace';
     this.root.addEventListener('click',e=>{const target=e.target as HTMLElement;const trigger=target.closest<HTMLElement>('.term-menu > summary');if(trigger){e.preventDefault();if(this.menu?.trigger===trigger)this.closeMenu();else this.openMenu(trigger,e.detail===0);return;}const el=target.closest<HTMLElement>('[data-term-action]');if(el)void this.action(el.dataset.termAction!,el).catch(e=>this.toast(errorText(e)));});
@@ -58,13 +70,14 @@ export class TerminalWorkspace {
     document.addEventListener('pointerdown',e=>{const menu=this.menu;if(menu&&!menu.popup.contains(e.target as Node)&&!menu.trigger.contains(e.target as Node))this.closeMenu();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.menu){e.preventDefault();e.stopPropagation();this.closeMenu(true);}});
     window.addEventListener('resize',()=>this.closeMenu());
+    window.addEventListener('focus',()=>this.scheduleGitRefresh());
   }
   view(){return '<div id="terminal-workspace-mount"></div>';}
   setAiVisible(visible:boolean){this.aiVisible=visible;this.root.dataset.aiEnabled=String(visible);if(!visible&&this.panel==='ai'){this.panel=null;this.render();}}
   beforeRender(){this.closeMenu();this.root.remove();}
   afterRender(){
     const mount=document.querySelector('#terminal-workspace-mount');
-    if(mount){mount.append(this.root);if(!this.attempted&&!this.loading)void this.initialize();if(!this.root.childElementCount||this.renderedLocale!==getLocale())this.render();requestAnimationFrame(()=>this.fitActive());}
+    if(mount){mount.append(this.root);if(!this.attempted&&!this.loading)void this.initialize();if(!this.root.childElementCount||this.renderedLocale!==getLocale())this.render();requestAnimationFrame(()=>this.fitActive());this.scheduleGitRefresh();}
     const settings=document.querySelector<HTMLElement>('.terminal-settings');
     if(settings&&!settings.dataset.bound){settings.dataset.bound='true';settings.addEventListener('change',()=>{void this.savePreferences(settings);});}
   }
@@ -98,15 +111,36 @@ export class TerminalWorkspace {
     this.attempted=true;
     this.loading=(async()=>{try{const data=await invoke<{profiles:TerminalProfile[];preferences:TerminalPreferences;shells:string[]}>('terminal_load');this.profiles=data.profiles;this.preferences=terminalPreferences(data.preferences);this.shells=data.shells;this.ready=true;this.error='';}catch(e){this.error=t(terminalLoadError(errorText(e)));}finally{this.loading=null;this.render();this.settingsChanged();}})();return this.loading;
   }
+  async openProject(project:{id:number;name:string;target:string}){
+    if(!this.ready)await this.initialize();
+    if(!this.ready)throw new Error(this.error||t('终端正在加载，请稍候'));
+    const profile={...newTerminalProfile('local','cmd'),id:`project-${project.id}`,name:project.name,cwd:project.target};
+    this.panel=null;
+    await this.createLive(profile,{projectId:project.id});
+  }
   private status(s:LiveSession){return t(s.status==='opening'?'连接中…':s.status==='connected'?'已连接':s.status==='error'?'连接失败':'已结束');}
+  private sessionView(s:LiveSession){
+    const selected=s.id===this.current;
+    return `<div class="term-session-row ${selected?'selected':''}"><button type="button" data-term-action="select" data-id="${s.id}" ${selected?'aria-current="page"':''}><i class="term-status ${s.status}"></i><span>${esc(s.name)}<small>${esc(this.status(s))}</small></span></button>${button('close-session','关闭会话','close',`data-id="${s.id}"`)}</div>`;
+  }
   private profileView(p:TerminalProfile){
     const live=this.sessions.filter(s=>s.profile.id===p.id);
     const shellNames:Record<string,string>={powershell:'PowerShell',pwsh:'PowerShell 7',cmd:'CMD',default:t('系统 Shell')};
     const detail=p.kind==='ssh'?`${p.username}@${p.host}`:(shellNames[p.shell]??p.shell);
     const menuItem=(action:string,label:string,glyph:string,id=p.id)=>`<button type="button" data-term-action="${action}" data-id="${esc(id)}" ${action==='delete-profile'?'class="term-menu-danger"':''}>${icon(glyph)}<span>${h(label)}</span></button>`;
-    return `<div class="term-profile ${live.length?'has-sessions':''}"><div class="term-profile-row"><button type="button" class="term-profile-name" data-term-action="open" data-id="${esc(p.id)}" title="${esc(p.kind==='ssh'?`${p.username}@${p.host}:${p.port}`:p.cwd||detail)}"><span class="term-profile-glyph">${icon(p.kind==='ssh'?'server':'terminal')}</span><span class="term-profile-copy"><strong>${esc(p.name)}</strong><small>${esc(detail)}${p.group?` · ${esc(p.group)}`:''}</small></span></button><details class="term-menu term-profile-menu"><summary title="${h('更多操作')}" aria-label="${h('更多操作')}">${icon('more')}</summary><div>${menuItem('new-session','新建会话','add')}${menuItem('edit-profile','编辑连接','edit')}${p.kind==='ssh'?menuItem('forget-secret','清除保存的凭据','key'):''}${menuItem('delete-profile','删除连接','trash')}</div></details></div>${live.length?`<div class="term-session-list">${live.map(s=>`<div class="term-session-row ${s.id===this.current?'selected':''}"><button type="button" data-term-action="select" data-id="${s.id}" ${s.id===this.current?'aria-current="page"':''}><i class="term-status ${s.status}"></i><span>${esc(s.name)}<small>${esc(this.status(s))}</small></span></button>${button('close-session','关闭会话','close',`data-id="${s.id}"`)}</div>`).join('')}</div>`:''}</div>`;
+    return `<div class="term-profile ${live.length?'has-sessions':''}"><div class="term-profile-row"><button type="button" class="term-profile-name" data-term-action="open" data-id="${esc(p.id)}" title="${esc(p.kind==='ssh'?`${p.username}@${p.host}:${p.port}`:p.cwd||detail)}"><span class="term-profile-glyph">${icon(p.kind==='ssh'?'server':'terminal')}</span><span class="term-profile-copy"><strong>${esc(p.name)}</strong><small>${esc(detail)}${p.group?` · ${esc(p.group)}`:''}</small></span></button><details class="term-menu term-profile-menu"><summary title="${h('更多操作')}" aria-label="${h('更多操作')}">${icon('more')}</summary><div>${menuItem('new-session','新建会话','add')}${menuItem('edit-profile','编辑连接','edit')}${p.kind==='ssh'?menuItem('forget-secret','清除保存的凭据','key'):''}${menuItem('delete-profile','删除连接','trash')}</div></details></div>${live.length?`<div class="term-session-list">${live.map(s=>this.sessionView(s)).join('')}</div>`:''}</div>`;
   }
-  private orphanView(){const orphan=this.sessions.filter(s=>!this.profiles.some(p=>p.id===s.profile.id));return orphan.length?`<div class="term-group-label">${h('未保存的会话')}</div>${orphan.map(s=>`<div class="term-session-row ${s.id===this.current?'selected':''}"><button type="button" data-term-action="select" data-id="${s.id}"><i class="term-status ${s.status}"></i><span>${esc(s.name)}<small>${esc(this.status(s))}</small></span></button>${button('close-session','关闭会话','close',`data-id="${s.id}"`)}</div>`).join('')}`:'';}
+  private connectionGroups(){
+    const query=this.query.toLowerCase();
+    const profiles=this.profiles.filter(p=>`${p.name} ${p.group} ${p.host} ${p.cwd}`.toLowerCase().includes(query));
+    const savedIds=new Set(this.profiles.map(profile=>profile.id));
+    const standalone=this.sessions.filter(s=>!savedIds.has(s.profile.id)&&`${s.name} ${s.cwd} ${s.profile.host}`.toLowerCase().includes(query));
+    return (['local','ssh'] as const).map(kind=>{
+      const connections=profiles.filter(p=>p.kind===kind);
+      const sessions=standalone.filter(s=>s.profile.kind===kind);
+      return `<section data-term-kind="${kind}"><div class="term-group-label">${h(kind==='local'?'本地':'远程')}<span>${connections.length+sessions.length}</span></div>${connections.map(p=>this.profileView(p)).join('')}${sessions.map(s=>this.sessionView(s)).join('')}</section>`;
+    }).join('');
+  }
   private render(){
     this.closeMenu();
     this.renderedLocale=getLocale();
@@ -114,13 +148,11 @@ export class TerminalWorkspace {
     const focusTerminal=!!active?.closest('.xterm');
     const bodyScroll=this.root.querySelector('.term-ai-history')?.scrollTop??0;
     const oldNav=this.root.querySelector('.term-profile-list')?.scrollTop??0;
-    const filtered=this.profiles.filter(p=>`${p.name} ${p.group} ${p.host}`.toLowerCase().includes(this.query.toLowerCase()));
     this.root.className=`terminal-workspace ${this.navOpen?'':'term-nav-collapsed'} ${this.panel?'term-has-panel':''}`;
-    this.root.innerHTML=`<aside class="term-nav"><header><strong>${h('会话')}</strong><details class="term-menu term-new-menu"><summary title="${h('新建终端')}" aria-label="${h('新建终端')}">${icon('add')}</summary><div><button type="button" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div></details></header><input id="term-search" type="search" value="${esc(this.query)}" placeholder="${h('搜索会话或连接')}" aria-label="${h('搜索会话或连接')}"><div class="term-profile-list">${(['local','ssh'] as const).map(kind=>`<div class="term-group-label">${h(kind==='local'?'本地':'远程')}<span>${filtered.filter(p=>p.kind===kind).length}</span></div>${filtered.filter(p=>p.kind===kind).map(p=>this.profileView(p)).join('')}`).join('')}${this.ready&&!this.profiles.length?`<p class="term-nav-empty">${h('点击加号创建第一个终端')}</p>`:''}</div><button type="button" class="term-nav-settings" data-term-action="settings">${icon('settings')}<span>${h('终端设置')}</span></button></aside>
+    this.root.innerHTML=`<aside class="term-nav"><header><strong>${h('会话')}</strong><details class="term-menu term-new-menu"><summary title="${h('新建终端')}" aria-label="${h('新建终端')}">${icon('add')}</summary><div><button type="button" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div></details></header><input id="term-search" type="search" value="${esc(this.query)}" placeholder="${h('搜索会话或连接')}" aria-label="${h('搜索会话或连接')}"><div class="term-profile-list">${this.connectionGroups()}${this.ready&&!this.profiles.length&&!this.sessions.length?`<p class="term-nav-empty">${h('点击加号创建第一个终端')}</p>`:''}</div><button type="button" class="term-nav-settings" data-term-action="settings">${icon('settings')}<span>${h('终端设置')}</span></button></aside>
       <div class="term-main"><header class="term-header">${button('toggle-nav','展开或收起会话列表','collapse')}<div class="term-title">${s?`<strong>${esc(s.name)}</strong><small><i class="term-status ${s.status}"></i>${esc(this.status(s))}${s.profile.environment?` · ${h({development:'开发环境',test:'测试环境',production:'生产环境'}[s.profile.environment])}`:''}</small>`:`<strong>${h('终端')}</strong><small>${h('本地与远程工作空间')}</small>`}</div><div class="term-toolbar">${s?`${s.status!=='connected'?button('reconnect','重新连接','refresh'):''}${s.profile.kind==='ssh'?button('files','远程文件','folder',`aria-pressed="${this.panel==='files'}"`):''}${button('ai','AI 助手','ai',`aria-pressed="${this.panel==='ai'}"`)}${button('clear','清空终端显示','refresh')}`:''}</div></header>
-      <div class="term-content"><div class="term-console ${this.preferences.theme}"><div class="term-surface-mount"></div>${!s?`<div class="term-welcome">${icon('terminal')}<strong>${h('从这里连接你的工作环境')}</strong><p>${h('创建本地终端，或通过 SSH 连接服务器。')}</p><div><button type="button" class="term-primary" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div>${this.error?`<p class="term-error">${esc(this.error)}</p><button type="button" data-term-action="retry">${h('重新加载')}</button>`:!this.ready?`<p>${h('加载中…')}</p>`:''}</div>`:''}</div>${s&&this.panel?`<aside class="term-panel"><header><strong>${h(this.panel==='files'?'远程文件':'AI 助手')}</strong>${button('hide-panel','关闭面板','close')}</header>${this.panel==='files'?this.fileView(s):this.aiView(s)}</aside>`:''}</div>
-      <footer class="term-footer"><span title="${esc(s?.cwd??'')}">${s?`${s.profile.kind==='ssh'?'SSH':'PTY'} · ${esc(s.cwd||'~')}`:h('认证凭据保存在本机，不进入 AI 对话')}</span>${s?.error?`<span class="term-error" title="${esc(s.error)}">${esc(s.error)}</span>`:''}<span>${this.sessions.filter(s=>s.status==='connected').length} ${h('个连接')}</span></footer></div>`;
-    this.root.querySelector('.term-profile-list')!.insertAdjacentHTML('beforeend',this.orphanView());
+      <div class="term-content"><div class="term-console ${this.preferences.theme}"><div class="term-git-region">${this.gitView(s)}</div><div class="term-surface-mount"></div>${!s?`<div class="term-welcome">${icon('terminal')}<strong>${h('从这里连接你的工作环境')}</strong><p>${h('创建本地终端，或通过 SSH 连接服务器。')}</p><div><button type="button" class="term-primary" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div>${this.error?`<p class="term-error">${esc(this.error)}</p><button type="button" data-term-action="retry">${h('重新加载')}</button>`:!this.ready?`<p>${h('加载中…')}</p>`:''}</div>`:''}</div>${s&&this.panel?`<aside class="term-panel"><header><strong>${h(this.panel==='files'?'远程文件':'AI 助手')}</strong>${button('hide-panel','关闭面板','close')}</header>${this.panel==='files'?this.fileView(s):this.aiView(s)}</aside>`:''}</div>
+      <footer class="term-footer"><span data-term-cwd title="${esc(s?.cwd??'')}">${s?`${s.profile.kind==='ssh'?'SSH':'PTY'} · ${esc(s.cwd||'~')}`:h('认证凭据保存在本机，不进入 AI 对话')}</span>${s?.error?`<span class="term-error" title="${esc(s.error)}">${esc(s.error)}</span>`:''}<span>${this.sessions.filter(s=>s.status==='connected').length} ${h('个连接')}</span></footer></div>`;
     const search=this.root.querySelector<HTMLInputElement>('#term-search')!;
     const searchBox=document.createElement('div');searchBox.className='term-search';search.before(searchBox);searchBox.innerHTML=icon('search');searchBox.append(search);
     const settings=this.root.querySelector<HTMLButtonElement>('.term-nav-settings')!;
@@ -137,26 +169,112 @@ export class TerminalWorkspace {
     requestAnimationFrame(()=>this.fitActive());
   }
   private fitActive(){const s=this.active();if(!s?.term||!s.fit||!s.host.isConnected||s.host.clientWidth<40||s.host.clientHeight<40)return;try{s.fit.fit();}catch{/* Font measurement is retried on the next resize. */}}
-  private async createLive(p:TerminalProfile,secret?:string,remember=false){
+  private gitView(s:LiveSession|undefined){
+    const git=s?.git;
+    if(!git)return '';
+    const branch=git.head.detached?t('分离 HEAD · {0}',[git.head.name]):git.head.name;
+    const counts=[
+      git.staged?h('已暂存 {0}',[git.staged]):'',
+      git.unstaged?h('未暂存 {0}',[git.unstaged]):'',
+      git.untracked?h('未跟踪 {0}',[git.untracked]):'',
+      git.conflicts?h('冲突 {0}',[git.conflicts]):'',
+    ].filter(Boolean);
+    return `<div class="term-git-strip" aria-label="${h('Git 状态')}"><strong title="${esc(branch)}">Git · ${esc(branch)}</strong><span>${counts.join(' · ')||h('工作区干净')}</span>${button('git-refresh','刷新状态','refresh')}</div>`;
+  }
+  private updateGitView(s:LiveSession){
+    if(this.active()!==s||!this.root.isConnected)return;
+    const region=this.root.querySelector('.term-git-region');
+    if(region){
+      const view=this.gitView(s);
+      if(region.innerHTML!==view)region.innerHTML=view;
+    }
+    const cwd=this.root.querySelector<HTMLElement>('[data-term-cwd]');
+    if(cwd){cwd.title=s.cwd;cwd.textContent=`PTY · ${s.cwd||'~'}`;}
+    this.fitActive();
+  }
+  private scheduleGitRefresh(s=this.active()){
+    if(!s||s.profile.kind!=='local'||s.status!=='connected'||s!==this.active()||!this.root.isConnected)return;
+    clearTimeout(this.gitTimer);
+    if(!s.cwd)return;
+    this.gitTimer=setTimeout(()=>{
+      if(this.root.isConnected&&this.active()===s&&s.status==='connected')void this.refreshGit(s);
+    },200);
+  }
+  private async refreshGit(s:LiveSession){
+    if(s.gitLoading){s.gitDirty=true;return;}
+    const cwd=s.cwd;
+    s.gitLoading=true;
+    try{
+      const git=await invoke<GitSummary|null>('terminal_git_status',{id:s.id,cwd});
+      if(s.cwd===cwd&&s.status==='connected'){s.git=git;this.updateGitView(s);}
+    }catch{
+      if(s.cwd===cwd){s.git=null;this.updateGitView(s);}
+    }finally{
+      s.gitLoading=false;
+      if(s.gitDirty){s.gitDirty=false;this.scheduleGitRefresh(s);}
+    }
+  }
+  private async createLive(p:TerminalProfile,{secret,remember=false,projectId}:{secret?:string;remember?:boolean;projectId?:number}={}){
     const id=crypto.randomUUID();const count=this.sessions.filter(s=>s.profile.id===p.id).length+1;
-    const s:LiveSession={id,profile:{...p},name:count>1?`${p.name} · ${count}`:p.name,status:'opening',cwd:p.cwd,error:'',host:document.createElement('div'),writeQueue:Promise.resolve(),path:p.cwd||'.',entries:[],fileBusy:false,fileError:'',truncated:false,aiDraft:'',contactId:'',tasks:[]};
+    const s:LiveSession={id,profile:{...p},projectId,name:count>1?`${p.name} · ${count}`:p.name,status:'opening',cwd:p.cwd,error:'',host:document.createElement('div'),writeQueue:Promise.resolve(),path:p.cwd||'.',entries:[],fileBusy:false,fileError:'',truncated:false,aiDraft:'',contactId:'',tasks:[]};
     s.host.className='term-surface';this.sessions.push(s);this.current=id;this.render();
     try{
       const [{Terminal},{FitAddon}]=await Promise.all([import('@xterm/xterm'),import('@xterm/addon-fit'),import('@xterm/xterm/css/xterm.css')]);
       if(!this.sessions.includes(s))return;
       const term=new Terminal({fontFamily:'Cascadia Code, Consolas, Menlo, monospace',fontSize:this.preferences.fontSize,scrollback:this.preferences.scrollback,cursorBlink:true,allowProposedApi:false,allowTransparency:false,theme:this.theme(),convertEol:false});
       const fit=new FitAddon();term.loadAddon(fit);s.term=term;s.fit=fit;term.open(s.host);this.fitActive();
-      term.onData(data=>{if(s.status!=='connected'&&s.status!=='opening')return;for(const piece of terminalInputChunks(data)){s.writeQueue=s.writeQueue.then(()=>invoke('terminal_write',{id:s.id,data:piece})).catch(e=>{if(s.status==='connected')this.toast(errorText(e));});}});
+      let cwdReported=false;
+      let awaitingCommandOutput=false;
+      let commandOutputReceived=false;
+      if(s.profile.kind==='local')term.parser?.registerOscHandler(7,data=>{
+        const cwd=promptDirectory(data);
+        if(cwd===null)return true;
+        cwdReported=true;
+        awaitingCommandOutput=false;
+        if(s.cwd!==cwd){s.cwd=cwd;s.git=null;this.updateGitView(s);}
+        this.scheduleGitRefresh(s);
+        return true;
+      });
+      term.onData(data=>{
+        if(s.status!=='connected'&&s.status!=='opening')return;
+        if(s.profile.kind==='local'){
+          // A pasted command in bracketed-paste mode still needs Enter.
+          if(!data.startsWith('\x1b[200~')&&/[\r\n\x03]/.test(data)){
+            awaitingCommandOutput=true;
+            commandOutputReceived=false;
+          }else if(commandOutputReceived&&!data.startsWith('\x1b')){
+            awaitingCommandOutput=false;
+          }
+        }
+        for(const piece of terminalInputChunks(data)){
+          s.writeQueue=s.writeQueue.then(()=>invoke('terminal_write',{id:s.id,data:piece})).catch(e=>{
+            if(s.status==='connected')this.toast(errorText(e));
+          });
+        }
+      });
       term.onResize(({cols,rows})=>{if(s.status==='connected')void invoke('terminal_resize',{id:s.id,cols,rows}).catch(()=>{});});
       let resizeFrame=0;s.observer=new ResizeObserver(()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>this.fitActive());});s.observer.observe(s.host);
       const onEvent=new Channel<{type:string;data?:string;bytes?:number;code?:number;error?:string}>();
       onEvent.onmessage=event=>{
-        if(event.type==='data'&&event.data){const bytes=Uint8Array.from(atob(event.data),c=>c.charCodeAt(0));if(this.sessions.includes(s)&&s.term)s.term.write(bytes,()=>{void invoke('terminal_ack',{id:s.id,bytes:event.bytes??bytes.length}).catch(()=>{});});else void invoke('terminal_ack',{id:s.id,bytes:event.bytes??bytes.length}).catch(()=>{});}
+        if(event.type==='data'&&event.data){
+          const bytes=Uint8Array.from(atob(event.data),c=>c.charCodeAt(0));
+          const ack=()=>{void invoke('terminal_ack',{id:s.id,bytes:event.bytes??bytes.length}).catch(()=>{});};
+          if(this.sessions.includes(s)&&s.term){
+            s.term.write(bytes,()=>{
+              ack();
+              if(awaitingCommandOutput){
+                commandOutputReceived=true;
+                this.scheduleGitRefresh(s);
+              }
+            });
+          }else ack();
+        }
         if(event.type==='exit'){s.status=event.error?'error':'closed';s.error=event.error??'';term.writeln(`\r\n\x1b[90m[${t('会话已结束')}${event.code!==undefined&&event.code!==null?` · ${event.code}`:''}]\x1b[0m`);this.schedule();}
       };
-      const result=await invoke<{cwd:string}>('terminal_open',{id,profileId:p.id,cols:term.cols,rows:term.rows,secret:secret??null,remember,onEvent});
+      const target=projectId===undefined?{profileId:p.id}:{projectId};
+      const result=await invoke<{cwd:string}>('terminal_open',{id,...target,cols:term.cols,rows:term.rows,secret:secret??null,remember,onEvent});
       if(!this.sessions.includes(s)){await invoke('terminal_close',{id});return;}
-      if(s.status==='opening')s.status='connected';s.cwd=result.cwd;this.render();term.focus();this.fitActive();
+      if(s.status==='opening')s.status='connected';if(!cwdReported)s.cwd=result.cwd;this.render();if(this.active()===s&&this.root.isConnected)term.focus();this.fitActive();this.scheduleGitRefresh(s);
     }catch(e){s.status='error';s.error=errorText(e);this.render();this.toast(s.error);}
   }
   private theme(){return this.preferences.theme==='light'?{background:'#fbfaf8',foreground:'#30364b',cursor:'#7361b8',selectionBackground:'#cfc5ef'}:{background:'#202131',foreground:'#e4e1ee',cursor:'#c6b5ff',selectionBackground:'#65558499'};}
@@ -168,7 +286,7 @@ export class TerminalWorkspace {
       const accepted=await confirm(`${p.host}:${p.port}\n${trust.changed?t('服务器指纹发生变化，请先通过可信渠道核对。'):t('首次连接，请通过可信渠道核对服务器指纹。')}\n\n${trust.fingerprint}${trust.previous?`\n${t('原指纹')}：${trust.previous}`:''}`,{title:t(trust.changed?'服务器身份已变化':'确认服务器身份'),kind:'warning',okLabel:t('信任并继续')});
       if(!accepted)return;await invoke('terminal_trust_host',{profileId:p.id,fingerprint:trust.fingerprint,previous:trust.previous});
     }
-    const auth=await this.credentials(p);if(auth)await this.createLive(p,auth.secret,auth.remember);
+    const auth=await this.credentials(p);if(auth)await this.createLive(p,auth);
   }
   private credentials(p:TerminalProfile):Promise<{secret?:string;remember:boolean}|null>{
     return new Promise(resolve=>{
@@ -208,9 +326,13 @@ export class TerminalWorkspace {
       case 'forget-secret':if(p&&await confirm(t('清除这条连接保存的密码或私钥口令？'),{title:t('清除保存的凭据')})){await invoke('terminal_forget_secret',{id:p.id});this.toast(t('已清除保存的凭据'));}break;
       case 'open':if(p){const live=this.sessions.find(s=>s.profile.id===p.id&&s.status==='connected');if(live){this.current=live.id;this.render();}else await this.connect(p);}break;
       case 'new-session':if(p)await this.connect(p);break;
-      case 'select':this.current=el.dataset.id??'';this.render();this.active()?.term?.focus();break;
+      case 'select':this.current=el.dataset.id??'';this.render();this.active()?.term?.focus();this.scheduleGitRefresh();break;
+      case 'git-refresh':this.scheduleGitRefresh();break;
       case 'close-session':{const target=this.sessions.find(s=>s.id===el.dataset.id);if(target)await this.closeSession(target);break;}
-      case 'reconnect':if(s)await this.connect(this.profiles.find(p=>p.id===s.profile.id)??s.profile);break;
+      case 'reconnect':
+        if(s?.projectId!==undefined)await this.createLive(s.profile,{projectId:s.projectId});
+        else if(s)await this.connect(this.profiles.find(p=>p.id===s.profile.id)??s.profile);
+        break;
       case 'settings':this.goSettings();break;
       case 'ai-settings':this.goAiSettings();break;
       case 'retry':await this.initialize();break;

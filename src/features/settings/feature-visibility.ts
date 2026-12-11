@@ -1,8 +1,11 @@
 export const featureGroups = [
   { id: 'ai', label: 'AI', children: [{ id: 'aiChat', label: 'AI 聊天与内容助手' }] },
-  { id: 'document', label: '文档', children: [{ id: 'todo', label: '待办' }, { id: 'note', label: '速记' }] },
+  { id: 'document', label: '待办与速记', children: [{ id: 'todo', label: '待办' }, { id: 'note', label: '速记' }] },
   { id: 'workbench', label: '工作台', children: [{ id: 'project', label: '项目' }, { id: 'app', label: '应用' }] },
   { id: 'terminal', label: '终端', children: [{ id: 'terminalSessions', label: '本地终端与 SSH' }] },
+  { id: 'files', label: '文件管理', children: [{ id: 'localFiles', label: '本机文件' }] },
+  { id: 'browser', label: '浏览器', children: [{ id: 'webTabs', label: '网页标签' }] },
+  { id: 'editor', label: '代码编辑器', children: [{ id: 'codeWorkspace', label: '本地项目编辑' }] },
   { id: 'tools', label: '工具', children: [{ id: 'screenshot', label: '截图' }, { id: 'recording', label: '录屏' }, { id: 'calculator', label: '计算器' }, { id: 'reminder', label: '提醒' }, { id: 'colorPicker', label: '取色' }, { id: 'screenOff', label: '一键灭屏' }, { id: 'drawing', label: '绘画' }, { id: 'diskCleanup', label: '磁盘管理' }] },
 ] as const;
 

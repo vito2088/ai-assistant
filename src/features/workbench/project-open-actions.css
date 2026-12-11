@@ -1,0 +1,4 @@
+.project-external-button{gap:4px;flex:none;background:transparent;color:#6854a1;border:1px solid #e7e0f1}
+.project-external-button svg{width:15px;height:15px;flex:none}
+.project-external-button:hover{background:#f0eaf9}
+@container (max-width:515px){.project-external-button span{display:none}}

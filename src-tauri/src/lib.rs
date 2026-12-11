@@ -67,6 +67,9 @@ mod terminal;
 #[path = "platform/window_recovery.rs"]
 mod window_recovery;
 mod documents;
+mod browser;
+mod code_editor;
+mod file_manager;
 pub use ai_bridge::run_stdio_bridge;
 #[path = "platform/settings_file.rs"]
 mod settings_file;
@@ -76,6 +79,8 @@ mod database_backups;
 mod database_transfer;
 #[path = "platform/releases.rs"]
 mod releases;
+#[path = "platform/workbench_projects.rs"]
+mod workbench_projects;
 static TRAY_RECORDING: AtomicBool = AtomicBool::new(false);
 fn tray_labels(locale: &str) -> [&'static str; 4] {
     match locale {
@@ -151,8 +156,10 @@ fn show_from_tray(app: &AppHandle) {
     let _ = app.emit("assistant-show", ());
 }
 
-static DATABASE_READY: Mutex<bool> = Mutex::new(false);
+static DATABASE_SCHEMA_COOKIE: Mutex<Option<i64>> = Mutex::new(None);
 const DATABASE_SCHEMA_VERSION: i64 = 1;
+// Version 2 was written by the earlier todo preview. Later incompatible schemas must use a higher number.
+const TODO_PREVIEW_SCHEMA_VERSION: i64 = 2;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,36 +192,69 @@ fn now_ms() -> i64 {
 fn db(app: &AppHandle) -> Result<Connection, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut ready = DATABASE_READY.lock().map_err(|e| e.to_string())?;
+    let mut last_schema_cookie = DATABASE_SCHEMA_COOKIE.lock().map_err(|e| e.to_string())?;
     let mut conn = Connection::open(dir.join("assistant.db")).map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(2))
         .map_err(|e| e.to_string())?;
-    if !*ready {
+    let cookie = sqlite_schema_cookie(&conn)?;
+    if last_schema_cookie.is_none() {
         app.state::<database_transfer::DatabaseTransfer>().restore_on_startup(&mut conn, &dir);
         prepare_database(&mut conn, &dir)?;
-        *ready = true;
+        *last_schema_cookie = Some(sqlite_schema_cookie(&conn)?);
+    } else if *last_schema_cookie != Some(cookie) {
+        // Another running copy may have restored an older database since our last command.
+        let version = schema_version(&conn)?;
+        if needs_schema_update(&conn, version)? {
+            prepare_database(&mut conn, &dir)?;
+            *last_schema_cookie = Some(sqlite_schema_cookie(&conn)?);
+        } else {
+            *last_schema_cookie = Some(cookie);
+        }
     }
     Ok(conn)
+}
+
+fn sqlite_schema_cookie(conn: &Connection) -> Result<i64, String> {
+    conn.pragma_query_value(None, "schema_version", |row| row.get(0)).map_err(|e| e.to_string())
+}
+
+fn todo_extensions_installed(conn: &Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT (SELECT count(*) FROM pragma_table_info('todos') WHERE name IN ('scheduled_at','parent_id'))=2
+         AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='todos_parent_id' AND tbl_name='todos')
+         AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='promote_todo_children' AND tbl_name='todos')",
+        [],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())
 }
 
 fn schema_version(conn: &Connection) -> Result<i64, String> {
     let version = conn.pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
-    if version > DATABASE_SCHEMA_VERSION {
+    if version > DATABASE_SCHEMA_VERSION
+        && !(version == TODO_PREVIEW_SCHEMA_VERSION && todo_extensions_installed(conn)?)
+    {
         return Err("数据库由更新版本的桌面小助手创建，请使用更新版本打开。".into());
     }
     Ok(version)
 }
 
+fn needs_schema_update(conn: &Connection, version: i64) -> Result<bool, String> {
+    Ok(version != DATABASE_SCHEMA_VERSION
+        || !todo_extensions_installed(conn)?
+        || !documents::todos::tag_schema_installed(conn)?)
+}
+
 fn prepare_database(conn: &mut Connection, data_dir: &Path) -> Result<(), String> {
     let version = schema_version(conn)?;
+    let needs_update = needs_schema_update(conn, version)?;
     let has_data: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%')",
         [],
         |row| row.get(0),
     ).map_err(|e| e.to_string())?;
     if has_data {
-        if version < DATABASE_SCHEMA_VERSION {
+        if needs_update {
             database_backups::snapshot(conn, data_dir, &format!("before-schema-{version}"))?;
         } else {
             match database_backups::snapshot(conn, data_dir, "startup") {
@@ -229,7 +269,7 @@ fn prepare_database(conn: &mut Connection, data_dir: &Path) -> Result<(), String
             }
         }
     }
-    if version < DATABASE_SCHEMA_VERSION {
+    if needs_update {
         initialize_schema(conn)?;
     }
     Ok(())
@@ -239,7 +279,8 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
-    if schema_version(&tx)? == DATABASE_SCHEMA_VERSION {
+    let version = schema_version(&tx)?;
+    if !needs_schema_update(&tx, version)? {
         return Ok(());
     }
     tx.execute_batch(
@@ -388,6 +429,27 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
         tx.execute_batch("DROP TABLE launchers_legacy;")
             .map_err(|e| e.to_string())?;
     }
+    // These fields are optional. Version 1 clients can still read and write the original columns.
+    for (column, sql) in [
+        ("scheduled_at", "ALTER TABLE todos ADD COLUMN scheduled_at INTEGER"),
+        ("parent_id", "ALTER TABLE todos ADD COLUMN parent_id INTEGER REFERENCES todos(id) ON DELETE SET NULL"),
+    ] {
+        let present: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('todos') WHERE name=?1)",
+            [column], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if !present {
+            tx.execute_batch(sql).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS todos_parent_id ON todos(parent_id);
+         CREATE TRIGGER IF NOT EXISTS promote_todo_children BEFORE DELETE ON todos
+         BEGIN
+             UPDATE todos SET parent_id=OLD.parent_id WHERE parent_id=OLD.id;
+         END;",
+    ).map_err(|e| e.to_string())?;
+    documents::todos::initialize_tag_schema(&tx)?;
     tx.pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
@@ -534,11 +596,9 @@ fn save_launcher(
     {
         return Err("所选项目或软件地址不存在".into());
     }
-    if kind == "project" {
-        let editor_path = editor.as_deref().unwrap_or("");
-        if editor_path.is_empty() || !Path::new(editor_path).exists() {
-            return Err("请选择可用的编辑器".into());
-        }
+    let editor = configured_editor(editor.as_deref());
+    if kind == "project" && editor.is_some_and(|editor| !Path::new(editor).exists()) {
+        return Err("请选择可用的编辑器".into());
     }
     let conn = db(&app)?;
     if current_computer_id(&conn)? != computer_id {
@@ -582,6 +642,15 @@ fn delete_launcher(app: AppHandle, id: i64) -> Result<(), String> {
 
 #[tauri::command]
 fn launch_entry(app: AppHandle, id: i64) -> Result<(), String> {
+    launch_target(app, id, false)
+}
+
+#[tauri::command]
+fn launch_configured_project_editor(app: AppHandle, id: i64) -> Result<(), String> {
+    launch_target(app, id, true)
+}
+
+fn launch_target(app: AppHandle, id: i64, configured_only: bool) -> Result<(), String> {
     let conn = db(&app)?;
     let (computer_id, kind, target, editor): (String, String, String, Option<String>) = conn
         .query_row(
@@ -595,46 +664,62 @@ fn launch_entry(app: AppHandle, id: i64) -> Result<(), String> {
     if current_computer_id(&conn)? != computer_id {
         return Err("只能在所属电脑上打开此入口".into());
     }
-    if !Path::new(&target).exists() {
-        return Err("地址已失效，请编辑后重试".into());
+    if configured_only && (kind != "project" || configured_editor(editor.as_deref()).is_none()) {
+        return Err("请先配置外部编辑器".into());
     }
-    if kind == "project" {
-        let editor = editor.ok_or("未设置编辑器")?;
-        if !Path::new(&editor).exists() {
-            return Err("编辑器地址已失效，请编辑后重试".into());
-        }
-        #[cfg(target_os = "macos")]
-        let mut command = {
-            let mut c = Command::new("open");
-            c.arg("-a").arg(&editor).arg(&target);
-            c
-        };
-        #[cfg(not(target_os = "macos"))]
-        let mut command = {
-            let mut c = Command::new(&editor);
-            c.arg(&target);
-            c
-        };
-        command
-            .spawn()
-            .map_err(|e| format!("编辑器启动失败：{e}"))?;
-    } else {
-        #[cfg(target_os = "macos")]
-        let mut command = {
-            let mut c = Command::new("open");
-            c.arg(&target);
-            c
-        };
-        #[cfg(not(target_os = "macos"))]
-        let mut command = Command::new(&target);
-        command.spawn().map_err(|e| format!("应用启动失败：{e}"))?;
-    }
+    let (mut command, error) = launcher_command(&kind, Path::new(&target), editor.as_deref())?;
+    command.spawn().map_err(|e| format!("{error}：{e}"))?;
+    mark_launcher_opened(&conn, id)
+}
+
+fn mark_launcher_opened(conn: &Connection, id: i64) -> Result<(), String> {
     conn.execute(
         "UPDATE launchers SET last_opened_at=?1 WHERE id=?2",
         params![now_ms(), id],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn configured_editor(editor: Option<&str>) -> Option<&str> {
+    editor.map(str::trim).filter(|path| !path.is_empty())
+}
+
+fn launcher_command(kind: &str, target: &Path, editor: Option<&str>) -> Result<(Command, &'static str), String> {
+    if !target.exists() || (kind == "project" && !target.is_dir()) {
+        return Err("地址已失效，请编辑后重试".into());
+    }
+    if kind == "project" {
+        let Some(editor) = configured_editor(editor) else {
+            return Ok((workbench_projects::folder_command(target), "打开文件夹失败"));
+        };
+        if !Path::new(editor).exists() {
+            return Err("编辑器地址已失效，请编辑后重试".into());
+        }
+        #[cfg(target_os = "macos")]
+        let command = {
+            let mut c = Command::new("open");
+            c.arg("-a").arg(editor).arg(target);
+            c
+        };
+        #[cfg(not(target_os = "macos"))]
+        let command = {
+            let mut c = Command::new(editor);
+            c.arg(target);
+            c
+        };
+        Ok((command, "编辑器启动失败"))
+    } else {
+        #[cfg(target_os = "macos")]
+        let command = {
+            let mut c = Command::new("open");
+            c.arg(target);
+            c
+        };
+        #[cfg(not(target_os = "macos"))]
+        let command = Command::new(target);
+        Ok((command, "应用启动失败"))
+    }
 }
 
 #[tauri::command]
@@ -793,13 +878,29 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+        let handle_command: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+            browser::browser_navigate,
+            browser::browser_present,
+            browser::browser_action,
+            browser::browser_location,
+            browser::browser_close,
+            file_manager::files_list,
+            file_manager::files_create_folder,
+            file_manager::files_rename,
+            file_manager::files_open,
+            code_editor::code_editor_open_folder,
+            code_editor::code_editor_list,
+            code_editor::code_editor_read,
+            code_editor::code_editor_create,
+            code_editor::code_editor_save,
             terminal::terminal_load,
             terminal::terminal_save_profile,
             terminal::terminal_delete_profile,
             terminal::terminal_forget_secret,
             terminal::terminal_save_preferences,
             terminal::terminal_open,
+            terminal::terminal_git_status,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_ack,
@@ -855,11 +956,17 @@ pub fn run() {
             ai::ai_replace_note,
             ai::ai_add_todos,
             documents::todos::list_todos,
+            documents::todos::list_todo_tags,
+            documents::todos::create_todo_tag,
+            documents::todos::set_todo_tag_color,
+            documents::todos::update_todo_tag,
+            documents::todos::delete_todo_tag,
             documents::todos::add_todo,
             documents::todos::update_todo,
             documents::todos::save_todo_with_images,
             documents::todos::read_todo_image,
             documents::todos::set_todo_completed,
+            documents::todos::move_todo,
             documents::todos::delete_todo,
             documents::notes::list_notes,
             documents::notes::save_note,
@@ -872,6 +979,16 @@ pub fn run() {
             save_launcher,
             delete_launcher,
             launch_entry,
+            launch_configured_project_editor,
+            workbench_projects::open_workbench_project,
+            workbench_projects::open_project_folder,
+            workbench_projects::project_git_heads,
+            workbench_projects::project_git_branches,
+            workbench_projects::switch_project_branch,
+            workbench_projects::project_git_status,
+            workbench_projects::project_git_update,
+            workbench_projects::project_git_summary_input,
+            workbench_projects::project_git_commit,
             releases::open_project_repository,
             releases::open_latest_release,
             releases::check_for_update,
@@ -925,7 +1042,14 @@ pub fn run() {
             capture_workspace::pin_capture,
             capture_workspace::close_pinned_capture,
             quit_app
-        ])
+        ];
+        move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            if browser::is_tab(invoke.message.webview_ref().label()) {
+                return false;
+            }
+            handle_command(invoke)
+        }
+        })
         .run(tauri::generate_context!())
         .expect("failed to run desktop assistant");
 }
@@ -973,6 +1097,81 @@ mod tests {
         assert_eq!(tables, 1);
         let count: i64 = conn.query_row("SELECT count(*) FROM todos", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn shared_database_extends_a_version_one_file_and_keeps_legacy_writes_compatible() {
+        let profile = tempfile::tempdir().unwrap();
+        let data_dir = profile.path().join("desktop");
+        std::fs::create_dir(&data_dir).unwrap();
+        let path = data_dir.join("assistant.db");
+        let mut current = Connection::open(&path).unwrap();
+        current.execute_batch(
+            "CREATE TABLE todos(id INTEGER PRIMARY KEY, text TEXT NOT NULL,
+                completed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+             INSERT INTO todos VALUES(12,'Saved before upgrading',0,42);
+             PRAGMA user_version=1;",
+        ).unwrap();
+        prepare_database(&mut current, &data_dir).unwrap();
+        assert!(todo_extensions_installed(&current).unwrap());
+        initialize_schema(&mut current).unwrap();
+        current.execute("UPDATE todos SET scheduled_at=120 WHERE id=12", []).unwrap();
+
+        let legacy = Connection::open(&path).unwrap();
+        let version: i64 = legacy.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 1);
+        let before: (String, i64) = legacy.query_row(
+            "SELECT text,created_at FROM todos WHERE id=12", [], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(before, ("Saved before upgrading".into(), 42));
+        legacy.execute("UPDATE todos SET text=?1,completed=?2 WHERE id=?3", params!["Edited in v1", 1, 12]).unwrap();
+        legacy.execute("INSERT INTO todos(text,created_at) VALUES(?1,?2)", params!["Added in v1", 43]).unwrap();
+        let updated: (String, i64, i64) = current.query_row(
+            "SELECT text,completed,scheduled_at FROM todos WHERE id=12", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!(updated, ("Edited in v1".into(), 1, 120));
+        let added: Option<i64> = current.query_row(
+            "SELECT scheduled_at FROM todos WHERE text='Added in v1'", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(added, None);
+    }
+
+    #[test]
+    fn recognizes_the_todo_preview_without_accepting_unknown_future_schemas() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", TODO_PREVIEW_SCHEMA_VERSION).unwrap();
+        assert!(initialize_schema(&mut conn).is_err());
+        conn.pragma_update(None, "user_version", 0).unwrap();
+        initialize_schema(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO todos(id,text,created_at,scheduled_at) VALUES(5,'Preview task',20,30)", [],
+        ).unwrap();
+        conn.pragma_update(None, "user_version", TODO_PREVIEW_SCHEMA_VERSION).unwrap();
+        initialize_schema(&mut conn).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+        let scheduled: i64 = conn.query_row("SELECT scheduled_at FROM todos WHERE id=5", [], |row| row.get(0)).unwrap();
+        assert_eq!(scheduled, 30);
+        conn.pragma_update(None, "user_version", TODO_PREVIEW_SCHEMA_VERSION + 1).unwrap();
+        assert!(initialize_schema(&mut conn).is_err());
+    }
+
+    #[test]
+    fn adds_tag_tables_to_a_database_that_already_has_the_todo_extensions() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_schema(&mut conn).unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER delete_todo_tag_links;
+             DROP TABLE todo_tag_links;
+             DROP TABLE todo_tags;
+             INSERT INTO todos(id,text,created_at,scheduled_at) VALUES(5,'Existing task',20,30);",
+        ).unwrap();
+
+        assert!(todo_extensions_installed(&conn).unwrap());
+        assert!(needs_schema_update(&conn, DATABASE_SCHEMA_VERSION).unwrap());
+        initialize_schema(&mut conn).unwrap();
+        assert!(!needs_schema_update(&conn, DATABASE_SCHEMA_VERSION).unwrap());
+        let scheduled: i64 = conn.query_row("SELECT scheduled_at FROM todos WHERE id=5", [], |row| row.get(0)).unwrap();
+        assert_eq!(scheduled, 30);
     }
 
     #[test]
@@ -1049,5 +1248,23 @@ mod tests {
             .unwrap();
         conn.execute("INSERT INTO launchers(sync_id,computer_id,kind,name,target,created_at,updated_at) VALUES(?1,?2,'app','新应用','C:/old-app.exe',2,2)",
             params![Uuid::new_v4().to_string(), rows[1].1]).unwrap();
+    }
+
+    #[test]
+    fn projects_without_an_editor_use_the_folder_command() {
+        let directory = tempfile::tempdir().unwrap();
+        for editor in [None, Some(""), Some("   ")] {
+            assert!(configured_editor(editor).is_none());
+            let (command, error) = launcher_command("project", directory.path(), editor).unwrap();
+            assert_eq!(error, "打开文件夹失败");
+            assert_eq!(command.get_program(), workbench_projects::folder_command(directory.path()).get_program());
+            assert_eq!(command.get_args().collect::<Vec<_>>(), vec![directory.path().as_os_str()]);
+        }
+        let editor = std::env::current_exe().unwrap();
+        let (command, error) = launcher_command("project", directory.path(), editor.to_str()).unwrap();
+        assert_eq!(error, "编辑器启动失败");
+        assert_eq!(command.get_args().last(), Some(directory.path().as_os_str()));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(command.get_program(), editor.as_os_str());
     }
 }

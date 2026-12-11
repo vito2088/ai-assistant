@@ -1,0 +1,19 @@
+.workspace-tabbed{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}
+.workspace-secondary{display:flex;flex:0 0 180px;min-width:0;min-height:0;flex-direction:column;padding:12px 8px;border-right:1px solid #e9e5ef;background:#f8f6fb}
+.workspace-tabs-heading{display:flex;min-height:32px;justify-content:space-between;align-items:center;gap:4px;padding:0 2px 7px 5px;color:#53496a;font-size:12px}
+.workspace-tabs-heading button,.workspace-tab-close{display:grid;flex:none;place-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#766b8b}
+.workspace-tabs-heading button{width:26px;height:26px;background:#eee8f8;color:#654caf}
+.workspace-tabs-heading button:hover,.workspace-tab-close:hover{background:#e8e0f4;color:#55428b}
+.workspace-secondary svg{width:15px;height:15px;flex:none}
+.workspace-tab-list{display:flex;min-height:0;flex-direction:column;gap:3px;overflow:auto;scrollbar-width:thin}
+.workspace-tab-item{display:flex;flex:none;min-width:0;align-items:center;border:1px solid transparent;border-radius:7px;color:#675c7e}
+.workspace-tab-item:hover{background:#f0ebf7}
+.workspace-tab-item.selected{background:#ece5fa;border-color:#e2d8f6;color:#583fa1}
+.workspace-tab-select{display:flex;align-items:center;gap:6px;flex:1;min-width:0;min-height:34px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font-size:12px}
+.workspace-tab-select span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-tab-status{width:6px;height:6px;flex:none;border-radius:50%;background:#7d5cc5}
+.workspace-tab-close{width:24px;height:27px;margin-right:2px}
+.workspace-tab-close svg{width:13px;height:13px}
+.workspace-tab-content{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;container-type:inline-size}
+@container (max-width:650px){.workspace-secondary{flex-basis:135px}}
+@container (max-width:470px){.workspace-secondary{flex-basis:106px;padding:8px 4px}.workspace-tab-select{gap:3px;padding-left:3px}.workspace-tab-close{width:19px;margin-right:0}.workspace-tabs-heading{padding-left:1px}.workspace-tabs-heading button{width:20px}}

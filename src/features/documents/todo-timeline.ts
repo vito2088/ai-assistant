@@ -5,12 +5,12 @@ export function parseTodoGrouping(value: string | null): TodoGrouping {
   return value === 'day' || value === 'week' || value === 'month' ? value : 'none';
 }
 
-export function groupTodos<T extends { createdAt: number }>(todos: readonly T[], period: Period, locale: string) {
+export function groupTodos<T extends { createdAt: number; scheduledAt?: number | null }>(todos: readonly T[], period: Period, locale: string) {
   const dateFormat = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric' });
   const monthFormat = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' });
   const groups = new Map<number, T[]>();
   for (const todo of todos) {
-    const start = new Date(todo.createdAt);
+    const start = new Date(todo.scheduledAt ?? todo.createdAt);
     if (period === 'month') start.setDate(1);
     if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7);
     start.setHours(0, 0, 0, 0);

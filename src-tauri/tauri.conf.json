@@ -13,8 +13,8 @@
     "windows": [{
       "label": "main",
       "title": "桌面小助手",
-      "width": 880,
-      "height": 620,
+      "width": 1080,
+      "height": 740,
       "minWidth": 70,
       "minHeight": 70,
       "center": true,

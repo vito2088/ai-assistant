@@ -10,19 +10,27 @@ import './sidebar.css';
 import { Tools } from '../features/tools/tools';
 import { Ai } from '../features/ai/ai';
 import { TerminalWorkspace } from '../features/terminal/terminal';
+import { FileManager } from '../features/file-manager/file-manager';
+import { BrowserWorkspace } from '../features/browser/browser';
+import { EditorPage } from '../features/code-editor/editor-page';
+import type { Project as EditorProject } from '../features/code-editor/editor-api';
+import { projectOpenActions } from '../features/workbench/project-open-actions';
 import { openSettingsEditor, type SettingsDocument } from '../features/settings/settings-editor';
 import { parseFeatureOrder, orderedGroups, moveFeature, type FeatureOrder } from '../features/settings/feature-order';
 import { featureGroups, parseVisibility, groupState, isFeatureAvailable, setFeatureVisible } from '../features/settings/feature-visibility';
 import { parseTodoGrouping, type TodoGrouping } from '../features/documents/todo-timeline';
-import { parseTodoDateDisplay, todoDateOptions, todoDatePrefix, todoForm, todoPage, todoRow, type Todo, type TodoDateDisplay } from '../features/documents/todo-view';
+import { parseTodoDateDisplay, todoDateOptions, todoDatePrefix, todoForm, todoPage, compactTodoRows, type Todo, type TodoDateDisplay } from '../features/documents/todo-view';
 import { openTodoEditor } from '../features/documents/todo-editor';
+import { filterTodosByTag, openTodoTagEditor, readTodoTags, todoTagFilter, updateTodoTagSummary, type TodoTag, type TodoTagFilter } from '../features/documents/todo-tags';
 import { openTodoImages, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, type TodoImageDraft } from '../features/documents/todo-images';
 import { notesPage, type NoteItem } from '../features/documents/notes-view';
 import { svgIcon } from '../shared/icons';
 import { AboutSettings } from '../features/settings/about';
+import { gitHeadLabel, openProjectBranches, type GitHead } from '../features/workbench/project-git';
+import { openProjectGitStatus } from '../features/workbench/project-git-status';
 
 type Mode = 'expanded' | 'icon' | 'compact';
-type Page = 'document' | 'workbench' | 'terminal' | 'tools' | 'ai' | 'settings';
+type Page = 'document' | 'workbench' | 'terminal' | 'files' | 'browser' | 'editor' | 'tools' | 'ai' | 'settings';
 type DocumentSection = 'todo' | 'note';
 type Kind = 'project' | 'app';
 type Platform = 'windows' | 'macos' | 'linux';
@@ -69,19 +77,29 @@ let autostart = false;
 let appVersion = '';
 let todos: Todo[] = [];
 let todoRevision = 0;
+let todoTags: TodoTag[] = [];
+let todoTagsRevision = 0;
+let activeTodoTag: TodoTagFilter = 'all';
 let todoDateDisplay: TodoDateDisplay = 'none';
 let todoGrouping: TodoGrouping = 'none';
+let windowFullscreen = false;
+let changingWindowFullscreen: Promise<void> | undefined;
 let savingTodoDisplay = false;
 let notes: NoteItem[] = [];
 let noteRevision = 0;
 let projects: Launcher[] = [];
+let projectHeads = new Map<string, GitHead>();
+let projectHeadsRequest = 0;
 let apps: Launcher[] = [];
+let draggedTodo: number | null = null;
+let movingTodo = false;
 let todoDraft = '';
 let todoError = '';
 let savingTodo = false;
 let todoImages: TodoImageDraft[] = [];
 let pastingTodoImages = false;
-const todoComposer = () => ({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages });
+let draftTagIds: number[] = [];
+const todoComposer = () => ({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages, todoTags, draftTagIds });
 let compactTodoOpen = false;
 let noteDraft = '';
 let noteError = '';
@@ -98,12 +116,12 @@ let resettingSettings = false;
 let transferringDatabase = false;
 let applyingMode = false;
 let resizeTimer: number | undefined;
-const defaultExpandedSize = [880, 620] as const;
+const defaultExpandedSize = [1080, 740] as const;
 let expandedSize: number[] = [...defaultExpandedSize];
 try {
   const saved = JSON.parse(localStorage.getItem('expanded_window_size') ?? 'null');
   if (Array.isArray(saved) && saved.length === 2 && saved.every(n => Number.isFinite(n) && n >= 360 && n <= 10000)) {
-    const wasDefaultSize = saved[0] === 800 && saved[1] === 560;
+    const wasDefaultSize = (saved[0] === 800 && saved[1] === 560) || (saved[0] === 880 && saved[1] === 620);
     expandedSize = wasDefaultSize ? [...defaultExpandedSize] : saved;
     if (wasDefaultSize) localStorage.setItem('expanded_window_size', JSON.stringify(expandedSize));
   }
@@ -128,6 +146,9 @@ const about = new AboutSettings(() => {
 });
 const ai = new Ai(() => { if (mode === 'expanded') render(); }, toast, () => { page = 'ai'; render(); void saveSetting('page', page); }, () => notes, refresh);
 const terminal = new TerminalWorkspace(toast, () => { rememberSettingsSection('terminal'); page = 'settings'; render(); void saveSetting('page',page); }, () => { rememberSettingsSection('ai'); page = 'settings'; render(); void saveSetting('page',page); }, () => { if(mode==='expanded'&&page==='settings'&&settingsSection==='terminal')render(); });
+const files = new FileManager(toast);
+const browser = new BrowserWorkspace(toast);
+const editor = new EditorPage();
 
 const errorText = (error: unknown) => typeof error === 'string' ? error : error instanceof Error ? error.message : String(error);
 const setting = (key: string) => invoke<string | null>('get_setting', { key });
@@ -141,15 +162,43 @@ function toast(message: string) {
   noticeTimer = window.setTimeout(() => { notice = ''; app.querySelector('.toast')?.remove(); }, 3500);
 }
 
+async function refreshProjectHeads(reportError = false) {
+  if (mode !== 'expanded' || page !== 'workbench' || workbenchSection !== 'project') return;
+  const request = ++projectHeadsRequest;
+  const localProjects = projects.filter(item => item.computerId === selectedComputerId);
+  if (!localProjects.length) return;
+  const heads = await invoke<Record<number, GitHead>>('project_git_heads', { ids: localProjects.map(item => item.id) })
+    .catch(error => { if (reportError) throw error; return null; });
+  if (!heads || request !== projectHeadsRequest) return;
+  const next = new Map<string, GitHead>();
+  for (const { id, target } of localProjects) {
+    if (heads[id]) next.set(target, heads[id]);
+  }
+  const changed = localProjects.some(({ target }) => {
+    const previous = projectHeads.get(target), current = next.get(target);
+    return previous?.name !== current?.name || previous?.detached !== current?.detached;
+  });
+  projectHeads = next;
+  if (changed && mode === 'expanded' && page === 'workbench' && workbenchSection === 'project') render();
+}
+
 async function refresh() {
   const todoVersion = todoRevision;
+  const tagsVersion = todoTagsRevision;
   const noteVersion = noteRevision;
-  const [todoResult, noteResult, computersResult] = await Promise.allSettled([
+  const [todoResult, noteResult, computersResult, tagsResult] = await Promise.allSettled([
     invoke<Todo[]>('list_todos'),
     invoke<NoteItem[]>('list_notes'),
     invoke<Computer[]>('list_computers'),
+    invoke<TodoTag[]>('list_todo_tags'),
   ]);
   if (todoResult.status === 'fulfilled' && todoVersion === todoRevision) todos = todoResult.value;
+  if (tagsResult.status === 'fulfilled' && tagsVersion === todoTagsRevision) {
+    todoTags = tagsResult.value;
+    draftTagIds = draftTagIds.filter(id => todoTags.some(tag => tag.id === id));
+    if (typeof activeTodoTag === 'number' && !todoTags.some(tag => tag.id === activeTodoTag)) activeTodoTag = 'all';
+    if (!todoTags.length) activeTodoTag = 'all';
+  }
   if (noteResult.status === 'fulfilled' && noteVersion === noteRevision) notes = noteResult.value;
   if (computersResult.status === 'fulfilled') {
     computers = computersResult.value;
@@ -162,11 +211,14 @@ async function refresh() {
   if (projectResult.status === 'fulfilled') projects = projectResult.value;
   if (appResult.status === 'fulfilled') apps = appResult.value;
   render();
-  const failure = [todoResult, noteResult, computersResult, projectResult, appResult].find(result => result.status === 'rejected');
+  void refreshProjectHeads();
+  const failure = [todoResult, noteResult, computersResult, tagsResult, projectResult, appResult].find(result => result.status === 'rejected');
   if (failure?.status === 'rejected') throw failure.reason;
 }
 
 async function applyMode(next: Mode, persist = true) {
+  await changingWindowFullscreen?.catch(() => {});
+  if (windowFullscreen) await setWindowFullscreen(false);
   if (next === 'compact' && !visibility.todo) next = 'expanded';
   if (next !== 'compact') compactTodoOpen = false;
   mode = next;
@@ -191,6 +243,19 @@ async function applyMode(next: Mode, persist = true) {
   } finally { applyingMode = false; }
   if (persist) await saveSetting('mode', next);
   render();
+  void refreshProjectHeads();
+}
+
+async function setWindowFullscreen(fullscreen: boolean) {
+  if (changingWindowFullscreen || windowFullscreen === fullscreen) return;
+  clearTimeout(resizeTimer);
+  clearTimeout(positionTimer);
+  changingWindowFullscreen = windowRef.setFullscreen(fullscreen).then(() => { windowFullscreen = fullscreen; });
+  try {
+    await changingWindowFullscreen;
+  } finally {
+    changingWindowFullscreen = undefined;
+  }
 }
 
 async function togglePin() {
@@ -209,6 +274,7 @@ function topBar() {
   return `<header class="topbar" data-drag>
     <div class="brand"><span class="brand-mark">${svgIcon('sparkle')}${aiBadge()}</span><span>${h("小助手")}</span></div>
     <div class="window-actions">
+      <button type="button" class="icon-button ${windowFullscreen ? 'active' : ''}" data-action="window-fullscreen" title="${h(windowFullscreen ? '退出全屏' : '全屏')}" aria-label="${h(windowFullscreen ? '退出全屏' : '全屏')}">${svgIcon(windowFullscreen ? 'exit-fullscreen' : 'fullscreen')}</button>
       <button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button>
       <button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button>
       <button class="icon-button" data-action="minimize" title="${h("最小化")}" aria-label="${h("最小化")}">${svgIcon('minimize')}</button>
@@ -218,10 +284,10 @@ function topBar() {
 }
 
 function documentPage() {
-  return `<div class="document-page"><nav class="document-tabs" aria-label="${h("文档子栏目")}">
+  return `<div class="document-page"><nav class="document-tabs" aria-label="${h("待办与速记切换")}">
     ${orderedFeatures().find(group=>group.id==='document')!.children.filter(child=>visibility[child.id]).map(child=>`<button class="document-tab ${documentSection===child.id?'selected':''}" data-action="document-section" data-section="${child.id}" aria-current="${documentSection===child.id?'page':'false'}">${h(child.label)}</button>`).join('')}
   </nav>${documentSection === 'todo'
-      ? todoPage(todos, todoComposer(), todoDateDisplay, todoGrouping, savingTodoDisplay || reloadingSettings || resettingSettings)
+      ? todoPage(todos, todoComposer(), todoDateDisplay, todoGrouping, savingTodoDisplay || reloadingSettings || resettingSettings, activeTodoTag)
       : notesPage(notes, { noteDraft, noteError, editingNoteId, savingNote }, note => visibility.aiChat ? ai.noteView(note) : '')}</div>`;
 }
 
@@ -247,11 +313,20 @@ function entryPage(kind: Kind) {
     <input class="search" id="entry-search" placeholder="${h("搜索{0}…", [title])}" value="${esc(search)}" />
     <div class="list scroll-area">${items.length ? items.map(item => `<div class="entry-item"><div class="entry-row">
       <div class="entry-icon">${kind === 'project' ? '⌘' : '◈'}</div>
-      <div class="entry-meta"><strong>${esc(item.name)}</strong><span title="${esc(item.target)}">${esc(item.target)}</span></div>
-      <button class="open-button" data-action="launch" data-id="${item.id}">${h("打开 ↗")}</button>
+      <div class="entry-meta"><div class="entry-name"><strong title="${esc(item.name)}">${esc(item.name)}</strong>${kind === 'project' ? projectBranchButton(item) : ''}</div><span title="${esc(item.target)}">${esc(item.target)}</span></div>
+      ${kind === 'project' ? `<button class="row-menu" data-action="refresh-project-status" title="${h('刷新状态')}" aria-label="${h('刷新 {0} 的状态', [item.name])}">${svgIcon('refresh')}</button>` : ''}
+      ${kind === 'project' ? projectOpenActions(item) : `<button class="open-button" type="button" data-action="launch" data-id="${item.id}">${h("打开 ↗")}</button>`}
       <button class="row-menu" data-action="entry-menu" data-id="${item.id}" data-kind="${kind}" title="${h("更多操作")}" aria-label="${h("{0}的更多操作", [item.name])}" aria-haspopup="true" aria-expanded="false">${svgIcon('more')}</button>
     </div></div>`).join('') : `<div class="empty"><div class="empty-icon">${kind === 'project' ? '⌘' : '◈'}</div><strong>${search ? tr("没有找到匹配项") : tr("还没有{0}", [title])}</strong><span>${search ? tr("试试上方的添加按钮") : tr("点击上方“添加{0}”", [title])}</span></div>`}</div>
   </section>`;
+}
+
+function projectBranchButton(item: Launcher) {
+  const head = projectHeads.get(item.target);
+  if (!head) return '';
+  const label = gitHeadLabel(head);
+  const title = h('切换分支（当前：{0}）', [label]);
+  return `<button type="button" class="project-branch" data-action="project-git-branches" data-id="${item.id}" title="${title}" aria-label="${title}" aria-haspopup="dialog">${svgIcon('branch')}<span>${esc(label)}</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button>`;
 }
 
 function entryForm() {
@@ -259,10 +334,17 @@ function entryForm() {
   return `<form id="entry-form" class="entry-form">
     <label>${h("名称")}<input id="draft-name" value="${esc(draft.name)}" maxlength="100" required autofocus placeholder="${h("输入显示名称")}" /></label>
     <label>${draft.kind === 'project' ? tr("项目文件夹") : tr("应用入口")}<div class="path-field"><input id="draft-target" value="${esc(draft.target)}" required placeholder="${draft.kind === 'project' ? tr("选择项目文件夹") : tr("选择程序文件或应用")}" /><button type="button" data-action="pick-target">${h("浏览")}</button></div></label>
-    ${draft.kind === 'project' ? `<label>${h("编辑器")}<div class="path-field"><input id="draft-editor" value="${esc(draft.editor)}" required placeholder="${h("选择编辑器程序")}" /><button type="button" data-action="pick-editor">${h("浏览")}</button></div></label>` : ''}
+    ${draft.kind === 'project' ? `<label>${h("外部编辑器（选填）")}<div class="path-field"><input id="draft-editor" value="${esc(draft.editor)}" placeholder="${h("选择外部编辑器的程序路径")}" /><button type="button" data-action="pick-editor">${h("浏览")}</button></div></label>` : ''}
     <p class="form-error entry-error" role="alert" hidden></p>
     <div class="form-actions">${draft.id ? `<button type="button" class="danger-link" data-action="delete-entry">${h("移除入口")}</button>` : '<span></span>'}<div class="entry-save-actions"><button type="button" class="text-button" data-action="cancel-entry">${h("取消")}</button><button type="submit" class="primary small">${h("保存")}</button></div></div>
   </form>`;
+}
+
+function editWorkspaceEntry(entry: Launcher, focusEditor = false) {
+  entryError = '';
+  draft = { id: entry.id, kind: entry.kind, name: entry.name, target: entry.target, editor: entry.editor ?? '' };
+  render();
+  if (focusEditor) app.querySelector<HTMLInputElement>('#draft-editor')?.focus();
 }
 
 function syncEntryDialog() {
@@ -345,23 +427,40 @@ function rememberSettingsSection(section: string) {
 }
 
 function expanded() {
-  return `<div class="shell expanded-shell">${topBar()}<div class="workspace-layout">
+  return `<div class="shell expanded-shell${windowFullscreen ? ' window-fullscreen' : ''}">${topBar()}<div class="workspace-layout">
     <nav class="sidebar" aria-label="${h('主导航')}"><div class="sidebar-pages">${orderedPages().filter(p => p !== 'settings').map(sidebarButton).join('')}</div><div class="sidebar-bottom">${sidebarButton('settings')}</div></nav>
-    <main class="main-content">${page === 'document' ? documentPage() : page === 'workbench' ? workbenchPage() : page === 'terminal' ? terminal.view() : page === 'tools' ? tools.view() : page === 'ai' ? ai.view() : settingsPage()}</main>
-  </div></div>${(['North', 'South', 'East', 'West', 'NorthWest', 'NorthEast', 'SouthWest', 'SouthEast'] as const).map(direction => `<div class="window-resize-handle resize-${direction}" data-resize="${direction}" aria-hidden="true"></div>`).join('')}`;
+    <main class="main-content" data-page-content="${page}">${expandedContent()}</main>
+  </div></div>${windowFullscreen ? '' : (['North', 'South', 'East', 'West', 'NorthWest', 'NorthEast', 'SouthWest', 'SouthEast'] as const).map(direction => `<div class="window-resize-handle resize-${direction}" data-resize="${direction}" aria-hidden="true"></div>`).join('')}`;
+}
+
+function expandedContent() {
+  switch (page) {
+    case 'document': return documentPage();
+    case 'workbench': return workbenchPage();
+    case 'terminal': return terminal.view();
+    case 'tools': return tools.view();
+    case 'ai': return ai.view();
+    case 'settings': return settingsPage();
+    case 'files':
+    case 'browser':
+    case 'editor': return '';
+  }
 }
 
 function sidebarButton(p: Page) {
-  const labels: Record<Page, string> = { document: tr('文档'), workbench: tr('工作台'), terminal: tr('终端'), tools: tr('工具'), ai: 'AI', settings: tr('设置') };
+  const label = p === 'settings' ? tr('设置') : tr(featureGroups.find(group => group.id === p)!.label);
   const icons: Record<Page, string> = {
     document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
     workbench: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+    files: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    browser: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+    editor: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/>',
     tools: '<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v3h4v-3"/>',
     ai: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/>',
     settings: '<path d="M4 6h5m4 0h7M4 12h9m4 0h3M4 18h2m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
   };
-  return `<button type="button" class="sidebar-button ${page === p ? 'selected' : ''}" data-action="page" data-page="${p}" title="${esc(labels[p])}" ${page === p ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[p]}</svg><span class="sidebar-label">${esc(labels[p])}</span>${p === 'tools' ? `<span class="tools-recording-dot recording-dot" ${tools.recording ? '' : 'hidden'} aria-label="${h('正在录屏')}"></span>` : ''}</button>`;
+  return `<button type="button" class="sidebar-button ${page === p ? 'selected' : ''}" data-action="page" data-page="${p}" title="${esc(label)}" ${page === p ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[p]}</svg><span class="sidebar-label">${esc(label)}</span>${p === 'tools' ? `<span class="tools-recording-dot recording-dot" ${tools.recording ? '' : 'hidden'} aria-label="${h('正在录屏')}"></span>` : ''}</button>`;
 }
 
 function iconView() {
@@ -376,12 +475,15 @@ function iconView() {
 }
 
 function compactView() {
-  const remaining = todos.filter(t => !t.completed).length;
+  const visibleTodos = filterTodosByTag(todos, activeTodoTag);
+  const filtered = activeTodoTag !== 'all';
+  const remaining = visibleTodos.filter(t => !t.completed).length;
   const datePrefix = todoDatePrefix(todoDateDisplay);
   return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${svgIcon('sparkle')}${aiBadge()}</span><span>${h("待办")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button></div></header>
-    <div class="compact-list scroll-area">${todos.length ? todos.map(todo => todoRow(todo, datePrefix, true)).join('') : `<div class="compact-empty">${h("还没有待办，点击下方新增")}</div>`}</div>
+    ${todoTagFilter(todoTags, activeTodoTag)}
+    <div class="compact-list scroll-area">${visibleTodos.length ? compactTodoRows(visibleTodos, datePrefix, todoTags, filtered) : `<div class="compact-empty">${h(filtered ? '没有符合标签筛选的待办' : '还没有待办，点击下方新增')}</div>`}</div>
     <div class="compact-foot"><button data-action="expand">${h("展开主界面")}</button><button data-action="new-todo">${h("＋ 新增")}</button><button data-action="minimize">${h("最小化")}</button></div>
-    ${compactTodoOpen ? `<dialog class="compact-todo-dialog" aria-labelledby="compact-todo-title"><div class="compact-dialog-heading"><strong id="compact-todo-title">${h("新增待办")}</strong><button class="icon-button" data-action="cancel-compact-todo" title="${h("关闭")}" aria-label="${h("关闭新增待办")}" ${savingTodo ? 'disabled' : ''}>${svgIcon('close')}</button></div>${todoForm(todoComposer())}</dialog>` : ''}
+    ${compactTodoOpen ? `<dialog class="compact-todo-dialog" aria-labelledby="compact-todo-title"><div class="compact-dialog-heading"><strong id="compact-todo-title">${h("新增待办")}</strong><button class="icon-button" data-action="cancel-compact-todo" title="${h("关闭")}" aria-label="${h("关闭新增待办")}" ${savingTodo ? 'disabled' : ''}>${svgIcon('close')}</button></div>${todoForm(todoComposer(), false)}</dialog>` : ''}
   </div>`;
 }
 
@@ -398,6 +500,7 @@ const settingsScrollPositions = new Map<SettingsSection, number>();
 let renderedSettingsSection = settingsSection;
 let renderedPage: Page = page;
 function render() {
+  if (draggedTodo !== null) clearTodoDrag();
   normalizeNavigation();
   app.querySelectorAll<HTMLElement>('.scroll-area,.tools-content,.capture-panel').forEach(el => {
     scrollPositions.set(`${renderedPage}:${el.dataset.scrollKey ?? el.className}`, { top: el.scrollTop, bottom: el.scrollHeight - el.scrollTop - el.clientHeight < 70 });
@@ -409,11 +512,18 @@ function render() {
   if (oldSettingsBody) settingsScrollPositions.set(renderedSettingsSection, oldSettingsBody.scrollTop);
   const settingsScroll = settingsScrollPositions.get(settingsSection) ?? 0;
   const settingsNavScroll = app.querySelector('.settings-nav')?.scrollTop ?? 0;
+  const sidebarScroll = app.querySelector('.sidebar-pages')?.scrollTop ?? 0;
   renderedSettingsSection = settingsSection;
   const focusedFeature = document.activeElement instanceof HTMLInputElement ? document.activeElement.dataset.feature : undefined;
   app.querySelectorAll('.toast').forEach(element => element.remove());
   terminal.beforeRender();
+  const focusedEditor = editor.hasFocus;
   appView.innerHTML = (mode === 'expanded' ? expanded() : mode === 'compact' ? compactView() : iconView()) + (notice ? `<div class="toast" role="status">${esc(notice)}</div>` : '');
+  files.mount(appView.querySelector('[data-page-content="files"]'));
+  browser.mount(appView.querySelector('[data-page-content="browser"]'));
+  editor.mount(appView.querySelector('[data-page-content="editor"]'), focusedEditor);
+  const sidebar = appView.querySelector('.sidebar-pages');
+  if (sidebar) sidebar.scrollTop = sidebarScroll;
   syncEntryDialog();
   if (page === 'settings' && settingsFile?.error) {
     app.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement>('.settings-page input,.settings-page button,.settings-page select,.settings-page textarea').forEach(control => {
@@ -445,7 +555,7 @@ function render() {
   tools.afterRender();
   terminal.afterRender();
   const dialog = app.querySelector<HTMLDialogElement>('.compact-todo-dialog');
-  if (dialog) { dialog.showModal(); dialog.querySelector<HTMLInputElement>('input')?.focus(); }
+  if (dialog) { dialog.showModal(); dialog.querySelector<HTMLTextAreaElement>('textarea')?.focus(); }
   keepConfirmationOnTop();
 }
 
@@ -472,10 +582,13 @@ function toggleEntryMenu(button: HTMLElement) {
   const shell = app.querySelector<HTMLElement>('.shell');
   if (!entry || !shell) return;
   const menu = document.createElement('div');
-  menu.className = 'entry-popover';
+  menu.className = kind === 'project' ? 'entry-popover project-popover' : 'entry-popover';
   menu.setAttribute('role', 'group');
   menu.setAttribute('aria-label', tr("{0}的操作", [entry.name]));
-  menu.innerHTML = `<button data-action="edit-entry" data-id="${id}" data-kind="${kind}">${h("编辑")}</button><button class="danger" data-action="remove-entry" data-id="${id}" data-kind="${kind}">${h("删除")}</button>`;
+  const projectActions = kind === 'project' ? `<button data-action="project-git-status" data-id="${id}">${h('Git 管理')}</button>
+    <button data-action="open-project-folder" data-id="${id}">${h('打开文件夹')}</button>
+    ${visibility.terminalSessions && computers.some(computer => computer.isCurrent && computer.platform === 'windows') ? `<button data-action="open-project-cmd" data-id="${id}">${h('在终端打开 CMD')}</button>` : ''}` : '';
+  menu.innerHTML = `${projectActions}<button data-action="edit-entry" data-id="${id}" data-kind="${kind}">${h("编辑")}</button><button class="danger" data-action="remove-entry" data-id="${id}" data-kind="${kind}">${h("删除")}</button>`;
   app.append(menu);
   const anchor = button.getBoundingClientRect();
   const bounds = shell.getBoundingClientRect();
@@ -610,7 +723,7 @@ async function runAction(action: string, button: HTMLElement) {
     case 'page':
       if (draft && (draft.name || draft.target || draft.editor) && !await confirmDialog(tr("当前项目或应用尚未保存，确定离开吗？"))) break;
       if (computerDraft?.name && !await confirmDialog(tr("电脑档案尚未保存，确定离开吗？"))) break;
-      page = button.dataset.page as Page; if (page === 'tools') tools.showHome(); search = ''; draft = null; computerDraft = null; await saveSetting('page', page); render(); if (page === 'settings') await reloadFileSettings(); break;
+      page = button.dataset.page as Page; if (page === 'tools') tools.showHome(); search = ''; draft = null; computerDraft = null; await saveSetting('page', page); render(); void refreshProjectHeads(); if (page === 'settings') await reloadFileSettings(); break;
     case 'document-section':
       documentSection = button.dataset.section as DocumentSection;
       await saveSetting('document_section', documentSection);
@@ -618,7 +731,7 @@ async function runAction(action: string, button: HTMLElement) {
     case 'workbench-section':
       if (draft && (draft.name || draft.target || draft.editor) && !await confirmDialog(tr("当前入口尚未保存，确定切换吗？"))) break;
       workbenchSection = button.dataset.section as Kind; draft = null; search = '';
-      await saveSetting('workbench_section', workbenchSection); render(); break;
+      await saveSetting('workbench_section', workbenchSection); render(); void refreshProjectHeads(); break;
     case 'select-computer':
       if (draft && (draft.name || draft.target || draft.editor) && !await confirmDialog(tr("当前入口尚未保存，确定切换吗？"))) break;
       if (computerDraft?.name && !await confirmDialog(tr("电脑档案尚未保存，确定切换吗？"))) break;
@@ -647,6 +760,15 @@ async function runAction(action: string, button: HTMLElement) {
     case 'expand': await applyMode('expanded'); break;
     case 'icon': await applyMode('icon'); break;
     case 'compact': await applyMode('compact'); break;
+    case 'window-fullscreen':
+      if (applyingMode || changingWindowFullscreen) break;
+      button.setAttribute('disabled', '');
+      try { await setWindowFullscreen(!windowFullscreen); }
+      finally {
+        render();
+        app.querySelector<HTMLButtonElement>('[data-action="window-fullscreen"]')?.focus({ preventScroll: true });
+      }
+      break;
     case 'pin': await togglePin(); break;
     case 'minimize': await windowRef.minimize(); break;
     case 'hide-to-tray': await windowRef.hide(); break;
@@ -655,7 +777,7 @@ async function runAction(action: string, button: HTMLElement) {
       if (mode === 'compact') { compactTodoOpen = true; todoError = ''; render(); break; }
       page = 'document'; documentSection = 'todo'; todoError = '';
       if (mode !== 'expanded') await applyMode('expanded'); else render();
-      app.querySelector<HTMLInputElement>('#todo-form input')?.focus();
+      app.querySelector<HTMLTextAreaElement>('#todo-draft-text')?.focus();
       await Promise.all([saveSetting('page', 'document'), saveSetting('document_section', 'todo')]);
       break;
     case 'cancel-compact-todo': closeCompactTodo(); break;
@@ -680,6 +802,36 @@ async function runAction(action: string, button: HTMLElement) {
     case 'toggle-todo':
       await invoke('set_todo_completed', { id, completed: !todos.find(t => t.id === id)?.completed });
       await refresh(); break;
+    case 'create-todo-tag':
+    case 'manage-todo-tags': {
+      const editing = action === 'manage-todo-tags';
+      if (savingTodo || (editing && !todoTags.length)) break;
+      openTodoTagEditor(app, tag => {
+        todoTagsRevision++;
+        if (editing) {
+          todoTags = todoTags.map(item => item.id === tag.id ? tag : item);
+        } else {
+          todoTags = [...todoTags, tag];
+          draftTagIds = [...draftTagIds, tag.id];
+        }
+        render();
+      }, () => (app.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+        ?? app.querySelector<HTMLButtonElement>('[data-action="create-todo-tag"]'))?.focus({ preventScroll: true }), editing ? {
+        tags: todoTags,
+        onDeleted: id => {
+          todoTagsRevision++;
+          todoRevision++;
+          todoTags = todoTags.filter(tag => tag.id !== id);
+          draftTagIds = draftTagIds.filter(tagId => tagId !== id);
+          todos = todos.map(todo => todo.tagIds?.includes(id)
+            ? { ...todo, tagIds: todo.tagIds.filter(tagId => tagId !== id) }
+            : todo);
+          if (activeTodoTag === id || !todoTags.length) activeTodoTag = 'all';
+          render();
+        },
+      } : undefined);
+      break;
+    }
     case 'edit-todo': {
       const todo = todos.find(item => item.id === id);
       if (todo) openTodoEditor(app, todo, saved => {
@@ -687,7 +839,7 @@ async function runAction(action: string, button: HTMLElement) {
         todos = todos.map(item => item.id === saved.id ? saved : item);
         render();
         toast(tr('待办已更新'));
-      });
+      }, todoTags);
       break;
     }
     case 'view-todo-images': {
@@ -706,19 +858,89 @@ async function runAction(action: string, button: HTMLElement) {
       if (!todo || !await confirmDialog(tr("删除待办“{0}”？", [todo.text || tr('图片待办')]), { title: tr("删除待办"), kind: 'warning', okLabel: tr("删除"), destructive: true })) break;
       await invoke('delete_todo', { id });
       todoRevision++;
-      todos = todos.filter(item => item.id !== id);
+      todos = todos.filter(item => item.id !== id).map(item => item.parentId === id ? { ...item, parentId: todo.parentId } : item);
       render(); toast(tr("待办已删除")); break;
     }
     case 'new-entry':
       if (savingEntry || pickingEntry) break;
       entryError = ''; draft = { kind: button.dataset.kind as Kind, name: '', target: '', editor: '' }; render(); break;
     case 'entry-menu': toggleEntryMenu(button); break;
+    case 'open-project-editor': {
+      const project = projects.find(item => item.id === id && item.computerId === selectedComputerId);
+      if (!project) break;
+      if (!visibility.codeWorkspace) {
+        toast(tr('请先在「功能显示」中启用代码编辑器'));
+        break;
+      }
+      if (computerDraft?.name && !await confirmDialog(tr('电脑档案尚未保存，确定离开吗？'))) break;
+      button.setAttribute('disabled', '');
+      try {
+        const workspace = await invoke<EditorProject>('open_workbench_project', { id });
+        if (page !== 'workbench' || mode !== 'expanded' || workbenchSection !== 'project' || selectedComputerId !== project.computerId) break;
+        page = 'editor';
+        search = '';
+        computerDraft = null;
+        render();
+        await Promise.all([editor.openProject(workspace), saveSetting('page', 'editor')]);
+      } finally { button.removeAttribute('disabled'); }
+      break;
+    }
+    case 'open-configured-editor': {
+      if (savingEntry || pickingEntry) break;
+      const project = projects.find(item => item.id === id && item.computerId === selectedComputerId);
+      if (!project) break;
+      if (!project.editor?.trim()) {
+        editWorkspaceEntry(project, true);
+        break;
+      }
+      await invoke('launch_configured_project_editor', { id });
+      await refresh();
+      toast(tr('已发送打开请求'));
+      break;
+    }
+    case 'open-project-folder': await invoke('open_project_folder', { id }); break;
+    case 'open-project-cmd': {
+      const project = projects.find(item => item.id === id);
+      if (!project || !visibility.terminalSessions) break;
+      if (computerDraft?.name && !await confirmDialog(tr("电脑档案尚未保存，确定离开吗？"))) break;
+      page = 'terminal';
+      search = '';
+      computerDraft = null;
+      render();
+      await Promise.all([saveSetting('page', page), terminal.openProject(project)]);
+      break;
+    }
+    case 'refresh-project-status': {
+      button.setAttribute('disabled', '');
+      try { await refreshProjectHeads(true); toast(tr('已刷新项目状态')); }
+      finally { button.removeAttribute('disabled'); }
+      break;
+    }
+    case 'project-git-status': {
+      const project = projects.find(item => item.id === id);
+      if (project) openProjectGitStatus(id, project.name, refreshProjectHeads);
+      break;
+    }
+    case 'project-git-branches': {
+      const project = projects.find(item => item.id === id);
+      if (!project) break;
+      await openProjectBranches(id, project.name, head => {
+        if (head) {
+          projectHeads.set(project.target, head);
+          render();
+          app.querySelector<HTMLButtonElement>(`.project-branch[data-id="${id}"]`)?.focus({ preventScroll: true });
+        }
+        toast(head ? tr('已切换到分支 {0}', [gitHeadLabel(head)]) : tr('已切换分支'));
+        void refreshProjectHeads();
+      }, refreshProjectHeads);
+      break;
+    }
     case 'edit-entry': {
       if (savingEntry || pickingEntry) break;
       const kind = button.dataset.kind as Kind;
       const entry = (kind === 'project' ? projects : apps).find(x => x.id === id);
-      if (entry) { entryError = ''; draft = { id, kind, name: entry.name, target: entry.target, editor: entry.editor ?? '' }; }
-      render(); break;
+      if (entry) editWorkspaceEntry(entry);
+      break;
     }
     case 'cancel-entry': closeEntryDialog(); break;
     case 'pick-target':
@@ -765,6 +987,47 @@ async function persistFeatureOrder(next: FeatureOrder) {
   finally { savingFeatureOrder=false; render(); }
 }
 let featureDrag: { id: string; parent: string } | null = null;
+const todoDropTarget = (event: Event) => (event.target as HTMLElement).closest<HTMLElement>('[data-todo-drop]');
+function clearTodoDrag() {
+  draggedTodo = null;
+  app.classList.remove('todo-dragging');
+  app.querySelector('.todo-drop-active')?.classList.remove('todo-drop-active');
+}
+app.addEventListener('dragstart', event => {
+  const handle = (event.target as HTMLElement).closest<HTMLElement>('[data-todo-drag]');
+  if (!handle || !event.dataTransfer) return;
+  if (movingTodo) { event.preventDefault(); return; }
+  draggedTodo = Number(handle.dataset.todoDrag);
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('application/x-assistant-todo', String(draggedTodo));
+  app.classList.add('todo-dragging');
+});
+app.addEventListener('dragover', event => {
+  if (draggedTodo === null) return;
+  const target = todoDropTarget(event);
+  const active = app.querySelector('.todo-drop-active');
+  if (active !== target) active?.classList.remove('todo-drop-active');
+  if (!target) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  target.classList.add('todo-drop-active');
+});
+app.addEventListener('dragend', clearTodoDrag);
+app.addEventListener('drop', async event => {
+  const target = todoDropTarget(event);
+  const id = draggedTodo;
+  if (!target || id === null || movingTodo) return;
+  event.preventDefault();
+  const parentId = target.dataset.todoDrop === 'root' ? null : Number(target.dataset.todoDrop);
+  clearTodoDrag();
+  movingTodo = true;
+  try {
+    await invoke('move_todo', { id, parentId });
+    todoRevision++;
+    await refresh();
+  } catch (error) { toast(tr(errorText(error))); }
+  finally { movingTodo = false; }
+});
 const clearFeatureDrag = () => app.querySelectorAll('.order-before,.order-after,.order-dragging').forEach(node=>node.classList.remove('order-before','order-after','order-dragging'));
 app.addEventListener('focusin', event => tools.shortcutFocus(event.target as HTMLElement));
 app.addEventListener('focusout', event => tools.shortcutFocus(event.relatedTarget as HTMLElement | null));
@@ -817,7 +1080,7 @@ app.addEventListener('click', async event => {
     todoImages = todoImages.filter((_, position) => position !== index);
     todoError = '';
     render();
-    app.querySelector<HTMLInputElement>('#todo-draft-text')?.focus({ preventScroll: true });
+    app.querySelector<HTMLTextAreaElement>('#todo-draft-text')?.focus({ preventScroll: true });
     return;
   }
   const button = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
@@ -855,9 +1118,10 @@ app.addEventListener('keydown', event => {
   buttons[next]?.click();
 });
 window.addEventListener('resize', closeEntryMenus);
+window.addEventListener('focus', () => { void refreshProjectHeads(); });
 
 app.addEventListener('mousedown', event => {
-  if (pinned || event.button !== 0) return;
+  if (pinned || windowFullscreen || changingWindowFullscreen || event.button !== 0) return;
   const target = event.target as HTMLElement;
   if (target.closest('button, input, textarea, select, a')) return;
   if (target.closest('[data-drag]')) void windowRef.startDragging();
@@ -928,16 +1192,17 @@ app.addEventListener('submit', async event => {
   try {
     if (await ai.submit(form)) return;
     if (form.id === 'todo-form') {
-      const input = form.querySelector<HTMLInputElement>('[name=text]')!;
+      const input = form.querySelector<HTMLTextAreaElement>('[name=text]')!;
       todoDraft = input.value;
       if (!todoDraft.trim() && !todoImages.length) throw new Error(tr('请输入待办内容或粘贴图片'));
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = tr("添加中…"); }
       input.readOnly = true;
-      form.querySelectorAll<HTMLButtonElement>('[data-remove-todo-image]').forEach(button => { button.disabled = true; });
-      const created = await invoke<Todo>('save_todo_with_images', { id: null, text: todoDraft, images: todoImagePayload(todoImages) });
+      form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('[data-remove-todo-image], .todo-tag-actions button, input[name="todo-tag"]').forEach(control => { control.disabled = true; });
+      const created = await invoke<Todo>('save_todo_with_images', { id: null, text: todoDraft, images: todoImagePayload(todoImages), tagIds: draftTagIds });
       todoRevision++;
       todos.unshift(created);
       todoDraft = '';
+      draftTagIds = [];
       releaseTodoImages(todoImages);
       todoImages = [];
       todoError = '';
@@ -945,8 +1210,8 @@ app.addEventListener('submit', async event => {
       compactTodoOpen = false;
       render();
       if (mode === 'compact') app.querySelector<HTMLButtonElement>('.compact-foot [data-action="new-todo"]')?.focus();
-      else app.querySelector<HTMLInputElement>('#todo-form input')?.focus();
-      toast(tr("已加入待办列表"));
+      else app.querySelector<HTMLTextAreaElement>('#todo-draft-text')?.focus();
+      toast(tr(filterTodosByTag([created], activeTodoTag).length ? '已加入待办列表' : '待办已添加，当前筛选未显示此项'));
     } else if (form.id === 'note-form') {
       noteDraft = form.querySelector<HTMLTextAreaElement>('[name=content]')!.value;
       if (!noteDraft.trim()) throw new Error(tr("请输入速记内容"));
@@ -962,7 +1227,7 @@ app.addEventListener('submit', async event => {
       draft.name = app.querySelector<HTMLInputElement>('#draft-name')!.value;
       draft.target = app.querySelector<HTMLInputElement>('#draft-target')!.value;
       if (draft.kind === 'project') draft.editor = app.querySelector<HTMLInputElement>('#draft-editor')!.value;
-      await invoke('save_launcher', { id: draft.id ?? null, computerId: selectedComputerId, kind: draft.kind, name: draft.name, target: draft.target, editor: draft.kind === 'project' ? draft.editor : null });
+      await invoke('save_launcher', { id: draft.id ?? null, computerId: selectedComputerId, kind: draft.kind, name: draft.name, target: draft.target, editor: draft.kind === 'project' ? draft.editor.trim() || null : null });
       draft = null; await refresh(); toast(tr("已保存"));
     } else if (form.id === 'computer-form' && computerDraft) {
       const name = form.querySelector<HTMLInputElement>('#computer-name')!.value.trim();
@@ -1002,7 +1267,7 @@ app.addEventListener('input', event => {
   const input = event.target as HTMLInputElement;
   tools.input(input);
   ai.input(input);
-  if (input.closest('#todo-form')) {
+  if (input.id === 'todo-draft-text') {
     todoDraft = input.value;
     todoError = '';
     app.querySelector('#todo-form + .form-error')?.remove();
@@ -1030,6 +1295,18 @@ app.addEventListener('input', event => {
 
 app.addEventListener('change', async event => {
   const input = event.target as HTMLInputElement;
+  if (input.id === 'todo-tag-filter') {
+    activeTodoTag = input.value === 'all' || input.value === 'untagged' ? input.value : Number(input.value);
+    render();
+    app.querySelector<HTMLSelectElement>('#todo-tag-filter')?.focus({ preventScroll: true });
+    return;
+  }
+  const todoForm = input.closest<HTMLFormElement>('#todo-form');
+  if (todoForm && input.name === 'todo-tag') {
+    draftTagIds = readTodoTags(todoForm);
+    updateTodoTagSummary(todoForm, draftTagIds);
+    return;
+  }
   if (input.id === 'todo-date-display' || input.id === 'todo-grouping') {
     if (savingTodoDisplay || reloadingSettings || resettingSettings) return;
     const grouping = input.id === 'todo-grouping';
@@ -1109,7 +1386,7 @@ app.addEventListener('change', async event => {
 });
 
 windowRef.onMoved(({ payload }) => {
-  if (pinned) return;
+  if (pinned || windowFullscreen || changingWindowFullscreen) return;
   clearTimeout(positionTimer);
   positionTimer = window.setTimeout(async () => {
     try {
@@ -1130,12 +1407,19 @@ async function centerMainWindow() {
 
 windowRef.onResized(() => {
   clearTimeout(resizeTimer);
+  if (changingWindowFullscreen) return;
+  if (windowFullscreen) {
+    void windowRef.isFullscreen().then(fullscreen => {
+      if (!fullscreen && windowFullscreen && !changingWindowFullscreen) { windowFullscreen = false; render(); }
+    }).catch(() => {});
+    return;
+  }
   if (mode !== 'expanded' || applyingMode) return;
   resizeTimer = window.setTimeout(async () => {
     try {
-      if (mode !== 'expanded' || applyingMode) return;
+      if (mode !== 'expanded' || applyingMode || windowFullscreen || changingWindowFullscreen) return;
       const [size, scale] = await Promise.all([windowRef.innerSize(), windowRef.scaleFactor()]);
-      if (mode !== 'expanded' || applyingMode) return;
+      if (mode !== 'expanded' || applyingMode || windowFullscreen || changingWindowFullscreen) return;
       expandedSize = [Math.round(size.width / scale), Math.round(size.height / scale)];
       localStorage.setItem('expanded_window_size', JSON.stringify(expandedSize));
     } catch (error) { console.error(error); }
@@ -1153,7 +1437,8 @@ async function init() {
     ]);
     appVersion = version;
     mode = savedMode === 'icon' ? 'icon' : savedMode === 'compact' || savedMode === 'single' ? 'compact' : 'expanded';
-    page = savedPage === 'project' || savedPage === 'software' || savedPage === 'workbench' ? 'workbench' : savedPage === 'terminal' ? 'terminal' : savedPage === 'settings' ? 'settings' : savedPage === 'tools' ? 'tools' : savedPage === 'ai' ? 'ai' : 'document';
+    if (savedPage === 'project' || savedPage === 'software') page = 'workbench';
+    else page = featureGroups.find(group => group.id === savedPage)?.id ?? (savedPage === 'settings' ? 'settings' : 'document');
     documentSection = savedSection === 'note' ? 'note' : 'todo';
     workbenchSection = savedPage === 'software' ? 'app' : savedPage === 'project' ? 'project' : savedWorkbenchSection === 'app' ? 'app' : 'project';
     selectedComputerId = savedComputerId ?? '';

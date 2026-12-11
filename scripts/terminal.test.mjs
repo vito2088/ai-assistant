@@ -17,15 +17,15 @@ function fixture(handler=async()=>undefined,accept=false){
   window.HTMLElement.prototype.getBoundingClientRect=function(){return {left:0,top:0,right:174,bottom:144,width:174,height:144};};
   const calls=[];const messages=[];const terminals=[];
   class Terminal {
-    constructor(options){this.options=options;this.cols=80;this.rows=24;this.focusCalls=0;terminals.push(this);}
-    loadAddon(){}onData(){}onResize(){}clear(){}dispose(){}writeln(){}
+    constructor(options){this.options=options;this.cols=80;this.rows=24;this.focusCalls=0;this.osc=new Map();this.parser={registerOscHandler:(id,callback)=>this.osc.set(id,callback)};terminals.push(this);}
+    loadAddon(){}onData(callback){this.input=callback;}onResize(){}clear(){}dispose(){}writeln(){}
     open(host){this.element=document.createElement('div');this.element.className='xterm';host.append(this.element);}
     focus(){this.focusCalls++;}
     write(_data,done){done?.();}
   }
   const invoke=async(name,args)=>{calls.push({name,args});const result=await handler(name,args);if(name==='terminal_load'&&result===undefined)return {profiles:[],preferences:model.defaultTerminalPreferences,shells:['powershell','cmd']};if(name==='terminal_open'&&result===undefined)return {cwd:'C:/fixture'};return result;};
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const {TerminalWorkspace}=module(source,{document,window,HTMLInputElement:window.HTMLInputElement,HTMLTextAreaElement:window.HTMLTextAreaElement,requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{},ResizeObserver:class {observe(){}disconnect(){}},crypto:webcrypto,setTimeout,clearTimeout,require:name=>{
+  const {TerminalWorkspace}=module(source,{document,window,URL,atob,HTMLInputElement:window.HTMLInputElement,HTMLTextAreaElement:window.HTMLTextAreaElement,requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{},ResizeObserver:class {observe(){}disconnect(){}},crypto:webcrypto,setTimeout,clearTimeout,require:name=>{
     if(name==='./terminal-model')return model;
     if(name==='@xterm/xterm')return {Terminal};
     if(name==='@xterm/addon-fit')return {FitAddon:class {fit(){}}};
@@ -56,6 +56,85 @@ test('one submit opens the first visible child session and repeated submit while
   const opened=f.calls.filter(c=>c.name==='terminal_open');assert.equal(opened.length,1);assert.equal(opened[0].args.profileId,'saved-profile');assert.equal(f.workspace.current,opened[0].args.id);assert.equal(f.workspace.sessions[0].status,'connected');assert.ok(f.terminals[0].focusCalls>0);
   assert.equal(f.document.querySelector('.term-profile-name').dataset.termAction,'open');assert.equal(f.document.querySelectorAll('.term-session-list .term-session-row').length,1);
   const selected=f.document.querySelector('.term-session-list .term-session-row.selected');assert.equal(selected.querySelector('button').dataset.id,opened[0].args.id);assert.equal(selected.querySelector('button').getAttribute('aria-current'),'page');assert.match(selected.textContent,/已连接/);
+});
+
+test('the project shortcut opens a temporary CMD session in the in-app terminal',async()=>{
+  const f=fixture(async(name,args)=>{
+    if(name==='terminal_load')return {
+      profiles:[{...model.newTerminalProfile('local'),id:'saved',name:'PowerShell'}],
+      preferences:model.defaultTerminalPreferences,shells:['powershell','cmd'],
+    };
+    if(name==='terminal_open'&&args.projectId===7)return {cwd:'D:/work/project with spaces'};
+  });
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目调试',target:'D:/work/project with spaces'});
+  const opened=f.calls.filter(call=>call.name==='terminal_open');
+  assert.equal(opened.length,1);
+  assert.equal(opened[0].args.projectId,7);
+  assert.equal(opened[0].args.profileId,undefined);
+  assert.equal(f.calls.some(call=>call.name==='terminal_save_profile'),false);
+  assert.equal(f.workspace.sessions[0].profile.shell,'cmd');
+  assert.equal(f.workspace.current,opened[0].args.id);
+  assert.match(f.document.querySelector('[data-term-kind=local] .term-session-row.selected').textContent,/项目调试/);
+  assert.match(f.document.querySelector('[data-term-kind=local] .term-profile-name').textContent,/PowerShell/);
+  assert.equal(f.document.querySelector('[data-term-kind=local] .term-group-label span').textContent,'2');
+  assert.equal(f.document.querySelector('[data-term-kind=ssh] .term-session-row'),null);
+  assert.match(f.document.querySelector('.term-footer').textContent,/D:\/work\/project with spaces/);
+  assert.ok(f.terminals[0].focusCalls>0);
+});
+
+test('the terminal Git summary follows the shell directory without remounting its terminal',async()=>{
+  const status=(name,staged,unstaged,untracked)=>({head:{name,detached:false},staged,unstaged,untracked,conflicts:0});
+  const f=fixture(async(name,args)=>{
+    if(name==='terminal_open')return {cwd:'D:/work/project'};
+    if(name==='terminal_git_status')return args.cwd==='D:/work/project'?status('feature/edit',1,2,3):null;
+  });
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目',target:'D:/work/project'});
+  const terminal=f.terminals[0];
+  await new Promise(resolve=>setTimeout(resolve,280));
+  assert.match(f.document.querySelector('.term-git-strip').textContent,/feature\/edit/);
+  assert.match(f.document.querySelector('.term-git-strip').textContent,/已暂存/);
+  assert.equal(f.calls.find(call=>call.name==='terminal_git_status').args.cwd,'D:/work/project');
+
+  terminal.osc.get(7)('file:///D:/work/elsewhere');
+  await new Promise(resolve=>setTimeout(resolve,280));
+  assert.equal(f.document.querySelector('.term-git-strip'),null);
+  assert.match(f.document.querySelector('.term-footer').textContent,/D:\/work\/elsewhere/);
+  assert.equal(f.calls.filter(call=>call.name==='terminal_git_status').at(-1).args.cwd,'D:/work/elsewhere');
+  assert.equal(f.document.querySelector('.xterm'),terminal.element);
+});
+
+test('command output refreshes Git even when the shell sends no directory event',async()=>{
+  let events,staged=1;
+  const f=fixture(async(name,args)=>{
+    if(name==='terminal_open'){events=args.onEvent;return {cwd:'D:/work/project'};}
+    if(name==='terminal_git_status')return {head:{name:staged>1?'updated':'main',detached:false},staged,unstaged:0,untracked:0,conflicts:0};
+  });
+  const delay=()=>new Promise(resolve=>setTimeout(resolve,280));
+  const gitCalls=()=>f.calls.filter(call=>call.name==='terminal_git_status').length;
+  const output=text=>events.onmessage({type:'data',data:Buffer.from(text).toString('base64')});
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目',target:'D:/work/project'});
+  await delay();
+  const terminal=f.terminals[0];
+  terminal.input('git add file.txt');
+  output('git add file.txt');
+  terminal.input('\r');
+  await delay();
+  assert.equal(gitCalls(),1);
+
+  staged=2;
+  output('\r\n');
+  output('D:\\work\\project>');
+  await delay();
+  assert.equal(gitCalls(),2);
+  assert.match(f.document.querySelector('.term-git-strip').textContent,/updated/);
+
+  terminal.input('g');
+  output('g');
+  await delay();
+  assert.equal(gitCalls(),2);
 });
 
 test('editing a saved profile does not create an extra session and multiple sessions remain individually selectable',async()=>{

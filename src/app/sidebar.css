@@ -10,6 +10,30 @@
 .entry-save-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
 .entry-dialog .form-actions button{min-height:36px}
 .entry-dialog .form-error{margin:0;font-size:12px;overflow-wrap:anywhere}
+.entry-name{display:flex;align-items:center;gap:7px;min-width:0}
+.entry-name strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-branch{display:inline-flex;align-items:center;gap:4px;max-width:55%;min-width:0;padding:2px 5px;border:1px solid #e5dff5;border-radius:6px;background:#f4f1fe;color:#685bd0}
+.project-branch:hover{background:#eae4fc}
+.entry-meta .project-branch span{color:inherit}
+.project-branch svg{width:12px;height:12px;flex:none}
+.project-popover.entry-popover{width:132px}
+.project-git-dialog [hidden]{display:none}
+.project-git-dialog select{width:100%;min-height:36px;padding:6px 9px;border:1px solid #e3dfeb;border-radius:8px;background:#fff;color:inherit;font:inherit}
+.project-git-context,.project-git-status{margin:0;font-size:12px;color:#6b647d;overflow-wrap:anywhere}
+.project-git-error{white-space:pre-wrap;max-height:min(180px,30vh);overflow:auto}
+.project-git-status-dialog{width:min(615px,calc(100vw - 30px))}
+.project-git-heading,.project-git-toolbar,.project-git-changes header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.project-git-heading{font-size:14px}
+.project-git-heading span{color:#685bd0;font-size:12px;overflow-wrap:anywhere}
+.project-git-changes{border:1px solid #e5deef;border-radius:8px;padding:8px;background:#fff}
+.project-git-changes header{justify-content:space-between;font-size:12px}
+.project-git-changes ul{list-style:none;margin:5px 0 0;padding:0;max-height:145px;overflow:auto}
+.project-git-changes li{display:flex;align-items:baseline;gap:7px;padding:4px 0;border-top:1px solid #f0ecf5;font-size:12px;overflow-wrap:anywhere}
+.project-git-changes small{flex:none;color:#6553a3}
+.project-git-status-dialog textarea{width:100%;padding:8px;border:1px solid #e3dfeb;border-radius:8px;background:#fff;color:inherit;font:inherit;resize:vertical}
+.project-git-status-dialog [data-notice]:empty{display:none}
+.project-git-status-dialog .text-button{min-height:29px;padding:5px 8px;border-radius:6px;color:#5d4c93;background:#f1edf9}
+.project-git-status-dialog .text-button:hover:not(:disabled){background:#e9e1f7}
 .window-resize-handle{position:fixed;z-index:30;touch-action:none;user-select:none}
 .resize-North,.resize-South{left:14px;right:14px;height:5px;cursor:ns-resize}
 .resize-North{top:0}.resize-South{bottom:0}

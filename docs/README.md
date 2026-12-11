@@ -16,6 +16,8 @@
 - **磁盘管理** · [磁盘清理](disk-cleanup-design.md)
 - **AI** · [协作](ai-collaboration.md)、[连接](ai-connection.md)、[工具接口](ai-tools.md)
 - **终端** · [本地终端与 SSH](terminal.md)
+- **文件管理与浏览器** · [交互与模块设计](files-browser-design.md)
+- **代码编辑器** · [工作区、编辑和保存设计](code-editor-design.md)
 - **提醒与工作台** · [计时与提醒](timers-reminders.md)、[工作台设计](workbench-module-v0.1.md)
 - **界面导航** · [功能显示与排序](feature-visibility.md)、[侧栏布局](sidebar-layout.md)
 

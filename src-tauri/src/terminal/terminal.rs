@@ -492,7 +492,47 @@ fn open_local(s: Arc<Session>, cols: u16, rows: u16) -> Result<(), String> {
     let (exe, args) = shell_command(&s.profile.shell)?;
     let mut cmd = CommandBuilder::new(exe);
     cmd.args(args);
-    cmd.cwd(local_cwd(&s.profile));
+    let cwd = local_cwd(&s.profile);
+    cmd.cwd(&cwd);
+    #[cfg(windows)]
+    if s.profile.shell == "cmd" {
+        use std::path::{Component, Path, Prefix};
+        let prompt = std::env::var("PROMPT")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "$P$G".into());
+        // OSC 7 reports the current directory without adding visible text to the prompt.
+        cmd.env("PROMPT", format!(r"$E]7;$P$E\{prompt}"));
+        if matches!(Path::new(&cwd).components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+        {
+            // CMD requires a mapped drive for UNC paths. Delayed expansion keeps path characters out of command parsing.
+            cmd.clear_cwd();
+            cmd.args([
+                "/E:ON",
+                "/V:ON",
+                "/K",
+                "pushd",
+                "!MY_ASSISTANT_PROJECT_DIR!",
+            ]);
+            cmd.env("MY_ASSISTANT_PROJECT_DIR", &cwd);
+        }
+    }
+    #[cfg(windows)]
+    if matches!(s.profile.shell.as_str(), "" | "powershell" | "pwsh") {
+        cmd.args([
+            "-NoExit",
+            "-Command",
+            r#"
+            $global:__myAssistantPrompt = $function:prompt
+            function global:prompt {
+                $path = if ($PWD.Provider.Name -eq 'FileSystem') { $PWD.ProviderPath } else { '' }
+                [Console]::Write(([string][char]27) + ']7;' + $path + ([string][char]7))
+                & $global:__myAssistantPrompt
+            }
+        "#,
+        ]);
+    }
     cmd.env("TERM", "xterm-256color");
     let mut reader = pair.master.try_clone_reader().map_err(|_| "无法读取终端")?;
     let writer = pair.master.take_writer().map_err(|_| "无法写入终端")?;
@@ -593,7 +633,8 @@ pub async fn terminal_open(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
-    profile_id: String,
+    profile_id: Option<String>,
+    project_id: Option<i64>,
     cols: u16,
     rows: u16,
     secret: Option<String>,
@@ -604,7 +645,11 @@ pub async fn terminal_open(
     if !valid_id(&id) {
         return Err("无效的会话编号".into());
     }
-    let p = profile(&app, &profile_id)?;
+    let p = match (profile_id, project_id) {
+        (Some(profile_id), None) => profile(&app, &profile_id)?,
+        (None, Some(project_id)) => project_profile(&crate::db(&app)?, project_id)?,
+        _ => return Err("请选择一个终端连接或项目".into()),
+    };
     validate_profile(&p)?;
     let s = Arc::new(Session {
         id: id.clone(),
@@ -644,6 +689,55 @@ pub async fn terminal_open(
         return Err(e);
     }
     Ok(json!({"id": id, "cwd": if p.kind == "local" { local_cwd(&p) } else { p.cwd }}))
+}
+
+fn project_profile(conn: &rusqlite::Connection, project_id: i64) -> Result<Profile, String> {
+    if !cfg!(windows) {
+        return Err("当前系统不支持 CMD".into());
+    }
+    let (name, directory) = crate::workbench_projects::local_project(conn, project_id)?;
+    let directory = std::path::absolute(directory).map_err(|error| error.to_string())?;
+    Ok(Profile {
+        id: format!("project-{project_id}"),
+        name: name.chars().take(80).collect(),
+        kind: "local".into(),
+        shell: "cmd".into(),
+        cwd: directory
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "请选择存在的本地绝对目录")?,
+        host: String::new(),
+        port: default_port(),
+        username: String::new(),
+        auth: default_auth(),
+        key_path: String::new(),
+        group: String::new(),
+        environment: String::new(),
+    })
+}
+#[tauri::command]
+pub async fn terminal_git_status(
+    window: WebviewWindow,
+    id: String,
+    cwd: String,
+) -> Result<Option<crate::workbench_projects::TerminalGitStatus>, String> {
+    main_only(&window)?;
+    if session(&id)?.profile.kind != "local" || cwd.len() > 4096 || cwd.contains(['\0', '\r', '\n'])
+    {
+        return Ok(None);
+    }
+    let directory = std::path::PathBuf::from(cwd);
+    if !directory.is_absolute() {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if !directory.is_dir() {
+            return Ok(None);
+        }
+        crate::workbench_projects::terminal_git_summary(&directory)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[tauri::command]
 pub async fn terminal_write(window: WebviewWindow, id: String, data: String) -> Result<(), String> {
@@ -822,11 +916,35 @@ mod tests {
     }
     #[test]
     fn local_pty_preserves_directory_and_reads_real_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("project with spaces & logs");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("cwd-marker.txt"), "PROJECT_DIRECTORY_OK\n").unwrap();
+        #[cfg(windows)]
+        let project = {
+            let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+            crate::initialize_schema(&mut conn).unwrap();
+            let computer_id = crate::current_computer_id(&conn).unwrap();
+            conn.execute(
+                "INSERT INTO launchers(id,sync_id,computer_id,kind,name,target,created_at,updated_at)
+                 VALUES(17,'local-project',?1,'project','Project',?2,0,0)",
+                params![computer_id, directory.to_str().unwrap()],
+            ).unwrap();
+            let project = project_profile(&conn, 17).unwrap();
+            assert_eq!(project.shell, "cmd");
+            validate_profile(&project).unwrap();
+            project
+        };
+        #[cfg(not(windows))]
+        let project = Profile {
+            cwd: directory.to_str().unwrap().into(),
+            ..local()
+        };
         let output = Arc::new(Mutex::new(Vec::new()));
         let values = output.clone();
         let s = Arc::new(Session {
             id: "pty-test".into(),
-            profile: local(),
+            profile: project,
             closed: AtomicBool::new(false),
             pending: AtomicUsize::new(0),
             event: Channel::new(move |body| {
@@ -868,7 +986,11 @@ mod tests {
             .unwrap()
             .as_mut()
             .unwrap()
-            .write_all(b"echo TERMINAL_PTY_OK\r\nexit\r\n")
+            .write_all(if cfg!(windows) {
+                b"type cwd-marker.txt\r\nexit\r\n"
+            } else {
+                b"cat cwd-marker.txt\nexit\n"
+            })
             .unwrap();
         let mut killer = local.child.lock().unwrap().clone_killer();
         drop(local);
@@ -888,8 +1010,13 @@ mod tests {
             let _ = killer.kill();
         }
         assert!(
-            observed.contains("TERMINAL_PTY_OK"),
+            observed.contains("PROJECT_DIRECTORY_OK"),
             "PTY output: {observed:?}; events: {records:?}"
+        );
+        #[cfg(windows)]
+        assert!(
+            observed.contains("\x1b]7;"),
+            "CMD directory event missing: {observed:?}"
         );
         assert!(
             s.closed.load(Ordering::Relaxed),

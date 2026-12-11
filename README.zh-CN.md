@@ -143,7 +143,7 @@ macOS 首次使用可能需要在「系统设置 → 隐私与安全性 → 屏�
 
 ```powershell
 npm install     # 安装依赖
-npm run tauri dev   # 本地开发运行
+npm run dev:desktop # 本地开发运行，端口被占用时自动换端口
 npm run tauri build # 构建安装包
 ```
 
@@ -167,7 +167,7 @@ cargo test --lib
 
 待办和图片附件保存在应用数据目录的 `assistant.db`。安装程序与用户数据分开存放。「设置 → 高级」可以立即备份数据库或打开备份文件夹，Windows 正式版的备份目录是 `%APPDATA%\com.myassistant.desktop-backups`。应用保留最近七次启动备份，同时保留迁移前和手动创建的备份。
 
-Windows 更新完成后，从开始菜单或桌面快捷方式启动正式版。具有 AppData 隔离的开发工具可能让直接启动的程序读到另一份用户数据。
+更新后直接启动小助手即可读取原有数据。Windows 上从开始菜单、桌面快捷方式或 `start-dev.cmd` 启动时，默认读取同一用户的 `%APPDATA%\com.myassistant.desktop`。
 
 「设置 → 高级 → 导出数据」将当前数据库保存为 `.sqlite3` 文件。「导入数据」可以打开导出的文件、自动备份或旧版 `assistant.db`，并在确认前显示待办、速记和待办图片数量。确认后应用退出，下次启动先创建 `before-import-…` 备份，再恢复整份数据库。导入失败时可以从备份文件夹查看 `import-source-…` 副本。`settings.json`、系统凭据和数据库外的文件单独保存。
 

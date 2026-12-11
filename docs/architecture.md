@@ -11,6 +11,9 @@
 | 提醒与计时 | `src/features/reminders` | `src-tauri/src/reminders` |
 | AI 聊天与协作 | `src/features/ai` | `src-tauri/src/ai` |
 | 本地终端与 SSH | `src/features/terminal` | `src-tauri/src/terminal` |
+| [文件管理](files-browser-design.md) | `src/features/file-manager` | `src-tauri/src/file_manager` |
+| [浏览器](files-browser-design.md) | `src/features/browser` | `src-tauri/src/browser` |
+| [代码编辑器](code-editor-design.md) | `src/features/code-editor` | `src-tauri/src/code_editor` |
 | 设置、版本查询与系统集成 | `src/features/settings` | `src-tauri/src/platform` |
 | 通用弹窗和国际化 | `src/shared` | — |
 
