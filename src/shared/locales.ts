@@ -1,5 +1,12 @@
 // UI messages. Chinese source strings are stable keys; interpolation uses {0}, {1}, …
 export const translations: Record<string, { en: string; es: string }> = {
+  "详情": { en: "Details", es: "Detalles" },
+  "速记详情": { en: "Note details", es: "Detalles de la nota" },
+  "新增速记": { en: "New note", es: "Nueva nota" },
+  "编辑速记": { en: "Edit note", es: "Editar nota" },
+  "丢弃尚未保存的速记修改？": { en: "Discard unsaved changes to this note?", es: "¿Descartar los cambios sin guardar de esta nota?" },
+  "速记内容需要在 1～2000 个字符之间": { en: "Notes must be between 1 and 2000 characters", es: "Las notas deben tener entre 1 y 2000 caracteres" },
+  "速记不存在或已被删除": { en: "This note has been deleted or is unavailable", es: "Esta nota se ha eliminado o no está disponible" },
   "在内置编辑器中打开": { en: "Open in the built-in editor", es: "Abrir en el editor integrado" },
   "打开": { en: "Open", es: "Abrir" },
   "外部编辑器": { en: "External editor", es: "Editor externo" },

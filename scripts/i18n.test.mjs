@@ -51,7 +51,7 @@ test('all static UI messages have both translations and preserve interpolation a
     'features/file-manager/folder-view', 'features/file-manager/file-view', 'shared/workspace-tabs',
     'features/code-editor/code-editor', 'features/code-editor/editor-documents', 'features/code-editor/editor-engine',
     'features/code-editor/editor-page', 'features/code-editor/editor-projects', 'features/code-editor/editor-tree', 'features/code-editor/editor-view',
-    'features/workbench/project-open-actions'];
+    'features/workbench/project-open-actions', 'features/documents/notes-dialog'];
   for (const name of ['app/bootstrap', 'app/main', 'features/terminal/terminal', 'shared/app-dialog', 'features/ai/ai-connection', 'features/tools/tools', 'features/tools/drawing', 'features/tools/disk-cleanup', 'features/tools/color-picker', 'features/ai/ai', 'features/ai/ai-tool-state', 'features/ai/ai-workspace', 'features/capture/system-capture-editor', 'features/capture/capture-pin', 'features/settings/settings-editor', 'features/capture/capture-translation', 'features/settings/about', 'features/documents/todo-view', 'features/documents/todo-images', 'features/documents/todo-editor', 'features/documents/notes-view', 'features/workbench/project-git', 'features/workbench/project-git-status', 'features/ai/main-ai', ...moduleSources]) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     const ast = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);

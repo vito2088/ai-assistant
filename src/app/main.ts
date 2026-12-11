@@ -24,6 +24,7 @@ import { openTodoEditor } from '../features/documents/todo-editor';
 import { filterTodosByTag, openTodoTagEditor, readTodoTags, todoTagFilter, updateTodoTagSummary, type TodoTag, type TodoTagFilter } from '../features/documents/todo-tags';
 import { openTodoImages, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, type TodoImageDraft } from '../features/documents/todo-images';
 import { notesPage, type NoteItem } from '../features/documents/notes-view';
+import { openNoteDetails, openNoteEditor } from '../features/documents/notes-dialog';
 import { svgIcon } from '../shared/icons';
 import { AboutSettings } from '../features/settings/about';
 import { gitHeadLabel, openProjectBranches, type GitHead } from '../features/workbench/project-git';
@@ -101,10 +102,6 @@ let pastingTodoImages = false;
 let draftTagIds: number[] = [];
 const todoComposer = () => ({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages, todoTags, draftTagIds });
 let compactTodoOpen = false;
-let noteDraft = '';
-let noteError = '';
-let editingNoteId: number | null = null;
-let savingNote = false;
 let savingEntry = false;
 let savingComputer = false;
 let updatingAutostart = false;
@@ -288,7 +285,20 @@ function documentPage() {
     ${orderedFeatures().find(group=>group.id==='document')!.children.filter(child=>visibility[child.id]).map(child=>`<button class="document-tab ${documentSection===child.id?'selected':''}" data-action="document-section" data-section="${child.id}" aria-current="${documentSection===child.id?'page':'false'}">${h(child.label)}</button>`).join('')}
   </nav>${documentSection === 'todo'
       ? todoPage(todos, todoComposer(), todoDateDisplay, todoGrouping, savingTodoDisplay || reloadingSettings || resettingSettings, activeTodoTag)
-      : notesPage(notes, { noteDraft, noteError, editingNoteId, savingNote }, note => visibility.aiChat ? ai.noteView(note) : '')}</div>`;
+      : notesPage(notes, note => visibility.aiChat ? ai.noteView(note) : '')}</div>`;
+}
+
+async function saveNote(id: number | null, content: string) {
+  const saved = await invoke<NoteItem>('save_note', { id, content });
+  noteRevision++;
+  notes = [saved, ...notes.filter(item => item.id !== saved.id)];
+  render();
+  toast(tr('速记已保存'));
+}
+
+function restoreNoteFocus(action: 'new-note' | 'edit-note' | 'note-details', id?: number) {
+  const selector = `[data-action="${action}"]${id === undefined ? '' : `[data-id="${id}"]`}`;
+  (app.querySelector<HTMLButtonElement>(selector) ?? app.querySelector<HTMLButtonElement>('[data-action="new-note"]'))?.focus({ preventScroll: true });
 }
 
 function workbenchPage() {
@@ -781,22 +791,23 @@ async function runAction(action: string, button: HTMLElement) {
       await Promise.all([saveSetting('page', 'document'), saveSetting('document_section', 'todo')]);
       break;
     case 'cancel-compact-todo': closeCompactTodo(); break;
-    case 'edit-note': {
+    case 'new-note':
+      openNoteEditor(null, saveNote, () => restoreNoteFocus('new-note'));
+      break;
+    case 'edit-note':
+    case 'note-details': {
       const note = notes.find(item => item.id === id);
       if (!note) break;
-      if (noteDraft.trim() && editingNoteId !== id && !await confirmDialog(tr("当前输入的速记尚未保存，确定改为编辑这条吗？"))) break;
-      editingNoteId = id; noteDraft = note.content; noteError = ''; render();
-      app.querySelector<HTMLTextAreaElement>('#note-form textarea')?.focus();
+      if (action === 'note-details') openNoteDetails(note, () => restoreNoteFocus('note-details', id));
+      else openNoteEditor(note, saveNote, () => restoreNoteFocus('edit-note', id));
       break;
     }
-    case 'cancel-note-edit': noteDraft = ''; noteError = ''; editingNoteId = null; render(); break;
     case 'delete-note': {
       const note = notes.find(item => item.id === id);
       if (!note || !await confirmDialog(tr("删除这条速记？"), { title: tr("删除速记"), kind: 'warning', okLabel: tr("删除"), destructive: true })) break;
       await invoke('delete_note', { id });
       noteRevision++;
       notes = notes.filter(item => item.id !== id);
-      if (editingNoteId === id) { editingNoteId = null; noteDraft = ''; noteError = ''; }
       render(); toast(tr("速记已删除")); break;
     }
     case 'toggle-todo':
@@ -1175,11 +1186,9 @@ app.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
   if (form.id === 'todo-form' && (savingTodo || pastingTodoImages)) return;
-  if (form.id === 'note-form' && savingNote) return;
   if (form.id === 'entry-form' && savingEntry) return;
   if (form.id === 'computer-form' && savingComputer) return;
   if (form.id === 'todo-form') savingTodo = true;
-  if (form.id === 'note-form') savingNote = true;
   if (form.id === 'entry-form') savingEntry = true;
   if (form.id === 'computer-form') savingComputer = true;
   const submitButton = form.querySelector<HTMLButtonElement>('button[type=submit]');
@@ -1212,17 +1221,6 @@ app.addEventListener('submit', async event => {
       if (mode === 'compact') app.querySelector<HTMLButtonElement>('.compact-foot [data-action="new-todo"]')?.focus();
       else app.querySelector<HTMLTextAreaElement>('#todo-draft-text')?.focus();
       toast(tr(filterTodosByTag([created], activeTodoTag).length ? '已加入待办列表' : '待办已添加，当前筛选未显示此项'));
-    } else if (form.id === 'note-form') {
-      noteDraft = form.querySelector<HTMLTextAreaElement>('[name=content]')!.value;
-      if (!noteDraft.trim()) throw new Error(tr("请输入速记内容"));
-      if (submitButton) { submitButton.disabled = true; submitButton.textContent = tr("保存中…"); }
-      const saved = await invoke<NoteItem>('save_note', { id: editingNoteId, content: noteDraft });
-      noteRevision++;
-      notes = [saved, ...notes.filter(item => item.id !== saved.id)];
-      noteDraft = ''; noteError = ''; editingNoteId = null; savingNote = false;
-      render();
-      app.querySelector<HTMLTextAreaElement>('#note-form textarea')?.focus();
-      toast(tr("速记已保存"));
     } else if (form.id === 'entry-form' && draft) {
       draft.name = app.querySelector<HTMLInputElement>('#draft-name')!.value;
       draft.target = app.querySelector<HTMLInputElement>('#draft-target')!.value;
@@ -1247,13 +1245,11 @@ app.addEventListener('submit', async event => {
     }
   } catch (error) {
     if (form.id === 'todo-form') { savingTodo = false; todoError = errorText(error); render(); }
-    else if (form.id === 'note-form') { savingNote = false; noteError = errorText(error); render(); }
     else if (form.id === 'entry-form') { entryError = errorText(error); syncEntryDialog(); }
     else toast(errorText(error));
   }
   finally {
     if (form.id === 'todo-form') savingTodo = false;
-    if (form.id === 'note-form') savingNote = false;
     if (form.id === 'entry-form') { savingEntry = false; syncEntryDialog(); }
     if (form.id === 'computer-form') savingComputer = false;
     if (form.isConnected && submitButton && (form.id === 'entry-form' || form.id === 'computer-form')) {
@@ -1272,7 +1268,6 @@ app.addEventListener('input', event => {
     todoError = '';
     app.querySelector('#todo-form + .form-error')?.remove();
   }
-  if (input.closest('#note-form')) { noteDraft = input.value; noteError = ''; }
   if (input.id === 'entry-search') {
     search = input.value;
     const cursor = input.selectionStart;
