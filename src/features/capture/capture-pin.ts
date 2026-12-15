@@ -2,8 +2,9 @@ import { t, setLocale } from '../../shared/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { join } from '@tauri-apps/api/path';
-import { save } from '@tauri-apps/plugin-dialog';
+import { pickSave } from '../file-manager/file-picker';
 import './capture-pin.css';
+import '../../shared/context-menu';
 import { captureIcon } from './capture-icons';
 
 const windowRef = getCurrentWindow();
@@ -23,7 +24,6 @@ async function close() { if (!busy) await invoke('close_pinned_capture'); }
 document.querySelector('#close')!.addEventListener('click', () => { void close().catch(report); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') void close().catch(report); });
 picture.addEventListener('pointerdown', e => { if (e.button === 0) { e.preventDefault(); void windowRef.startDragging().catch(report); } });
-picture.addEventListener('contextmenu', e => e.preventDefault());
 pinButton.addEventListener('click', () => {
   void (async () => {
     pinButton.disabled = true;
@@ -39,7 +39,7 @@ saveButton.addEventListener('click', () => {
       const saved = await invoke<string | null>('get_setting', { key: 'capture_preferences' });
       const directory = saved ? JSON.parse(saved).screenshotDirectory : '';
       const name = t("截图-{0}.png", [new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-')]);
-      let path = await save({ title: t("保存贴图"), defaultPath: directory ? await join(directory, name) : name, filters: [{ name: 'PNG', extensions: ['png'] }] });
+      let path = await pickSave({ purpose: 'capture-pin', title: t("保存贴图"), defaultPath: directory ? await join(directory, name) : name, filters: [{ name: 'PNG', extensions: ['png'] }] });
       if (!path) return;
       if (!/\.[^\\/.]+$/.test(path)) path += '.png';
       const id = await invoke<string>('begin_tool_export', { path });

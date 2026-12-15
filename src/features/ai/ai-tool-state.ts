@@ -27,7 +27,8 @@ export function toolActivityView(runs: ToolRun[] = []) {
     const content = run.result?.error || (typeof data?.text === 'string' ? data.text : typeof data?.content === 'string' ? data.content : typeof data?.title === 'string' ? data.title : '');
     const message = run.state === 'awaiting_user' ? t('请在原生界面完成框选；图片和视频不会自动发送给 AI。') : run.state === 'interrupted' ? t('操作可能已提交，请检查对应列表或录屏状态。') : typeof data?.message === 'string' ? t(data.message) : typeof data?.active === 'boolean' ? t(data.active ? (data.paused ? '录屏已暂停' : '录屏进行中') : '当前没有录屏') : '';
     const due = typeof data?.dueAt === 'number' ? t('提醒时间：{0}', [new Date(data.dueAt).toLocaleString(getLocale())]) : '';
-    return `<div class="ai-tool-run ${run.state}"><div><span class="ai-tool-indicator" aria-hidden="true"></span><strong>${h(run.title)}</strong><small>${esc(labels[run.state])}</small></div>${content ? `<p>${esc(content)}</p>` : ''}${message ? `<p>${esc(message)}</p>` : ''}${due ? `<p>${esc(due)}</p>` : ''}${run.result?.reused ? `<p>${h('已读取此前操作结果，未重复执行')}</p>` : ''}</div>`;
+    const title = run.name === 'assistant_create_todo' ? '创建事项' : run.name === 'assistant_create_note' ? '保存笔记' : run.title;
+    return `<div class="ai-tool-run ${run.state}"><div><span class="ai-tool-indicator" aria-hidden="true"></span><strong>${h(title)}</strong><small>${esc(labels[run.state])}</small></div>${content ? `<p>${esc(content)}</p>` : ''}${message ? `<p>${esc(message)}</p>` : ''}${due ? `<p>${esc(due)}</p>` : ''}${run.result?.reused ? `<p>${h('已读取此前操作结果，未重复执行')}</p>` : ''}</div>`;
   }).join('')}</div>`;
 }
 export function toolHistory(runs: ToolRun[] = []) {

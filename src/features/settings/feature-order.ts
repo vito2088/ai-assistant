@@ -7,8 +7,13 @@ function complete<T extends string>(saved: unknown, known: readonly T[]): T[] {
 export function parseFeatureOrder(raw: string | null): FeatureOrder {
   let value: any = {};
   try { value = JSON.parse(raw ?? '{}') ?? {}; } catch { /* Restore default order. */ }
+  const groups=complete(value.groups,featureGroups.map(group=>group.id));
+  if(Array.isArray(value.groups)&&value.groups.includes('ai')&&!value.groups.includes('codex')){
+    groups.splice(groups.indexOf('codex'),1);
+    groups.splice(groups.indexOf('ai')+1,0,'codex');
+  }
   return {
-    groups: complete(value.groups, featureGroups.map(group=>group.id)),
+    groups,
     children: Object.fromEntries(featureGroups.map(group=>[group.id,complete(value.children?.[group.id],group.children.map(child=>child.id))])) as FeatureOrder['children'],
   };
 }

@@ -5,7 +5,7 @@
   gap: 12px;
   margin-inline: auto;
   max-width: 1000px;
-  color: #464056;
+  color: var(--ink);
 }
 
 .drawing-toolbar, .drawing-footer, .drawing-tools, .drawing-history, .drawing-size, .drawing-color {
@@ -25,24 +25,24 @@
   gap: 5px;
   padding: 6px 9px;
   min-height: 32px;
-  border: 1px solid #e5e0eb;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
   color: inherit;
-  font-size: 12px;
+  font-size: var(--text-control);
   white-space: nowrap;
 }
 
 .drawing-button svg { width: 15px; height: 15px; }
-.drawing-button:hover:not(:disabled) { background: #f3effc; }
-.drawing-button[aria-pressed="true"] { border-color: #b8aae8; background: #ebe4fc; color: #513ba6; }
+.drawing-button:hover:not(:disabled) { background: var(--accent-light); }
+.drawing-button[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-selected); color: var(--accent-strong); }
 .drawing-button:disabled { opacity: .5; cursor: default; }
-.drawing-primary { padding-inline: 12px; border-color: #6d58cc; background: #6d58cc; color: #fff; }
-.drawing-primary:hover:not(:disabled) { background: #5e49bd; }
+.drawing-primary { padding-inline: 12px; border-color: var(--accent); background: var(--accent); color: #fff; }
+.drawing-primary:hover:not(:disabled) { background: var(--accent); }
 
-.drawing-color, .drawing-size { flex-wrap: nowrap; font-size: 12px; white-space: nowrap; }
-.drawing-color input { width: 30px; height: 26px; padding: 2px; border: 1px solid #d9d3e4; border-radius: 6px; background: #fff; }
-.drawing-size input { width: 78px; accent-color: #6d58cc; }
+.drawing-color, .drawing-size { flex-wrap: nowrap; font-size: var(--text-control); white-space: nowrap; }
+.drawing-color input { width: 30px; height: 26px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; }
+.drawing-size input { width: 78px; accent-color: var(--accent); }
 .drawing-size output { min-width: 34px; font-variant-numeric: tabular-nums; }
 
 .drawing-surface {
@@ -50,9 +50,9 @@
   place-items: center;
   container-type: size;
   overflow: hidden;
-  border: 1px solid #ded8e9;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #f3f0f7;
+  background: var(--line-soft);
 }
 
 .drawing-surface canvas {
@@ -67,4 +67,4 @@
   user-select: none;
 }
 
-.drawing-surface canvas:focus-visible { outline: 2px solid #6d58cc; outline-offset: -2px; }
+.drawing-surface canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

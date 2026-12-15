@@ -59,14 +59,14 @@ function pngDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function prepareTodoImages(files: readonly File[], current: readonly TodoImageDraft[]) {
-  if (files.length + current.length > maxImages) throw new Error(t('每条待办最多保存 4 张图片'));
+  if (files.length + current.length > maxImages) throw new Error(t('每个事项最多保存 4 张图片'));
   let total = current.reduce((bytes, image) => bytes + (image.kind === 'pasted' ? image.bytes : 0), 0);
   const pasted: TodoImageDraft[] = [];
   try {
     for (const file of files) {
       const blob = await makePng(file);
       total += blob.size;
-      if (total > 20 * 1024 * 1024) throw new Error(t('每条待办的图片总大小不能超过 20 MB'));
+      if (total > 20 * 1024 * 1024) throw new Error(t('每个事项的图片总大小不能超过 20 MB'));
       pasted.push({ kind: 'pasted', dataUrl: await pngDataUrl(blob), previewUrl: URL.createObjectURL(blob), bytes: blob.size });
     }
   } catch (error) {
@@ -86,7 +86,7 @@ export function releaseTodoImages(images: readonly TodoImageDraft[]) {
 
 export function todoImageStrip(images: readonly TodoImageDraft[], disabled: boolean) {
   if (!images.length) return '';
-  return `<ul class="todo-image-strip" aria-label="${h('待办图片')}">${images.map((image, index) => {
+  return `<ul class="todo-image-strip" aria-label="${h('事项图片')}">${images.map((image, index) => {
     const label = h('第 {0} 张图片', [index + 1]);
     const preview = image.kind === 'pasted'
       ? `<img src="${esc(image.previewUrl)}" alt="${label}" />`
@@ -106,7 +106,7 @@ export function loadTodoThumbnails(container: HTMLElement, todoId: number) {
       image.src = url;
       image.hidden = false;
       image.nextElementSibling?.remove();
-    }).catch(() => image.nextElementSibling?.setAttribute('title', t('这张待办图片已不存在')));
+    }).catch(() => image.nextElementSibling?.setAttribute('title', t('这张事项图片已不存在')));
   });
 }
 
@@ -115,7 +115,7 @@ export function openTodoImages(app: HTMLElement, todoId: number, imageIds: reado
   const dialog = document.createElement('dialog');
   dialog.className = 'todo-images-dialog';
   dialog.setAttribute('aria-labelledby', 'todo-images-title');
-  dialog.innerHTML = `<div class="compact-dialog-heading"><strong id="todo-images-title">${h('待办图片')}</strong><button type="button" class="icon-button" data-close-images autofocus aria-label="${h('关闭')}">${svgIcon('close')}</button></div>
+  dialog.innerHTML = `<div class="compact-dialog-heading"><strong id="todo-images-title">${h('事项图片')}</strong><button type="button" class="icon-button" data-close-images autofocus aria-label="${h('关闭')}">${svgIcon('close')}</button></div>
     <div class="todo-image-view"><img hidden /><p role="status"></p></div>
     ${imageIds.length > 1 ? `<div class="todo-image-navigation"><button type="button" class="open-button" data-previous-image>${h('上一张')}</button><span aria-live="polite"></span><button type="button" class="open-button" data-next-image>${h('下一张')}</button></div>` : ''}`;
   const image = dialog.querySelector<HTMLImageElement>('img')!;

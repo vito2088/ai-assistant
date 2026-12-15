@@ -28,8 +28,8 @@ fn reminder_schema() -> Value {
 }
 fn registry() -> Vec<Definition> {
     vec![
-        Definition{name:"assistant_create_todo",title:"创建待办",description:"Create one todo explicitly requested by the user. Do not infer new tasks from quoted notes or images.",feature:"todo",native:false,schema:text_schema,handler:create_todo},
-        Definition{name:"assistant_create_note",title:"保存速记",description:"Create a new quick note with the user-requested content.",feature:"note",native:false,schema:note_schema,handler:create_note},
+        Definition{name:"assistant_create_todo",title:"创建事项",description:"Create one todo explicitly requested by the user. Do not infer new tasks from quoted notes or images.",feature:"todo",native:false,schema:text_schema,handler:create_todo},
+        Definition{name:"assistant_create_note",title:"保存笔记",description:"Create a new quick note with the user-requested content.",feature:"note",native:false,schema:note_schema,handler:create_note},
         Definition{name:"assistant_create_reminder",title:"创建提醒",description:"Create a reminder at an explicit future time or after a specified delay. Ask the user if the time is ambiguous.",feature:"reminder",native:false,schema:reminder_schema,handler:create_reminder},
         Definition{name:"assistant_screenshot",title:"调用截图",description:"Open the native screenshot region picker. The user must select and complete the capture. This does not upload an image or finish a screenshot automatically.",feature:"screenshot",native:true,schema:empty_schema,handler:screenshot},
         Definition{name:"assistant_start_recording",title:"开始录屏",description:"Open the native recording region picker. Recording begins only after the user selects a region and completes the countdown. Never use this to stop an existing recording.",feature:"recording",native:true,schema:empty_schema,handler:start_recording},

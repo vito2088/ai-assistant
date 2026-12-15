@@ -1,7 +1,7 @@
 import { t, h } from '../../shared/i18n';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { open } from '@tauri-apps/plugin-dialog';
+import { pickOpen } from '../file-manager/file-picker';
 import { confirm } from '../../shared/app-dialog';
 import { connectionError } from './ai-connection';
 import { modelMessages, parseTasks, taskPrompt, type Attachment, type AiMessage, type Session } from './ai-model';
@@ -192,9 +192,9 @@ export class Ai {
     const s = this.session();
     const content = `<section class="ai-page">${this.legacyView ? `<button type="button" data-action="aiw-back">${h("返回 AI 会话")}</button>` : ''}<div class="ai-toolbar"><strong>${esc(s?.title === '新对话' && !s.messages.length ? t('新对话') : s?.title ?? t("AI 助手"))}</strong>${this.button('new', t('新对话'))}${this.button('history', t("历史"))}</div>
       ${this.history ? `<div class="ai-history">${this.sessions.length ? this.sessions.map(item => `<div>${this.button('select', esc(item.title === '新对话' && !item.messages.length ? t('新对话') : item.title), item)}${this.button('delete', t("删除"), item, '', this.requests.has(item.id))}</div>`).join('') : `<p>${h("还没有会话")}</p>`}</div>` : ''}
-      <div class="ai-messages scroll-area" data-scroll-key="ai-chat-${s?.id ?? 'empty'}">${s?.messages.length ? s.messages.map(m => `<article class="ai-message ${m.role}"><strong>${m.role === 'user' ? t("你") : esc(m.modelLabel ?? 'AI')}</strong>${(m.attachments ?? []).map(a => this.attachmentView(a)).join('')}<div class="ai-text" data-ai-message="${m.id}">${esc(m.text || (m.status === 'generating' ? t("正在思考…") : ''))}</div>${toolActivityView(m.toolRuns)}${m.error ? `<p class="tool-error">${esc(m.error)}</p>` : ''}${m.role === 'assistant' && m.text && m.status === 'done' ? `<div class="ai-actions">${this.button('copy', t("复制"), s, `data-message="${m.id}"`)}${this.button('save-note', t("另存速记"), s, `data-message="${m.id}"`)}${this.button('extract', t("提取待办"), s, `data-message="${m.id}"`, this.requests.has(s.id))}</div>` : ''}</article>`).join('') : `<div class="ai-empty"><strong>${h("今天需要什么帮助？")}</strong><p>${h("整理速记、解释截图，或者直接聊聊。")}</p><p>${h("在下方引用速记或添加图片，只有选中的内容会随会话发送。")}</p></div>`}${s ? this.taskView(s) : ''}${s && this.latest(s)?.status === 'error' ? this.button('retry', t("重试上次请求"), s, '', this.requests.has(s.id)) : ''}</div>
-      ${this.pickingNotes ? `<div class="ai-note-picker"><strong>${h("选择要引用的速记")}</strong>${this.notes().length ? this.notes().map(n => this.button('attach-note', esc(n.content.slice(0, 65)), undefined, `data-note="${n.id}"`)).join('') : `<p>${h("还没有速记")}</p>`}</div>` : ''}
-      <form id="ai-chat-form" class="ai-composer">${!s?.source ? `<label class="ai-tool-toggle"><input type="checkbox" id="ai-tools-enabled" ${this.toolsEnabled ? 'checked' : ''} ${this.requests.size ? 'disabled' : ''}><span>${h('操作小助手')}</span><small>${h('可创建待办、速记、提醒及调用截图录屏')}</small></label>` : ''}<div class="ai-attachments">${(s?.attachments ?? []).map(a => this.attachmentView(a, true)).join('')}</div><textarea id="ai-input" maxlength="16000" placeholder="${h("输入问题…")}" aria-label="${h("AI 消息")}">${esc(s?.draft ?? '')}</textarea><div class="ai-actions">${this.button('pick-note', t("引用速记"))}${this.button('attach-image', t("添加图片"), undefined, '', !this.savedConfig.vision)}<span></span>${s && this.requests.has(s.id) ? this.button('stop', t("停止生成"), s) : `<button class="primary small" type="submit">${h("发送")}</button>`}</div><small>${h("发送至已配置服务 ·")} ${esc(modelLabel(this.savedConfig) || t("请先在设置中配置 AI"))} ${h("· 不自动读取其他资料")}</small></form></section>`;
+      <div class="ai-messages scroll-area" data-scroll-key="ai-chat-${s?.id ?? 'empty'}">${s?.messages.length ? s.messages.map(m => `<article class="ai-message ${m.role}"><strong>${m.role === 'user' ? t("你") : esc(m.modelLabel ?? 'AI')}</strong>${(m.attachments ?? []).map(a => this.attachmentView(a)).join('')}<div class="ai-text" data-ai-message="${m.id}">${esc(m.text || (m.status === 'generating' ? t("正在思考…") : ''))}</div>${toolActivityView(m.toolRuns)}${m.error ? `<p class="tool-error">${esc(m.error)}</p>` : ''}${m.role === 'assistant' && m.text && m.status === 'done' ? `<div class="ai-actions">${this.button('copy', t("复制"), s, `data-message="${m.id}"`)}${this.button('save-note', t("另存为笔记"), s, `data-message="${m.id}"`)}${this.button('extract', t("提取事项"), s, `data-message="${m.id}"`, this.requests.has(s.id))}</div>` : ''}</article>`).join('') : `<div class="ai-empty"><strong>${h("今天需要什么帮助？")}</strong><p>${h("整理笔记、解释截图，或者直接聊聊。")}</p><p>${h("在下方引用笔记或添加图片，只有选中的内容会随会话发送。")}</p></div>`}${s ? this.taskView(s) : ''}${s && this.latest(s)?.status === 'error' ? this.button('retry', t("重试上次请求"), s, '', this.requests.has(s.id)) : ''}</div>
+      ${this.pickingNotes ? `<div class="ai-note-picker"><strong>${h("选择要引用的笔记")}</strong>${this.notes().length ? this.notes().map(n => this.button('attach-note', esc(n.content.slice(0, 65)), undefined, `data-note="${n.id}"`)).join('') : `<p>${h("还没有笔记")}</p>`}</div>` : ''}
+      <form id="ai-chat-form" class="ai-composer">${!s?.source ? `<label class="ai-tool-toggle"><input type="checkbox" id="ai-tools-enabled" ${this.toolsEnabled ? 'checked' : ''} ${this.requests.size ? 'disabled' : ''}><span>${h('操作小助手')}</span><small>${h('可创建事项、笔记、提醒及调用截图录屏')}</small></label>` : ''}<div class="ai-attachments">${(s?.attachments ?? []).map(a => this.attachmentView(a, true)).join('')}</div><textarea id="ai-input" maxlength="16000" placeholder="${h("输入问题…")}" aria-label="${h("AI 消息")}">${esc(s?.draft ?? '')}</textarea><div class="ai-actions">${this.button('pick-note', t("引用笔记"))}${this.button('attach-image', t("添加图片"), undefined, '', !this.savedConfig.vision)}<span></span>${s && this.requests.has(s.id) ? this.button('stop', t("停止生成"), s) : `<button class="primary small" type="submit">${h("发送")}</button>`}</div><small>${h("发送至已配置服务 ·")} ${esc(modelLabel(this.savedConfig) || t("请先在设置中配置 AI"))} ${h("· 不自动读取其他资料")}</small></form></section>`;
     if (this.chatAvailable()) return content;
     return `<section class="ai-gated">${content.replace('class="ai-page"', 'class="ai-page ai-locked-content" inert aria-hidden="true"')}<div class="ai-key-mask"><div role="status"><span class="ai-key-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-5-1 3 3"/></svg></span><strong>${h('请先配置 API 密钥')}</strong><p>${h('配置并选中模型后即可使用 AI 功能。')}</p><button class="primary" data-action="ai-configure">${h('前往配置密钥')}</button></div></div></section>`;
   }
@@ -204,7 +204,7 @@ export class Ai {
     const sameEndpoint = saved?.baseUrl === this.config.baseUrl.trim().replace(/\/+$/, '');
     const busy = this.configBusy || this.requests.size > 0 || !this.ready;
     return `<section class="capture-settings ai-settings"><div class="ai-toolbar"><strong>${h("AI 模型")}</strong>${this.button('add-model', t("＋ 添加模型"), undefined, '', busy || this.catalog.profiles.length >= 50)}</div>
-      <section class="ai-primary-card"><div class="ai-primary-row"><label for="ai-primary-model">${h('主 AI')}</label><select id="ai-primary-model" aria-describedby="ai-primary-hint" ${busy || !this.catalog.profiles.length ? 'disabled' : ''}>${this.catalog.profiles.length ? this.catalog.profiles.map(p=>`<option value="${esc(p.id)}" ${p.id===this.catalog.activeId?'selected':''}>${esc(`${p.name} · ${modelLabel(p)}`)}</option>`).join('') : `<option value="">${h('请先添加模型配置')}</option>`}</select></div><p id="ai-primary-hint">${h('用于 AI 翻译、速记整理和截图解释，切换后自动保存。')}<br>${h('聊天联系人仍使用各自绑定的模型。')}</p></section>
+      <section class="ai-primary-card"><div class="ai-primary-row"><label for="ai-primary-model">${h('主 AI')}</label><select id="ai-primary-model" aria-describedby="ai-primary-hint" ${busy || !this.catalog.profiles.length ? 'disabled' : ''}>${this.catalog.profiles.length ? this.catalog.profiles.map(p=>`<option value="${esc(p.id)}" ${p.id===this.catalog.activeId?'selected':''}>${esc(`${p.name} · ${modelLabel(p)}`)}</option>`).join('') : `<option value="">${h('请先添加模型配置')}</option>`}</select></div><p id="ai-primary-hint">${h('用于 AI 翻译、笔记整理和截图解释，切换后自动保存。')}<br>${h('聊天联系人仍使用各自绑定的模型。')}</p></section>
       <div class="ai-profile-list">${this.catalog.profiles.length ? this.catalog.profiles.map(p => `<div class="ai-profile ${p.id === this.catalog.activeId ? 'active' : ''}"><div><strong>${esc(p.name)}${p.id === this.catalog.activeId ? `<small>${h('主 AI')}</small>` : ''}</strong><span>${esc(modelLabel(p))}${p.vision ? t(" · 支持图片") : ''}</span></div><div class="ai-actions">${this.button('use-model', t('设为主 AI'), undefined, `data-profile="${esc(p.id)}"`, busy || p.id === this.catalog.activeId)}${this.button('edit-model', t("编辑"), undefined, `data-profile="${esc(p.id)}"`, busy)}${this.button('delete-model', t("删除"), undefined, `data-profile="${esc(p.id)}"`, busy)}</div></div>`).join('') : `<p class="tool-hint">${h("还没有模型，点击「添加模型」开始配置。")}</p>`}</div>
       ${this.editorOpen ? `<dialog class="ai-profile-dialog ai-settings" aria-labelledby="ai-profile-title"><header><strong id="ai-profile-title">${saved ? t("编辑模型") : t("添加模型")}</strong><div class="ai-editor-actions">${this.button('test', this.connectionTest ? t("测试中…") : t("测试连通"), undefined, 'class="ai-test-connection"', busy)}${this.button('close-editor', '×', undefined, `class="ai-editor-close" aria-label="${h('关闭')}"`, busy && !this.connectionTest)}</div></header><form id="ai-settings-form" class="ai-profile-editor"><fieldset class="ai-profile-fields scroll-area" data-scroll-key="ai-profile-${esc(this.config.id)}" ${busy ? 'disabled' : ''}>
       <label class="tool-field">${h("服务预设")}<select id="ai-provider" ${busy ? 'disabled' : ''}>${['自定义', '国内', '国外', '本机'].map(group => `<optgroup label="${h(group === '本机' ? '本机模型' : group)}">${providerPresets.filter(p => p.group === group).map(p => `<option value="${p.id}" ${p.id === preset.id ? 'selected' : ''}>${h(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="tool-hint">${h(preset.hint)}</p>
@@ -227,7 +227,7 @@ export class Ai {
   }
   noteView(note: Note) {
     const key = `note:${note.id}`;
-    return `<div class="ai-inline" data-ai-source="${key}"><div class="ai-actions">${[t("整理内容"), t("提炼摘要"), t("提取待办"), t("继续聊")].map((label, i) => this.button('note', label, undefined, `data-note="${note.id}" data-kind="${i}"`, !this.ready || this.operations.has(key) || !!this.requests.get(this.source(key)?.id ?? ''))).join('')}</div>${this.inlineResult(key)}</div>`;
+    return `<div class="ai-inline" data-ai-source="${key}"><div class="ai-actions">${[t("整理内容"), t("提炼摘要"), t("提取事项"), t("继续聊")].map((label, i) => this.button('note', label, undefined, `data-note="${note.id}" data-kind="${i}"`, !this.ready || this.operations.has(key) || !!this.requests.get(this.source(key)?.id ?? ''))).join('')}</div>${this.inlineResult(key)}</div>`;
   }
   screenshotView(path: string) {
     return `<div class="ai-inline"><div class="ai-actions">${[t("解释截图"), t("翻译文字"), t("提取文字"), t("继续聊")].map((label, i) => this.button('screenshot', label, undefined, `data-path="${esc(path)}" data-kind="${i}"`, !this.ready || !this.savedConfig.vision || this.operations.has(path) || !!this.requests.get(this.source(`image:${path}`)?.id ?? ''))).join('')}</div>${!this.savedConfig.vision ? `<p class="tool-hint">${h("请在设置中配置并启用支持图片的 AI 模型。")}</p>` : ''}${this.inlineResult(`image:${path}`)}</div>`;
@@ -235,11 +235,11 @@ export class Ai {
   private inlineResult(key: string) {
     const s = this.source(key); if (!s) return '';
     const m = this.latest(s); if (!m) return '';
-    return `<div class="ai-inline-result"><strong>${h("AI 结果")}</strong><div class="ai-text" data-ai-message="${m.id}">${esc(m.text || (m.status === 'generating' ? t("正在思考…") : ''))}</div>${m.error ? `<p class="tool-error">${esc(m.error)}</p>` : ''}${this.taskView(s)}<div class="ai-actions">${this.requests.has(s.id) ? this.button('stop', t("停止生成"), s) : m.status === 'error' ? this.button('retry', t("重试"), s) : `${this.button('copy', t("复制"), s)}${this.button('save-note', t("另存速记"), s)}${s.source?.noteId && !s.tasks ? this.button('replace', t("替换原文"), s) : ''}`}${s.undo ? this.button('undo', t("撤销替换"), s) : ''}${this.button('continue', t("继续聊"), s)}</div></div>`;
+    return `<div class="ai-inline-result"><strong>${h("AI 结果")}</strong><div class="ai-text" data-ai-message="${m.id}">${esc(m.text || (m.status === 'generating' ? t("正在思考…") : ''))}</div>${m.error ? `<p class="tool-error">${esc(m.error)}</p>` : ''}${this.taskView(s)}<div class="ai-actions">${this.requests.has(s.id) ? this.button('stop', t("停止生成"), s) : m.status === 'error' ? this.button('retry', t("重试"), s) : `${this.button('copy', t("复制"), s)}${this.button('save-note', t("另存为笔记"), s)}${s.source?.noteId && !s.tasks ? this.button('replace', t("替换原文"), s) : ''}`}${s.undo ? this.button('undo', t("撤销替换"), s) : ''}${this.button('continue', t("继续聊"), s)}</div></div>`;
   }
   private taskView(s: Session) {
     if (!s.tasks) return '';
-    return `<div class="ai-tasks"><strong>${h("待办候选")}</strong>${s.tasks.length ? s.tasks.map((t, i) => `<label><input type="checkbox" data-ai-task="${i}" data-session="${s.id}" ${t.checked ? 'checked' : ''} ${t.added ? 'disabled' : ''}><input aria-label="${h("待办候选")} ${i + 1}" maxlength="200" data-ai-task-text="${i}" data-session="${s.id}" value="${esc(t.text)}" ${t.added ? 'disabled' : ''}>${t.added ? `<small>${h("已添加")}</small>` : ''}</label>`).join('') : `<p>${h("没有提取到明确待办。")}</p>`}${s.tasks.some(t => !t.added) ? this.button('add-todos', t("添加勾选项"), s, '', this.operations.has(s.id)) : ''}</div>`;
+    return `<div class="ai-tasks"><strong>${h("事项候选")}</strong>${s.tasks.length ? s.tasks.map((t, i) => `<label><input type="checkbox" data-ai-task="${i}" data-session="${s.id}" ${t.checked ? 'checked' : ''} ${t.added ? 'disabled' : ''}><input aria-label="${h("事项候选")} ${i + 1}" maxlength="200" data-ai-task-text="${i}" data-session="${s.id}" value="${esc(t.text)}" ${t.added ? 'disabled' : ''}>${t.added ? `<small>${h("已添加")}</small>` : ''}</label>`).join('') : `<p>${h("没有提取到明确事项。")}</p>`}${s.tasks.some(t => !t.added) ? this.button('add-todos', t("添加勾选项"), s, '', this.operations.has(s.id)) : ''}</div>`;
   }
   input(input: HTMLInputElement | HTMLTextAreaElement) {
     if (this.workspace.input(input)) return;
@@ -553,7 +553,7 @@ export class Ai {
       if (this.operations.size) throw new Error(t("请等待当前操作完成"));
       this.historyBusy = true;
       try {
-      if (await confirm(t("清空全部 AI 聊天记录与附件？已保存的速记和待办会保留。"), { title: t("清空 AI 历史"), kind: 'warning', okLabel: t("清空"), destructive: true })) {
+      if (await confirm(t("清空全部 AI 聊天记录与附件？已保存的笔记和事项会保留。"), { title: t("清空 AI 历史"), kind: 'warning', okLabel: t("清空"), destructive: true })) {
         this.draftTimers.forEach(timer => clearTimeout(timer)); this.draftTimers.clear();
         await Promise.allSettled([...this.saves.values()]);
         await invoke('ai_delete_session', { id: null }); await this.workspace.clearHistory(); this.sessions = []; this.current = '';
@@ -573,26 +573,26 @@ export class Ai {
     else if (action === 'ai-pick-note') this.pickingNotes = !this.pickingNotes;
     else if (action === 'ai-attach-note') {
       const note = this.notes().find(n => n.id === Number(button.dataset.note));
-      if (note) { const target = s ?? this.create(); this.attach(target, { id: uid(), name: t("速记：{0}", [note.content.slice(0, 15)]), text: note.content }); await this.persist(target); this.pickingNotes = false; }
+      if (note) { const target = s ?? this.create(); this.attach(target, { id: uid(), name: t("笔记：{0}", [note.content.slice(0, 15)]), text: note.content }); await this.persist(target); this.pickingNotes = false; }
     }
     else if (action === 'ai-attach-image') {
       if (!this.savedConfig.vision) throw new Error(t("请配置支持图片的模型"));
       await this.withOperation('attach-image', async () => {
-      const path = await open({ multiple: false, filters: [{ name: t("图片"), extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+      const path = await pickOpen({ purpose: 'ai-image', filters: [{ name: t("图片"), extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
       if (typeof path === 'string') { const target = s ?? this.create(); this.attach(target, await this.image(path)); await this.persist(target); }
       });
     }
     else if (action === 'ai-remove-attachment' && s) { s.attachments = s.attachments?.filter(a => a.id !== button.dataset.attachment); await this.persist(s); }
     else if (action === 'ai-note') {
-      const note = this.notes().find(n => n.id === Number(button.dataset.note)); if (!note) throw new Error(t("速记已删除"));
+      const note = this.notes().find(n => n.id === Number(button.dataset.note)); if (!note) throw new Error(t("笔记已删除"));
       const key = `note:${note.id}`; if (this.operations.has(key)) return true;
       this.operations.add(key);
       try {
         let target = this.source(key);
-        if (!target || target.source?.original !== note.content) target = this.create(t("速记 · {0}", [note.content.slice(0, 14)]), { key, noteId: note.id, original: note.content });
-        const attachment = { id: uid(), name: t("速记原文"), text: note.content };
+        if (!target || target.source?.original !== note.content) target = this.create(t("笔记 · {0}", [note.content.slice(0, 14)]), { key, noteId: note.id, original: note.content });
+        const attachment = { id: uid(), name: t("笔记原文"), text: note.content };
         if (button.dataset.kind === '3') { this.legacyView = true; this.current = target.id; if (!target.messages.length) this.attach(target, attachment); await this.persist(target); this.navigate(); }
-        else { target.tasks = undefined; await this.send(target, [ '整理这段速记，改善结构、保留原意，不虚构信息，结果不超过 2000 字。', '提炼这段速记的摘要与重点，结果不超过 2000 字。', taskPrompt ][Number(button.dataset.kind)], [attachment], button.dataset.kind === '2'); }
+        else { target.tasks = undefined; await this.send(target, [ '整理这段笔记，改善结构、保留原意，不虚构信息，结果不超过 2000 字。', '提炼这段笔记的摘要与重点，结果不超过 2000 字。', taskPrompt ][Number(button.dataset.kind)], [attachment], button.dataset.kind === '2'); }
       } finally { this.operations.delete(key); this.changed(); }
     }
     else if (action === 'ai-screenshot' && button.dataset.path) {
@@ -608,14 +608,14 @@ export class Ai {
     }
     else if (action === 'ai-copy' && m) { await navigator.clipboard.writeText(m.text); this.toast(t("已复制")); }
     else if (action === 'ai-save-note' && m) await this.withOperation(`save:${m.id}`, async () => {
-      await invoke('save_note', { id: null, content: m.text }); await this.refresh(); this.toast(t("已另存为速记"));
+      await invoke('save_note', { id: null, content: m.text }); await this.refresh(); this.toast(t("已另存为笔记"));
     });
     else if (action === 'ai-extract' && s && m) { s.tasks = undefined; await this.send(s, taskPrompt, [{ id: uid(), name: t("待提取内容"), text: m.text }], true); }
     else if (action === 'ai-add-todos' && s) await this.withOperation(s.id, async () => {
       const selected = s.tasks?.filter(t => t.checked && !t.added) ?? [];
-      if (!selected.length) throw new Error(t("请先勾选待办"));
+      if (!selected.length) throw new Error(t("请先勾选事项"));
       await invoke('ai_add_todos', { texts: selected.map(t => t.text) });
-      selected.forEach(t => { t.added = true; t.checked = false; }); await this.persist(s); await this.refresh(); this.toast(t("已添加 {0} 项待办", [selected.length]));
+      selected.forEach(t => { t.added = true; t.checked = false; }); await this.persist(s); await this.refresh(); this.toast(t("已添加 {0} 个事项", [selected.length]));
     });
     else if (action === 'ai-replace' && s?.source?.noteId && m) await this.withOperation(s.id, async () => {
       const original = s.source!.original!;

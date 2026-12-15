@@ -1,0 +1,51 @@
+.cx-chat{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;background:var(--surface);color:var(--ink);container:chat / inline-size;--cx-width:min(100% - 32px,780px)}
+.cx-log{flex:1;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+.cx-content{width:var(--cx-width);margin:auto;padding:20px 0;font-size:15px;line-height:1.7;overflow-wrap:anywhere;user-select:text}
+.cx-start{display:grid;justify-items:center;gap:10px;padding-top:12vh}
+.cx-start h2{margin:0}
+.cx-start svg{width:30px;height:30px}
+.cx-user{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin:22px 0}
+.cx-user>div,.cx-attachment{max-width:82%;white-space:pre-wrap;background:var(--surface-muted);border-radius:20px;padding:9px 16px}
+.cx-user img{max-width:min(55%,260px);max-height:160px;object-fit:contain;border-radius:12px;border:1px solid var(--line-soft)}
+.cx-answer{margin:12px 0;line-height:1.75}
+.cx-answer p,.cx-steps p{margin:8px 0}
+.cx-answer ul{margin:6px 0;padding-left:1.5em}
+.cx-answer li{margin:3px 0}
+.cx-chat code{font: .93em/1.6 Consolas,monospace;background:var(--surface-muted);border-radius:5px;padding:2px 4px;overflow-wrap:anywhere}
+.cx-chat pre{padding:12px;background:var(--canvas);font:13px/1.55 Consolas,monospace;border-radius:8px;overflow:auto;max-height:380px}
+.cx-chat pre code{background:none;padding:0}
+.cx-meta,.cx-steps,.cx-progress,.cx-status,.cx-start small{color:var(--ink-subtle);font-size:var(--text-control)}
+.cx-steps summary,.cx-edits summary{cursor:pointer}
+.cx-steps[open]{padding-left:12px;border-left:2px solid var(--line)}
+.cx-meta{display:flex;align-items:center;gap:6px;font-size:var(--text-caption);margin:6px 0 14px}
+.cx-status{display:flex;gap:8px;align-items:center;overflow:hidden;white-space:nowrap}
+.cx-status:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.cx-edits{border:1px solid var(--line-soft);border-radius:14px;overflow:hidden;margin:12px 0;font-size:var(--text-body)}
+.cx-edits header,.cx-edits summary{display:flex;align-items:center;gap:10px;padding:6px 14px}
+.cx-edits header{background:var(--canvas);padding-block:12px}
+.cx-edits header>div,.cx-edits summary>span:first-child{flex:1;min-width:0}
+.cx-edits header>svg{width:21px;height:21px;color:var(--ink-muted)}
+.cx-edits header>div>strong{display:block}
+.cx-edits header button{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:5px 12px}
+.cx-edits details{border-top:1px solid var(--line-soft)}
+.cx-edits summary{color:var(--ink-muted);list-style:none}
+.cx-edits summary:hover{background:var(--surface-hover)}
+.cx-count{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cx-count b{color:#008447;font-weight:500}
+.cx-count b+b{color:#c33632}
+.cx-edits pre{margin:0;border-radius:0}
+.cx-edits pre :is(ins,del){text-decoration:none;color:#006c3a;background:#e2f7e9}
+.cx-edits pre del{color:#b52424;background:#ffeded}
+.cx-compose{flex:none;width:var(--cx-width);max-height:55%;overflow:auto;padding:10px 12px;margin:4px auto 16px;border:1px solid var(--line-soft);border-radius:22px;box-shadow:0 2px 12px #1926380d,0 10px 28px #19263806}
+.cx-compose:focus-within{border-color:var(--line-strong)}
+.cx-compose #cx-input{width:100%;min-height:48px;max-height:150px;field-sizing:content;resize:none;background:none;color:var(--ink);font:15px/1.6 var(--font-ui);outline:none;border:0;display:block;padding:4px}
+.cx-tools{display:flex;align-items:center;gap:7px;margin-top:6px}
+.cx-tools small,.cx-tools span{color:var(--ink-subtle);font-size:var(--text-control);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cx-tools span{margin-left:auto}
+.cx-tools button{border-radius:50%;width:32px;height:32px;flex:none;justify-content:center}
+.cx-tools .cx-send,.cx-tools .cx-send:enabled:hover{background:var(--ink);color:var(--surface)}
+.cx-compose .cx-image,.cx-confirm button{display:inline-flex;background:var(--surface-muted);margin-right:6px}
+.cx-image img{height:42px;border-radius:6px}
+.cx-confirm pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px}
+.cx-confirm{padding:8px;background:var(--canvas);border-radius:10px;margin-bottom:6px}
+@container chat (max-width:440px){.cx-content{font-size:var(--text-body)}.cx-tools small{display:none}.cx-edits header>svg{display:none}.cx-compose{margin-bottom:9px}}

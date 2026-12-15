@@ -19,6 +19,7 @@ function fixture(handler=async()=>undefined,accept=false){
   class Terminal {
     constructor(options){this.options=options;this.cols=80;this.rows=24;this.focusCalls=0;this.osc=new Map();this.parser={registerOscHandler:(id,callback)=>this.osc.set(id,callback)};terminals.push(this);}
     loadAddon(){}onData(callback){this.input=callback;}onResize(){}clear(){}dispose(){}writeln(){}
+    attachCustomKeyEventHandler(callback){this.keyHandler=callback;}
     open(host){this.element=document.createElement('div');this.element.className='xterm';host.append(this.element);}
     focus(){this.focusCalls++;}
     write(_data,done){done?.();}
@@ -35,8 +36,131 @@ function fixture(handler=async()=>undefined,accept=false){
     if(name==='../../shared/i18n')return {t:s=>s,h:escape,getLocale:()=> 'zh-CN'};return {};
   }});
   const workspace=new TerminalWorkspace(text=>messages.push(text),()=>{},()=>{});
-  return {workspace,document,window,calls,messages,terminals};
+  return {workspace,document,window,calls,messages,terminals,invoke,Terminal};
 }
+
+const codexSource=await readFile(new URL('../src/features/ai/codex-panel.ts',import.meta.url),'utf8');
+const chatSource=await readFile(new URL('../src/features/ai/codex-chat.ts',import.meta.url),'utf8');
+function codexFixture(getPage,handler=()=>undefined){
+  const f=fixture(async (name,args)=>name==='ai_codex_threads'?getPage(args):handler(name,args)??(name==='ai_codex_history'?{turns:[],cursor:null}:undefined));
+  const {document}=f;
+  f.approved=false;
+  const bindings={document,window:f.window,setTimeout,clearTimeout,crypto:webcrypto,atob,ResizeObserver:class{observe(){}disconnect(){}},require:name=>{
+    if(name==='./codex-chat')return module(chatSource,bindings);
+    if(name==='@tauri-apps/api/core')return {invoke:f.invoke,Channel:class{}};
+    if(name==='@xterm/xterm')return {Terminal:f.Terminal};
+    if(name==='@xterm/addon-fit')return {FitAddon:class{fit(){}}};
+    if(name==='../terminal/terminal-model')return model;
+    if(name==='../../shared/app-dialog')return {confirm:async()=>f.approved};
+    if(name==='../../shared/icons')return {svgIcon:()=>''};
+    if(name==='../../shared/i18n')return {t:s=>s,h:(s,a)=>s.replace('{0}',a?.[0]??''),getLocale:()=>'zh-CN',escapeHtml:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')};
+    return {};
+  }};
+  const {CodexPanel}=module(codexSource,bindings);
+  const panel=new CodexPanel(()=>{document.body.innerHTML=panel.view();panel.mount();},e=>assert.fail(e));
+  f.panel=panel;
+  return f;
+}
+test('Codex restores a selected thread in its original directory and keeps one live PTY across views',async()=>{
+  const id=webcrypto.randomUUID(),cwd='D:/测试 project & files';
+  const f=codexFixture(()=>({threads:[{id,title:'<b>chat</b>',cwd,updatedAt:123}],cursor:null}));
+  const {panel,document,calls,terminals}=f;
+  await panel.refresh();
+  assert.equal(document.querySelector('.codex-row strong').textContent,'<b>chat</b>');
+  assert.equal(document.querySelector('.codex-dir').textContent,cwd);
+  assert.ok(document.querySelector('.codex-preview').textContent.includes('#'+id.slice(-8)));
+  await panel.action('aiw-codex-resume','unknown');
+  assert.equal(terminals.length,0);
+  await panel.action('aiw-codex-resume',id);
+  assert.ok(document.querySelector('#cx-input'));
+  assert.equal(terminals.length,0);
+  await panel.action('aiw-codex-mode');
+  const session=calls.find(c=>c.name==='terminal_open').args;
+  assert.equal(session.codex.threadId,id);assert.equal(session.codex.cwd,cwd);
+  assert.ok(terminals[0].focusCalls);
+  await panel.action('aiw-codex-list');
+  await panel.action('aiw-codex-list');
+  assert.equal(terminals.length,1);
+  assert.ok(document.querySelector('.codex-terminal .xterm'));
+  terminals[0].input('继续\r');await tick();
+  assert.equal(calls.find(c=>c.name==='terminal_write').args.data,'继续\r');
+  session.onEvent.onmessage({type:'data',data:btoa('OK')});
+  assert.equal(calls.find(c=>c.name==='terminal_ack').args.bytes,2);
+  await panel.action('aiw-codex-close');
+  assert.equal(calls.some(c=>c.name==='terminal_close'),false);
+  f.approved=true;await panel.action('aiw-codex-close');
+  assert.equal(calls.find(c=>c.name==='terminal_close').args.id,session.id);
+  await panel.action('aiw-codex-desktop',id);
+  assert.equal(calls.at(-1).args.id,id);
+  assert.equal(calls.at(-1).name,'ai_codex_desktop');
+});
+
+test('Codex sidebar groups by full directory, orders recent chats and starts a project chat in place',async()=>{
+  const newest={id:'a',title:'current',updatedAt:100,cwd:'D:/one/app'};
+  const other={id:'b',title:'other',updatedAt:80,cwd:'D:/two/app'};
+  const older={id:'c',title:'earlier',updatedAt:60,cwd:'d:\\ONE\\app\\'};
+  const f=codexFixture(({cursor,search})=>search?{threads:[other],cursor:null}:cursor?
+    {threads:[older,other],cursor:null}:{threads:[other,newest],cursor:'next'});
+  const {document,panel,calls}=f;
+  const labels=selector=>[...document.querySelectorAll(selector)].map(n=>n.textContent);
+  await panel.refresh();
+  assert.deepEqual(labels('.codex-folder span'),['D:/one/app','D:/two/app']);
+  await panel.action('aiw-codex-project','a');
+  await panel.action('aiw-codex-more');
+  assert.deepEqual(labels('.codex-project-threads strong'),['current','earlier']);
+  assert.deepEqual(labels('.codex-recent strong'),['current','other','earlier']);
+  assert.equal(f.terminals.length,0);
+  await panel.action('aiw-codex-project-new','a');
+  assert.equal(document.querySelector('.cx-start small').textContent,newest.cwd);
+  assert.equal(calls.some(c=>c.name==='terminal_open'),false);
+  const query=document.querySelector('#aiw-codex-query');
+  query.value='other';query.dispatchEvent(new f.window.Event('input'));
+  await panel.action('aiw-codex-search');
+  assert.deepEqual(labels('.codex-recent strong'),['other']);
+  assert.equal(document.querySelector('.codex-folder').title,other.cwd);
+  assert.equal(calls.some(c=>c.name==='terminal_close'),false);
+  assert.ok(document.querySelector('#cx-input'));
+});
+
+test('Codex chat displays history, safe edits, streaming, approvals and steering on the original thread',async()=>{
+  const row={id:'chat',title:'Project chat',cwd:'D:/app',updatedAt:100};
+  let finish;
+  const f=codexFixture(()=>({threads:[row],cursor:null}),(name,args)=>{
+    if(name==='ai_codex_history')return {turns:[{id:'t',startedAt:123,items:[
+      {type:'userMessage',content:[{text:'<script>bad()</script>'}]},
+      {type:'agentMessage',text:'**answer**'},
+      {type:'fileChange',changes:[{path:'D:/app/a.js',kind:{type:'update'},diff:'@@\n-before\n+after\n+<img src=x>'}]}
+    ]}],cursor:null};
+    if(name==='ai_codex_run')return new Promise(resolve=>finish=resolve);
+  });
+  const {panel,document,calls}=f;
+  await panel.refresh();await panel.action('aiw-codex-resume','chat');
+  assert.equal(document.querySelector('.cx-answer strong').textContent,'answer');
+  assert.equal(document.querySelector('.cx-user').textContent,'<script>bad()</script>');
+  assert.equal(document.querySelector('.cx-edits .cx-count').textContent,'+2 −1');
+  assert.equal(document.querySelector('.cx-chat img,.cx-chat script'),null);
+  await panel.action('aiw-codex-diff','t');
+  assert.equal(document.querySelector('.cx-edits details').open,true);
+  const input=text=>{const el=document.querySelector('#cx-input');el.value=text;el.dispatchEvent(new f.window.Event('input'));};
+  input('continue');const result=panel.action('aiw-codex-send');
+  const {message,onEvent}=calls.find(c=>c.name==='ai_codex_run').args;
+  assert.equal(message.threadId,'chat');assert.equal(message.text,'continue');
+  onEvent.onmessage({type:'started',turnId:'new'});
+  onEvent.onmessage({type:'delta',id:'m',text:'live text'});
+  await new Promise(resolve=>setTimeout(resolve,120));
+  assert.ok(document.querySelector('.cx-log').textContent.includes('live text'));
+  onEvent.onmessage({type:'approval',key:'a',command:'test'});
+  await panel.action('aiw-codex-deny','a');
+  assert.equal(calls.at(-1).args.control.allow,false);
+  input('more');await panel.action('aiw-codex-send');
+  assert.equal(calls.at(-1).args.control.type,'steer');
+  onEvent.onmessage({type:'steered',text:'more'});
+  onEvent.onmessage({type:'item',item:{type:'agentMessage',id:'m',text:'final'}});
+  finish();await result;
+  assert.equal(document.querySelectorAll('.cx-answer').length,2);
+  assert.ok(document.querySelector('.cx-log').textContent.includes('final'));
+  assert.equal(calls.some(c=>c.name==='terminal_open'),false);
+});
 
 test('remote filenames cannot traverse and preferences repair invalid persisted values',()=>{
   for(const name of ['..','../a','a/b','a\\b','a\nb',''])assert.throws(()=>model.remoteJoin('/srv',name));

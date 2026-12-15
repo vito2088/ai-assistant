@@ -25,18 +25,19 @@ Desktop Assistant brings everyday actions into one place on your desktop: captur
 
 ## Features
 
-The AI page includes contacts, private chats and groups with custom API agents, local Codex CLI and Claude Code. Assign work with mentions, wait for another agent to finish, filter messages by member, and set permissions per contact or conversation. CLI contacts require no API key in this app. See [AI collaboration](docs/ai-collaboration.md). Drag handles in the settings feature tree reorder sidebar entries, subpages and tools; see [feature visibility and ordering](docs/feature-visibility.md).
+Open Codex in the sidebar to browse local projects and resume chats. The AI team page includes contacts, private chats and groups with custom API agents, local Codex CLI and Claude Code. Assign work with mentions, wait for another agent to finish, filter messages by member, and set permissions per contact or conversation. CLI contacts require no API key in this app. See [AI collaboration](docs/ai-collaboration.md). Drag handles in the settings feature tree reorder sidebar entries, subpages and tools; see [feature visibility and ordering](docs/feature-visibility.md).
 
 The unified **Reminders** tool opens a creation dialog for a countdown (with pause/resume) or a specific date and time. Enable an on-screen alert per task to slide a compact banner down from the top of the screen, stopping about 100px below the top edge. Dismiss it or snooze for five minutes. Tasks persist locally and continue while the app is minimized; missed alerts appear when the app next runs. See [timers and reminders](docs/timers-reminders.md).
 
 | Section | Feature | Details |
 | --- | --- | --- |
-| AI | Contacts and collaboration | Custom API / Codex / Claude Code contacts, private chats and groups, mentions, dependent reviews, member filters, individual permissions, file/command tools, and existing note/screenshot helpers |
-| Documents | Tasks | Add, complete, reopen, and delete with confirmation; press Enter to add a task |
-| Documents | Notes | Create, edit, and delete multiline notes stored locally |
-| Workspace | Computer profiles | Switch computers, create profiles for future binding, rename, and delete; keep each computer's shortcuts separate |
-| Workspace | Projects | Save project folders and preferred editors; open with a click, search, edit, and delete |
-| Workspace | Apps | Save executable paths; launch with a click, search, edit, and delete |
+| Codex | Projects and recent chats | Search and resume local Codex sessions in chat or terminal mode |
+| AI team | Contacts and collaboration | Custom API / Codex / Claude Code contacts, private chats and groups, mentions, dependent reviews, member filters, individual permissions, file/command tools, and existing note/screenshot helpers |
+| Items & Notes | Items | Press Enter to add an item. Use + to add a subtask or drag to change its parent. Supports three levels, completion, reopening, and deletion with confirmation. |
+| Items & Notes | Notes | Create, edit, and delete multiline notes stored locally |
+| Projects | Computer profiles | Switch, add, rename and delete computer profiles. Each computer has its own projects. |
+| Projects | Project folders | Search by name or path, open in the built-in or external editor, and manage Git branches and changes |
+| File manager | Favorite folders | Save the current folder or a subfolder and open it in the current tab from the sidebar. Rename, reorder or remove shortcuts. |
 | Terminal | Local and SSH | Multiple CMD / PowerShell / system shell sessions; SSH password or private-key authentication, host fingerprint checks, SFTP browsing and file transfers, and individually approved AI commands/file reads |
 | Tools | Screenshots | Region, full screen, or previous region; eight resize handles and keyboard nudging; pen, solid arrows, rectangles, ellipses, text, mosaic, and numbered markers; inline colors/widths, Shift constraints, undo/redo, copy, save PNG, and desktop pinning |
 | Tools | Screen recording | Region/full-screen recording on Windows; countdown, pause/resume, draggable controls, preview, and save as MP4 |
@@ -85,7 +86,7 @@ Choose an installer under the release's **Assets**. `Source code` archives are n
 ### Window modes
 
 - **About:** The About section in Settings shows the app version, license, and project repository. The version comes from the running app; the former product/version footer has been removed.
-- **Main window:** A 920 × 640 landscape layout with navigation on the left and content on the right. Settings stays at the bottom of the sidebar. Navigation supports visibility and ordering preferences, and the app remembers the last section opened. Smaller displays adapt automatically. See [layout notes](docs/sidebar-layout.md).
+- **Main window** opens maximized by default. Choose Windowed under Settings → General → Window mode on startup to reuse your last window size. Navigation supports visibility and ordering preferences, and the app remembers the last section opened. Smaller displays adapt automatically. See [layout notes](docs/sidebar-layout.md).
 - **Interface language:** Choose Simplified Chinese, English, or Español in Settings. Changes apply immediately and are remembered. The main window, tools, AI settings, capture controls, and system tray are translated; user content, model configuration values, and AI responses retain their original language.
 - **Desktop icon:** Drag to reposition and click to expand. Hover for actions to expand, add a task, pin, or open the compact list.
 - **Compact list:** View, complete, delete, and add tasks in a small window.

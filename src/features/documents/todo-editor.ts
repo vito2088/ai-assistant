@@ -6,23 +6,26 @@ import type { Todo } from './todo-view';
 import { loadTodoThumbnails, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, todoImageStrip, type TodoImageDraft } from './todo-images';
 import { readTodoTags, todoTagPicker, updateTodoTagSummary, type TodoTag } from './todo-tags';
 
-export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Todo) => void, tags: readonly TodoTag[] = []) {
+export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Todo) => void, tags: readonly TodoTag[] = [], mode: 'edit' | 'child' = 'edit') {
   if (app.querySelector('.todo-edit-dialog')) return;
   const knownTagIds = new Set(tags.map(tag => tag.id));
+  const child = mode === 'child';
+  const saveLabel = child ? tr('添加子事项') : tr('保存修改');
   const savedTagIds = todo.tagIds ?? [];
   const dialog = document.createElement('dialog');
   dialog.className = 'todo-edit-dialog';
   dialog.setAttribute('aria-labelledby', 'todo-edit-title');
   dialog.innerHTML = `
-    <div class="compact-dialog-heading"><strong id="todo-edit-title">${h('编辑待办')}</strong><button type="button" class="icon-button" data-close-editor aria-label="${h('关闭')}">${svgIcon('close')}</button></div>
+    <div class="compact-dialog-heading"><strong id="todo-edit-title">${child ? h('添加子事项') : h('编辑事项')}</strong><button type="button" class="icon-button" data-close-editor aria-label="${h('关闭')}">${svgIcon('close')}</button></div>
     <form class="todo-edit-form">
-      <label for="todo-edit-text">${h('待办内容')}</label>
+      ${child ? `<p class="todo-parent-label">${h('上级事项：{0}', [todo.text || tr('图片事项')])}</p>` : ''}
+      <label for="todo-edit-text">${h('事项内容')}</label>
       <textarea id="todo-edit-text" rows="7" maxlength="200" autofocus aria-describedby="todo-edit-hint todo-edit-error"></textarea>
       <p id="todo-edit-hint" class="todo-image-hint">${h('在输入框中粘贴剪贴板图片')}</p>
       <div data-editor-images></div>
       ${tags.length ? todoTagPicker(tags, savedTagIds.filter(id => knownTagIds.has(id))) : ''}
       <div class="todo-edit-tools">
-        <label>${h('待办时间')}<input type="datetime-local" id="todo-edit-time"></label>
+        <label>${h('事项时间')}<input type="datetime-local" id="todo-edit-time"></label>
         <label>${h('修改要求（选填）')}<input type="text" data-ai-instruction maxlength="200" placeholder="${h('例如：精简为行动项')}"></label>
         <button type="button" class="text-button" data-ai-polish>${h('AI 优化')}</button>
       </div>
@@ -33,7 +36,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
         <div class="todo-edit-actions"><button type="button" class="text-button" data-ai-dismiss>${h('保留原文')}</button><button type="button" class="primary small" data-ai-apply>${h('替换草稿')}</button></div>
       </section>
       <p class="form-error" id="todo-edit-error" role="alert" hidden></p>
-      <div class="todo-edit-actions"><button type="button" class="text-button" data-close-editor>${h('取消')}</button><button type="submit" class="primary small">${h('保存修改')}</button></div>
+      <div class="todo-edit-actions"><button type="button" class="text-button" data-close-editor>${h('取消')}</button><button type="submit" class="primary small">${child ? h('添加子事项') : h('保存修改')}</button></div>
     </form>`;
   const form = dialog.querySelector<HTMLFormElement>('form')!;
   const input = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
@@ -41,15 +44,15 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
   const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
   const imageStrip = form.querySelector<HTMLElement>('[data-editor-images]')!;
   const hint = form.querySelector<HTMLElement>('#todo-edit-hint')!;
-  let images: TodoImageDraft[] = (todo.imageIds ?? []).map(id => ({ kind: 'existing', id }));
+  let images: TodoImageDraft[] = child ? [] : (todo.imageIds ?? []).map(id => ({ kind: 'existing', id }));
   let saving = false;
   let pasting = false;
   let aiRequest: AbortController | undefined;
-  input.value = todo.text;
+  input.value = child ? '' : todo.text;
   const time = form.querySelector<HTMLInputElement>('#todo-edit-time')!;
   const date = new Date(todo.scheduledAt ?? todo.createdAt);
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  const initialTime = Number.isFinite(localDate.getTime()) ? localDate.toISOString().slice(0, 16) : '';
+  const initialTime = !child && Number.isFinite(localDate.getTime()) ? localDate.toISOString().slice(0, 16) : '';
   time.value = initialTime;
   const polish = form.querySelector<HTMLButtonElement>('[data-ai-polish]')!;
   const instruction = form.querySelector<HTMLInputElement>('[data-ai-instruction]')!;
@@ -59,7 +62,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
   const apply = form.querySelector<HTMLButtonElement>('[data-ai-apply]')!;
 
   const close = () => { aiRequest?.abort(); releaseTodoImages(images); dialog.close(); dialog.remove(); };
-  const restoreFocus = () => app.querySelector<HTMLButtonElement>(`[data-action="edit-todo"][data-id="${todo.id}"]`)?.focus({ preventScroll: true });
+  const restoreFocus = () => app.querySelector<HTMLButtonElement>(`[data-action="${child ? 'add-subtodo' : 'edit-todo'}"][data-id="${todo.id}"]`)?.focus({ preventScroll: true });
   const cancel = () => {
     if (saving) return;
     close();
@@ -75,11 +78,11 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
     form.querySelectorAll<HTMLInputElement>('input[name="todo-tag"]').forEach(input => { input.disabled = active; });
     polish.disabled = active || !!aiRequest;
     apply.disabled = active || !result.value.trim() || Array.from(result.value.trim()).length > 200;
-    submit.textContent = active ? tr('保存中…') : tr('保存修改');
+    submit.textContent = active ? tr('保存中…') : saveLabel;
   };
   const renderImages = () => {
     imageStrip.innerHTML = todoImageStrip(images, pasting);
-    loadTodoThumbnails(imageStrip, todo.id);
+    if (!child) loadTodoThumbnails(imageStrip, todo.id);
   };
   const showError = (message: string) => {
     error.textContent = message;
@@ -103,7 +106,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
   polish.addEventListener('click', async () => {
     const text = input.value.trim();
     if (!text || saving || aiRequest) {
-      if (!text) showError(tr('请先填写要优化的待办文字'));
+      if (!text) showError(tr('请先填写要优化的事项文字'));
       return;
     }
     const request = new AbortController();
@@ -172,15 +175,15 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
     event.preventDefault();
     event.stopPropagation();
     if (saving || pasting) return;
-    if (!input.value.trim() && !images.length) { showError(tr('请输入待办内容或粘贴图片')); return; }
+    if (!input.value.trim() && !images.length) { showError(tr('请输入事项内容或粘贴图片')); return; }
     const scheduledAt = time.value ? new Date(time.value).getTime() : null;
-    if (scheduledAt !== null && !Number.isFinite(scheduledAt)) { showError(tr('请输入有效的待办时间')); return; }
+    if (scheduledAt !== null && !Number.isFinite(scheduledAt)) { showError(tr('请输入有效的事项时间')); return; }
     error.hidden = true;
     setSaving(true);
     let saved: Todo;
     try {
       saved = await invoke<Todo>('save_todo_with_images', {
-        id: todo.id, text: input.value, images: todoImagePayload(images),
+        id: child ? null : todo.id, parentId: child ? todo.id : null, text: input.value, images: todoImagePayload(images),
         time: time.value === initialTime ? null : { scheduledAt },
         tagIds: tags.length ? [...readTodoTags(form), ...savedTagIds.filter(id => !knownTagIds.has(id))] : null,
       });

@@ -1,12 +1,66 @@
 // UI messages. Chinese source strings are stable keys; interpolation uses {0}, {1}, …
 export const translations: Record<string, { en: string; es: string }> = {
+  "系统状态": { en: "System status", es: "Estado del sistema" },
+  "文件夹收藏": { en: "Favorite folders", es: "Carpetas favoritas" },
+  "收藏当前文件夹": { en: "Favorite current folder", es: "Añadir carpeta actual a favoritos" },
+  "收藏文件夹": { en: "Favorite folder", es: "Añadir carpeta a favoritos" },
+  "取消收藏": { en: "Remove from favorites", es: "Quitar de favoritos" },
+  "管理收藏": { en: "Manage favorites", es: "Organizar favoritos" },
+  "收藏名称": { en: "Favorite name", es: "Nombre del favorito" },
+  "请输入收藏名称": { en: "Enter a name for this favorite", es: "Escribe un nombre para el favorito" },
+  "暂无收藏的文件夹": { en: "No favorite folders", es: "No hay carpetas favoritas" },
+  "上移": { en: "Move up", es: "Subir" },
+  "下移": { en: "Move down", es: "Bajar" },
+  "修改名称或移除收藏不会更改磁盘上的文件夹。": { en: "Renaming or removing a favorite leaves the folder on disk unchanged.", es: "Cambiar el nombre o quitar un favorito no modifica la carpeta en el disco." },
+  "无法保存文件夹收藏": { en: "Could not save favorite folders", es: "No se pudieron guardar las carpetas favoritas" },
+  "项目管理": { en: "Projects", es: "Proyectos" },
+  "搜索项目名称或路径": { en: "Search by project name or path", es: "Buscar por nombre o ruta del proyecto" },
+  "试试其他项目名称或路径": { en: "Try another project name or path", es: "Prueba con otro nombre o ruta del proyecto" },
+  "添加项目": { en: "Add project", es: "Añadir proyecto" },
+  "移除项目": { en: "Remove project", es: "Quitar proyecto" },
+  "项目已移除": { en: "Project removed", es: "Proyecto eliminado de la lista" },
+  "当前项目尚未保存，确定离开吗？": { en: "This project has unsaved changes. Leave anyway?", es: "Hay cambios sin guardar en este proyecto. ¿Salir de todos modos?" },
+  "绑定“{0}”后，可在该电脑上管理项目。": { en: "Link “{0}” to manage projects on that computer.", es: "Vincula «{0}» para administrar proyectos en ese equipo." },
+  "选择外部编辑器": { en: "Choose an external editor", es: "Seleccionar un editor externo" },
+  "历史记录": { en: "History", es: "Historial" },
+  "最近访问": { en: "Recently visited", es: "Visitas recientes" },
+  "搜索历史记录": { en: "Search history", es: "Buscar en el historial" },
+  "暂无历史记录": { en: "No history yet", es: "Aún no hay historial" },
+  "没有匹配的历史记录": { en: "No matching history", es: "No hay coincidencias" },
+  "删除记录：{0}": { en: "Remove from history: {0}", es: "Eliminar del historial: {0}" },
+  "清空历史记录": { en: "Clear history", es: "Borrar historial" },
+  "清空全部浏览历史？新标签页和地址栏中的历史推荐也会移除，书签会保留。": { en: "Clear all browsing history? This also removes suggestions on new tabs and in the address bar. Bookmarks will be kept.", es: "¿Borrar todo el historial? También se quitarán las sugerencias de las pestañas nuevas y la barra de direcciones. Se conservarán los marcadores." },
+  "无法保存历史记录的更改": { en: "Could not save changes to browsing history", es: "No se pudieron guardar los cambios del historial" },
+  "显示系统状态栏": { en: "Show system status bar", es: "Mostrar barra de estado" },
+  "在窗口底部显示 CPU、内存和网速。关闭后停止采样。": { en: "Show CPU, memory and network speeds below the workspace. Turn off to stop sampling.", es: "Muestra CPU, memoria y red al pie de la ventana. Al desactivarlo, se detiene el muestreo." },
+  "内存": { en: "RAM", es: "RAM" },
+  "CPU 占用": { en: "CPU usage", es: "Uso de CPU" },
+  "内存占用": { en: "Memory usage", es: "Uso de memoria" },
+  "CPU 温度": { en: "CPU temp.", es: "Temp. CPU" },
+  "优先显示 CPU 封装温度，其次显示最高核心温度": { en: "CPU package temperature or the hottest CPU core if unavailable", es: "Temperatura del paquete de la CPU o, si no está disponible, del núcleo más caliente" },
+  "上传": { en: "Upload", es: "Subida" },
+  "此电脑": { en: "This PC", es: "Este equipo" },
+  "本地磁盘": { en: "Local disk", es: "Disco local" },
+  "可移动磁盘": { en: "Removable disk", es: "Disco extraíble" },
+  "网络驱动器": { en: "Network drive", es: "Unidad de red" },
+  "光盘驱动器": { en: "Optical drive", es: "Unidad óptica" },
+  "驱动器": { en: "Drive", es: "Unidad" },
+  "文件系统": { en: "File system", es: "Sistema de archivos" },
+  "没有符合筛选条件的驱动器": { en: "No drives match the filter", es: "Ninguna unidad coincide con el filtro" },
+  "没有可用的驱动器": { en: "No drives available", es: "No hay unidades disponibles" },
+  "切换驱动器": { en: "Switch drive", es: "Cambiar de unidad" },
+  "当前位置": { en: "Current location", es: "Ubicación actual" },
+  "正在读取驱动器…": { en: "Reading drives…", es: "Leyendo unidades…" },
+  "无法读取驱动器：{0}": { en: "Could not read drives: {0}", es: "No se pudieron leer las unidades: {0}" },
+  "打开位置": { en: "Opening location", es: "Ubicación de apertura" },
+  "无法保存默认打开位置": { en: "Could not save the default opening location", es: "No se pudo guardar la ubicación de apertura predeterminada" },
   "详情": { en: "Details", es: "Detalles" },
-  "速记详情": { en: "Note details", es: "Detalles de la nota" },
-  "新增速记": { en: "New note", es: "Nueva nota" },
-  "编辑速记": { en: "Edit note", es: "Editar nota" },
-  "丢弃尚未保存的速记修改？": { en: "Discard unsaved changes to this note?", es: "¿Descartar los cambios sin guardar de esta nota?" },
-  "速记内容需要在 1～2000 个字符之间": { en: "Notes must be between 1 and 2000 characters", es: "Las notas deben tener entre 1 y 2000 caracteres" },
-  "速记不存在或已被删除": { en: "This note has been deleted or is unavailable", es: "Esta nota se ha eliminado o no está disponible" },
+  "笔记详情": { en: "Note details", es: "Detalles de la nota" },
+  "新增笔记": { en: "New note", es: "Nueva nota" },
+  "编辑笔记": { en: "Edit note", es: "Editar nota" },
+  "丢弃尚未保存的笔记修改？": { en: "Discard unsaved changes to this note?", es: "¿Descartar los cambios sin guardar de esta nota?" },
+  "笔记内容需要在 1～2000 个字符之间": { en: "Notes must be between 1 and 2000 characters", es: "Las notas deben tener entre 1 y 2000 caracteres" },
+  "笔记不存在或已被删除": { en: "This note has been deleted or is unavailable", es: "Esta nota se ha eliminado o no está disponible" },
   "在内置编辑器中打开": { en: "Open in the built-in editor", es: "Abrir en el editor integrado" },
   "打开": { en: "Open", es: "Abrir" },
   "外部编辑器": { en: "External editor", es: "Editor externo" },
@@ -23,6 +77,7 @@ export const translations: Record<string, { en: string; es: string }> = {
   "已打开的文件": { en: "Open files", es: "Archivos abiertos" },
   "项目文件": { en: "Project files", es: "Archivos del proyecto" },
   "新建文件": { en: "New file", es: "Nuevo archivo" },
+  "多选": { en: "Multi-select", es: "Selección múltiple" },
   "刷新文件树": { en: "Refresh file tree", es: "Actualizar árbol de archivos" },
   "从磁盘重新读取": { en: "Reload from disk", es: "Volver a leer del disco" },
   "添加项目文件夹": { en: "Add project folders", es: "Añadir carpetas de proyecto" },
@@ -85,6 +140,68 @@ export const translations: Record<string, { en: string; es: string }> = {
   "按名称筛选": { en: "Filter by name", es: "Filtrar por nombre" },
   "用户目录": { en: "Home folder", es: "Carpeta personal" },
   "请输入有效的文件名": { en: "Enter a valid file name", es: "Escribe un nombre de archivo válido" },
+  "打开本地文件": { en: "Open local file", es: "Abrir archivo local" },
+  "任务中心": {"en":"Task center","es":"Centro de tareas"},
+  "后台运行": {"en":"Run in background","es":"Ejecutar en segundo plano"},
+  "{0} 项进行中": {"en":"{0} running","es":"{0} en curso"},
+  "进行中": {"en":"In progress","es":"En curso"},
+  "失败": {"en":"Failed","es":"Error"},
+  "任务进度": {"en":"Task progress","es":"Progreso de la tarea"},
+  "暂无任务": {"en":"No tasks yet","es":"Todavía no hay tareas"},
+  "有 {0} 项处理失败": {"en":"{0} items failed","es":"No se pudieron procesar {0} elementos"},
+  "{0} / {1} 个项目": {"en":"{0} / {1} items","es":"{0} / {1} elementos"},
+  "批量重命名": {"en":"Batch rename","es":"Renombrar en lote"},
+  "新名称不能重复": {"en":"New names must be unique","es":"Los nombres nuevos deben ser únicos"},
+  "取消选择": {"en":"Clear selection","es":"Borrar selección"},
+  "将选中的 {0} 项移入回收站？": {"en":"Move the {0} selected items to the Recycle Bin?","es":"¿Mover los {0} elementos seleccionados a la Papelera?"},
+  "移入回收站": {"en":"Move to Recycle Bin","es":"Mover a la Papelera"},
+  "无法将项目移入回收站": {"en":"Could not move the item to the Recycle Bin","es":"No se pudo mover el elemento a la Papelera"},
+  "内置应用": {"en":"Built-in apps","es":"Aplicaciones integradas"},
+  "系统应用": {"en":"System apps","es":"Aplicaciones del sistema"},
+  "搜索应用": {"en":"Search apps","es":"Buscar aplicaciones"},
+  "没有符合条件的应用": {"en":"No matching apps","es":"No hay aplicaciones que coincidan"},
+  "管理 Windows 应用": {"en":"Manage Windows apps","es":"Administrar aplicaciones de Windows"},
+  "无法读取系统应用：{0}": {"en":"Could not load system apps: {0}","es":"No se pudieron cargar las aplicaciones del sistema: {0}"},
+  "系统应用管理仅支持 Windows": {"en":"System app management is available on Windows","es":"La gestión de aplicaciones del sistema está disponible en Windows"},
+  "正在读取系统应用…": {"en":"Loading system apps…","es":"Cargando aplicaciones del sistema…"},
+  "在系统设置管理": {"en":"Manage in system settings","es":"Administrar en la configuración del sistema"},
+  "受保护": {"en":"Protected","es":"Protegida"},
+  "卸载": {"en":"Uninstall","es":"Desinstalar"},
+  "启动 {0} 的卸载程序？": {"en":"Start the uninstaller for {0}?","es":"¿Iniciar el desinstalador de {0}?"},
+  "已启动卸载程序": {"en":"Uninstaller started","es":"Se inició el desinstalador"},
+  "返回应用列表": {"en":"Back to apps","es":"Volver a aplicaciones"},
+  "‹ 应用": {"en":"‹ Apps","es":"‹ Aplicaciones"},
+  "无法找到此系统应用": {"en":"Could not find this system app","es":"No se encontró esta aplicación del sistema"},
+  "此应用没有打开入口": {"en":"This app has no launch entry","es":"Esta aplicación no tiene acceso de inicio"},
+  "使用系统选择器": { en: "Use system picker", es: "Usar el selector del sistema" },
+  "用系统选择文件夹": { en: "Choose folder with system picker", es: "Elegir carpeta con el selector del sistema" },
+  "选择文件夹": { en: "Choose folder", es: "Elegir carpeta" },
+  "选择此文件夹": { en: "Choose this folder", es: "Elegir esta carpeta" },
+  "确认选择": { en: "Confirm selection", es: "Confirmar selección" },
+  "文件列表": { en: "File list", es: "Lista de archivos" },
+  "文件名": { en: "File name", es: "Nombre del archivo" },
+  "文件类型": { en: "File type", es: "Tipo de archivo" },
+  "用系统打开": { en: "Open with system", es: "Abrir con el sistema" },
+  "预览": { en: "Preview", es: "Vista previa" },
+  "正在读取预览…": { en: "Loading preview…", es: "Cargando vista previa…" },
+  "无法预览文件：{0}": { en: "Could not preview the file: {0}", es: "No se pudo mostrar el archivo: {0}" },
+  "当前仅显示文件的部分内容": { en: "The preview shows only part of this file", es: "La vista previa solo muestra parte de este archivo" },
+  "此文件没有可显示的内容": { en: "There is no content to display", es: "No hay contenido para mostrar" },
+  "请选择要预览的文件": { en: "Select a file to preview", es: "Selecciona un archivo para previsualizar" },
+  "文件过大，请用系统应用打开": { en: "This file is too large for preview. Open it with the system app.", es: "El archivo es demasiado grande para la vista previa. Ábrelo con la aplicación del sistema." },
+  "找不到工作表": { en: "Worksheet not found", es: "No se encontró la hoja de cálculo" },
+  "工作表": { en: "Worksheet", es: "Hoja de cálculo" },
+  "无法将此文件读取为文本": { en: "This file could not be read as text", es: "No se pudo leer este archivo como texto" },
+  "无法显示此 PDF 页面": { en: "This PDF page could not be displayed", es: "No se pudo mostrar esta página del PDF" },
+  "当前系统无法播放或显示此文件": { en: "This system cannot play or display this file", es: "Este sistema no puede reproducir ni mostrar este archivo" },
+  "缩小": { en: "Zoom out", es: "Alejar" },
+  "放大": { en: "Zoom in", es: "Acercar" },
+  "用内置编辑器打开": { en: "Open in built-in editor", es: "Abrir en el editor integrado" },
+  "选择 {0}": { en: "Select {0}", es: "Seleccionar {0}" },
+  "已选 {0} 项": { en: "{0} selected", es: "{0} seleccionados" },
+  "另存为": { en: "Save as", es: "Guardar como" },
+  "所选文件类型不匹配": { en: "The selected file type does not match", es: "El tipo de archivo seleccionado no coincide" },
+  "已存在同名文件，是否覆盖 {0}？": { en: "A file already exists. Replace {0}?", es: "Ya existe un archivo. ¿Reemplazar {0}?" },
   "请输入绝对路径": { en: "Enter an absolute path", es: "Escribe una ruta absoluta" },
   "文件操作失败：{0}": { en: "File operation failed: {0}", es: "Error en la operación de archivos: {0}" },
   "正在读取文件夹…": { en: "Reading folder…", es: "Leyendo carpeta…" },
@@ -108,6 +225,22 @@ export const translations: Record<string, { en: string; es: string }> = {
   "浏览器操作失败：{0}": { en: "Browser operation failed: {0}", es: "Error en el navegador: {0}" },
   "无法在应用内打开此地址": { en: "This address cannot be opened here", es: "Esta dirección no se puede abrir aquí" },
   "正在加载网页…": { en: "Loading page…", es: "Cargando página…" },
+  "书签": { en: "Bookmarks", es: "Marcadores" },
+  "管理书签": { en: "Manage bookmarks", es: "Gestionar marcadores" },
+  "书签显示位置": { en: "Bookmark placement", es: "Ubicación de los marcadores" },
+  "左侧标签页栏": { en: "Left tab sidebar", es: "Barra lateral de pestañas" },
+  "浏览器顶部": { en: "Top of browser", es: "Parte superior del navegador" },
+  "保存书签": { en: "Save bookmark", es: "Guardar marcador" },
+  "保存到": { en: "Save to", es: "Guardar en" },
+  "书签根目录": { en: "Bookmarks root", es: "Raíz de marcadores" },
+  "新建书签文件夹": { en: "New bookmark folder", es: "Nueva carpeta de marcadores" },
+  "文件夹名称": { en: "Folder name", es: "Nombre de la carpeta" },
+  "暂无书签": { en: "No bookmarks yet", es: "Todavía no hay marcadores" },
+  "正在加载书签…": { en: "Loading bookmarks…", es: "Cargando marcadores…" },
+  "书签已保存": { en: "Bookmark saved", es: "Marcador guardado" },
+  "书签操作失败：{0}": { en: "Bookmark action failed: {0}", es: "Error en la operación con marcadores: {0}" },
+  "请输入 1 到 100 个字符的文件夹名称": { en: "Enter a folder name with 1 to 100 characters", es: "Introduce un nombre de carpeta de entre 1 y 100 caracteres" },
+  "书签文件夹不存在": { en: "Bookmark folder not found", es: "No se encontró la carpeta de marcadores" },
   "检查更新": { "en": "Check for updates", "es": "Buscar actualizaciones" },
   "正在检查更新…": { "en": "Checking for updates…", "es": "Buscando actualizaciones…" },
   "发现新版本 v{0}": { "en": "Version v{0} is available", "es": "La versión v{0} está disponible" },
@@ -116,25 +249,25 @@ export const translations: Record<string, { en: string; es: string }> = {
   "未找到可用的 GitHub 正式版本。": { "en": "No stable GitHub release was found.", "es": "No se encontró una versión estable en GitHub." },
   "暂时无法连接 GitHub，请稍后重试。": { "en": "GitHub is temporarily unreachable. Try again later.", "es": "No se puede conectar con GitHub. Inténtalo de nuevo más tarde." },
   "打开发布页": { "en": "Open releases", "es": "Abrir publicaciones" },
-  "待办日期显示": { "en": "Task date display", "es": "Fecha en las tareas" },
-  "在待办内容前显示创建日期，可用于主列表和紧凑列表。": { "en": "Show when a task was created before its text in both the main and compact lists.", "es": "Muestra la fecha de creación antes del texto de cada tarea en la lista principal y en la compacta." },
+  "事项日期显示": { "en": "Item date display", "es": "Fecha en los asuntos" },
+  "在事项内容前显示创建日期，可用于主列表和紧凑列表。": { "en": "Show when an item was created before its text in both the main and compact lists.", "es": "Muestra la fecha de creación antes del texto de cada asunto en la lista principal y en la compacta." },
   "不显示": { "en": "Hidden", "es": "Oculta" },
   "星期": { "en": "Weekday", "es": "Día de la semana" },
   "简短日期": { "en": "Short date", "es": "Fecha corta" },
   "创建于 {0}": { "en": "Created {0}", "es": "Creada el {0}" },
-  "保存待办日期显示失败：{0}": { "en": "Could not save task date display: {0}", "es": "No se pudo guardar cómo se muestra la fecha: {0}" },
+  "保存事项日期显示失败：{0}": { "en": "Could not save item date display: {0}", "es": "No se pudo guardar cómo se muestra la fecha: {0}" },
   "时间轴": { "en": "Timeline", "es": "Cronología" },
-  "待办时间轴": { "en": "Task timeline", "es": "Cronología de tareas" },
+  "事项时间轴": { "en": "Item timeline", "es": "Cronología de asuntos" },
   "按日": { "en": "By day", "es": "Por día" },
   "按周": { "en": "By week", "es": "Por semana" },
   "按月": { "en": "By month", "es": "Por mes" },
   "日期未知": { "en": "Unknown date", "es": "Fecha desconocida" },
-  "保存待办时间轴失败：{0}": { "en": "Could not save task timeline: {0}", "es": "No se pudo guardar la cronología de tareas: {0}" },
-  "编辑待办": { "en": "Edit task", "es": "Editar tarea" },
-  "编辑待办“{0}”": { "en": "Edit task ‘{0}’", "es": "Editar la tarea «{0}»" },
-  "待办已更新": { "en": "Task updated", "es": "Tarea actualizada" },
-  "待办内容需要在 1～200 个字符之间": { "en": "Enter between 1 and 200 characters for the task.", "es": "Escribe entre 1 y 200 caracteres para la tarea." },
-  "这条待办已不存在": { "en": "This task no longer exists.", "es": "Esta tarea ya no existe." },
+  "保存事项时间轴失败：{0}": { "en": "Could not save item timeline: {0}", "es": "No se pudo guardar la cronología de asuntos: {0}" },
+  "编辑事项": { "en": "Edit item", "es": "Editar asunto" },
+  "编辑事项“{0}”": { "en": "Edit item ‘{0}’", "es": "Editar el asunto «{0}»" },
+  "事项已更新": { "en": "Item updated", "es": "Asunto actualizado" },
+  "事项内容需要在 1～200 个字符之间": { "en": "Enter between 1 and 200 characters for the item.", "es": "Escribe entre 1 y 200 caracteres para el asunto." },
+  "此事项已不存在": { "en": "This item no longer exists.", "es": "Este asunto ya no existe." },
   "系统 Shell": {"en":"System shell","es":"Shell del sistema"},
   "应用界面与运行版本不一致，请完全退出并重新启动小助手。": {"en":"The interface and running app versions do not match. Fully quit and restart Assistant.","es":"La interfaz y la aplicación en ejecución tienen versiones distintas. Cierra por completo el asistente y vuelve a iniciarlo."},
   "终端正在加载，请稍候": {"en":"Terminal is loading. Please wait.","es":"El terminal se está cargando. Espera un momento."},
@@ -356,9 +489,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Write a task…",
     "es": "Escribe una tarea…"
   },
-  "待办内容": {
-    "en": "Task text",
-    "es": "Texto de la tarea"
+  "事项内容": {
+    "en": "Item text",
+    "es": "Texto del asunto"
   },
   "添加中…": {
     "en": "Adding…",
@@ -380,9 +513,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Delete",
     "es": "Eliminar"
   },
-  "删除待办": {
-    "en": "Delete task",
-    "es": "Eliminar tarea"
+  "删除事项": {
+    "en": "Delete item",
+    "es": "Eliminar asunto"
   },
   "标记未完成": {
     "en": "Mark incomplete",
@@ -392,23 +525,23 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Mark complete",
     "es": "Marcar como completada"
   },
-  "还没有待办": {
-    "en": "No tasks yet",
-    "es": "Aún no hay tareas"
+  "还没有事项": {
+    "en": "No items yet",
+    "es": "Aún no hay asuntos"
   },
-  "在上方输入框写下第一件事": {
-    "en": "Write your first task above",
-    "es": "Escribe tu primera tarea arriba"
+  "在下方输入框写下第一件事": {
+    "en": "Write your first task below",
+    "es": "Escribe tu primera tarea abajo"
   },
   "随手记下想法、线索或临时信息…": {
     "en": "Jot down an idea or a quick note…",
     "es": "Anota una idea o una nota rápida…"
   },
-  "速记内容": {
+  "笔记内容": {
     "en": "Note text",
     "es": "Texto de la nota"
   },
-  "条速记": {
+  "条笔记": {
     "en": "notes",
     "es": "notas"
   },
@@ -424,7 +557,7 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Save changes",
     "es": "Guardar cambios"
   },
-  "保存速记": {
+  "保存笔记": {
     "en": "Save note",
     "es": "Guardar nota"
   },
@@ -432,7 +565,7 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Edit",
     "es": "Editar"
   },
-  "还没有速记": {
+  "还没有笔记": {
     "en": "No notes yet",
     "es": "Aún no hay notas"
   },
@@ -440,15 +573,15 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Write above and save anytime",
     "es": "Escribe arriba y guarda cuando quieras"
   },
-  "待办与速记切换": {
-    "en": "Switch between tasks and notes",
-    "es": "Cambiar entre tareas y notas"
+  "事项与笔记切换": {
+    "en": "Switch between items and notes",
+    "es": "Cambiar entre asuntos y notas"
   },
-  "待办": {
-    "en": "Tasks",
-    "es": "Tareas"
+  "事项": {
+    "en": "Items",
+    "es": "Asuntos"
   },
-  "速记": {
+  "笔记": {
     "en": "Notes",
     "es": "Notas"
   },
@@ -652,9 +785,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Data stays on this computer. Click × to hide Assistant to the system tray while it keeps running. Use the tray menu to show or quit the app.",
     "es": "Los datos se guardan en este equipo. Pulsa × para ocultar el asistente en el área de notificación y mantenerlo en ejecución. Usa el menú del icono para mostrar o cerrar la aplicación."
   },
-  "待办与速记": {
-    "en": "Tasks & Notes",
-    "es": "Tareas y notas"
+  "事项与笔记": {
+    "en": "Items & Notes",
+    "es": "Asuntos y notas"
   },
   "工作台": {
     "en": "Workspace",
@@ -684,9 +817,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Pin",
     "es": "Fijar"
   },
-  "新增待办": {
-    "en": "New task",
-    "es": "Nueva tarea"
+  "新增事项": {
+    "en": "New item",
+    "es": "Nuevo asunto"
   },
   "新增": {
     "en": "New",
@@ -712,21 +845,21 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "＋ New",
     "es": "＋ Nueva"
   },
-  "删除待办：": {
-    "en": "Delete task: ",
-    "es": "Eliminar tarea: "
+  "删除事项：": {
+    "en": "Delete item: ",
+    "es": "Eliminar asunto: "
   },
-  "还没有待办，点击下方新增": {
-    "en": "No tasks yet. Add one below.",
-    "es": "Aún no hay tareas. Añade una abajo."
+  "还没有事项，点击下方新增": {
+    "en": "No items yet. Add one below.",
+    "es": "Aún no hay asuntos. Añade una abajo."
   },
   "关闭": {
     "en": "Close",
     "es": "Cerrar"
   },
-  "关闭新增待办": {
-    "en": "Close new task",
-    "es": "Cerrar nueva tarea"
+  "关闭新增事项": {
+    "en": "Close new item",
+    "es": "Cerrar nuevo asunto"
   },
   "{0}的操作": {
     "en": "Actions for {0}",
@@ -760,25 +893,25 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Computer profile deleted",
     "es": "Perfil de equipo eliminado"
   },
-  "当前输入的速记尚未保存，确定改为编辑这条吗？": {
+  "当前输入的笔记尚未保存，确定改为编辑这条吗？": {
     "en": "Your current note is not saved. Edit this note instead?",
     "es": "Tu nota actual no está guardada. ¿Editar esta nota?"
   },
-  "删除这条速记？": {
+  "删除这条笔记？": {
     "en": "Delete this note?",
     "es": "¿Eliminar esta nota?"
   },
-  "速记已删除": {
+  "笔记已删除": {
     "en": "Note deleted",
     "es": "Nota eliminada"
   },
-  "删除待办“{0}”？": {
-    "en": "Delete task “{0}”?",
-    "es": "¿Eliminar la tarea «{0}»?"
+  "删除事项“{0}”？": {
+    "en": "Delete item “{0}”?",
+    "es": "¿Eliminar el asunto «{0}»?"
   },
-  "待办已删除": {
-    "en": "Task deleted",
-    "es": "Tarea eliminada"
+  "事项已删除": {
+    "en": "Item deleted",
+    "es": "Asunto eliminado"
   },
   "选择程序或应用": {
     "en": "Select a program or application",
@@ -796,19 +929,19 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Open request sent",
     "es": "Solicitud de apertura enviada"
   },
-  "请输入待办内容": {
-    "en": "Enter a task",
-    "es": "Introduce una tarea"
+  "请输入事项内容": {
+    "en": "Enter an item",
+    "es": "Introduce un asunto"
   },
-  "已加入待办列表": {
-    "en": "Added to tasks",
-    "es": "Añadido a tareas"
+  "已加入事项列表": {
+    "en": "Added to items",
+    "es": "Añadido a asuntos"
   },
-  "请输入速记内容": {
+  "请输入笔记内容": {
     "en": "Enter a note",
     "es": "Introduce una nota"
   },
-  "速记已保存": {
+  "笔记已保存": {
     "en": "Note saved",
     "es": "Nota guardada"
   },
@@ -1274,23 +1407,23 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Copy",
     "es": "Copiar"
   },
-  "另存速记": {
+  "另存为笔记": {
     "en": "Save as note",
     "es": "Guardar como nota"
   },
-  "提取待办": {
-    "en": "Extract tasks",
-    "es": "Extraer tareas"
+  "提取事项": {
+    "en": "Extract items",
+    "es": "Extraer asuntos"
   },
   "今天需要什么帮助？": {
     "en": "How can I help today?",
     "es": "¿En qué puedo ayudarte hoy?"
   },
-  "整理速记、解释截图，或者直接聊聊。": {
+  "整理笔记、解释截图，或者直接聊聊。": {
     "en": "Organize notes, explain screenshots, or just chat.",
     "es": "Organiza notas, explica capturas o conversa."
   },
-  "在下方引用速记或添加图片，只有选中的内容会随会话发送。": {
+  "在下方引用笔记或添加图片，只有选中的内容会随会话发送。": {
     "en": "Reference notes or add images below. Only selected content is sent with the conversation.",
     "es": "Añade notas o imágenes abajo. Solo se envía el contenido seleccionado con la conversación."
   },
@@ -1298,11 +1431,11 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Retry last request",
     "es": "Reintentar solicitud"
   },
-  "选择要引用的速记": {
+  "选择要引用的笔记": {
     "en": "Choose a note to reference",
     "es": "Elige una nota como referencia"
   },
-  "引用速记": {
+  "引用笔记": {
     "en": "Reference note",
     "es": "Añadir nota"
   },
@@ -1326,7 +1459,7 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "AI models",
     "es": "Modelos de IA"
   },
-  "可保存多个模型，点击「使用」选中一个。聊天、速记和截图使用当前选中的模型。": {
+  "可保存多个模型，点击「使用」选中一个。聊天、笔记和截图使用当前选中的模型。": {
     "en": "Save multiple models and click Use to select one. Chat, notes and screenshots use the selected model.",
     "es": "Guarda varios modelos y pulsa Usar para elegir uno. El chat, las notas y las capturas usan el modelo seleccionado."
   },
@@ -1482,17 +1615,17 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Undo replacement",
     "es": "Deshacer reemplazo"
   },
-  "待办候选": {
-    "en": "Suggested tasks",
-    "es": "Tareas sugeridas"
+  "事项候选": {
+    "en": "Suggested items",
+    "es": "Asuntos sugeridos"
   },
   "已添加": {
     "en": "Added",
     "es": "Añadido"
   },
-  "没有提取到明确待办。": {
-    "en": "No actionable tasks found.",
-    "es": "No se encontraron tareas concretas."
+  "没有提取到明确事项。": {
+    "en": "No actionable items found.",
+    "es": "No se encontraron asuntos concretos."
   },
   "添加勾选项": {
     "en": "Add selected",
@@ -1566,9 +1699,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Delete AI conversation",
     "es": "Eliminar conversación de IA"
   },
-  "清空全部 AI 聊天记录与附件？已保存的速记和待办会保留。": {
-    "en": "Clear all AI chats and attachments? Saved notes and tasks will remain.",
-    "es": "¿Borrar todos los chats de IA y sus adjuntos? Las notas y tareas guardadas se conservarán."
+  "清空全部 AI 聊天记录与附件？已保存的笔记和事项会保留。": {
+    "en": "Clear all AI chats and attachments? Saved notes and items will remain.",
+    "es": "¿Borrar todos los chats de IA y sus adjuntos? Las notas y asuntos guardadas se conservarán."
   },
   "清空 AI 历史": {
     "en": "Clear AI history",
@@ -1578,7 +1711,7 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Connection test passed. Verify image support with an actual screenshot.",
     "es": "Prueba de conexión correcta. Verifica las imágenes con una captura real."
   },
-  "速记：{0}": {
+  "笔记：{0}": {
     "en": "Note: {0}",
     "es": "Nota: {0}"
   },
@@ -1590,11 +1723,11 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Images",
     "es": "Imágenes"
   },
-  "速记 · {0}": {
+  "笔记 · {0}": {
     "en": "Note · {0}",
     "es": "Nota · {0}"
   },
-  "速记原文": {
+  "笔记原文": {
     "en": "Original note",
     "es": "Nota original"
   },
@@ -1606,7 +1739,7 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Copied",
     "es": "Copiado"
   },
-  "已另存为速记": {
+  "已另存为笔记": {
     "en": "Saved as a note",
     "es": "Guardado como nota"
   },
@@ -1614,13 +1747,13 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Content to extract",
     "es": "Contenido para extraer"
   },
-  "请先勾选待办": {
-    "en": "Select tasks first",
-    "es": "Selecciona tareas primero"
+  "请先勾选事项": {
+    "en": "Select items first",
+    "es": "Selecciona asuntos primero"
   },
-  "已添加 {0} 项待办": {
-    "en": "Added {0} tasks",
-    "es": "Se añadieron {0} tareas"
+  "已添加 {0} 个事项": {
+    "en": "Added {0} items",
+    "es": "Se añadieron {0} asuntos"
   },
   "已替换原文，可在结果下方撤销": {
     "en": "Original replaced. Undo is available below the result.",
@@ -1642,10 +1775,14 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Resume",
     "es": "Reanudar"
   },
-  "全屏": {
-    "en": "Full screen",
-    "es": "Pantalla completa"
-  },
+  "最大化": {"en":"Maximize","es":"Maximizar"},
+  "启动窗口模式": { en: "Window mode on startup", es: "Modo de ventana al iniciar" },
+  "最大化模式": { en: "Maximized", es: "Maximizada" },
+  "窗口模式": { en: "Windowed", es: "En ventana" },
+  "选择后立即生效。标题栏的最大化和还原不影响下次启动。": { en: "Applies immediately. Maximizing or restoring from the title bar won’t change how the app starts.", es: "Se aplica de inmediato. Maximizar o restaurar desde la barra de título no cambia el modo de inicio." },
+  "切换窗口模式失败：{0}": { en: "Could not switch window mode: {0}", es: "No se pudo cambiar el modo de ventana: {0}" },
+  "还原窗口": {"en":"Restore window","es":"Restaurar ventana"},
+  "全屏": {"en":"Full screen","es":"Pantalla completa"},
   "上次选区": {
     "en": "Last selection",
     "es": "Última selección"
@@ -2217,6 +2354,8 @@ export const translations: Record<string, { en: string; es: string }> = {
   "截图设置": {"en":"Screenshot settings","es":"Ajustes de captura"},
   "录屏设置": {"en":"Recording settings","es":"Ajustes de grabación"},
   "关于": {"en":"About","es":"Acerca de"},
+  "收起导航文字": { en: "Hide navigation labels", es: "Ocultar etiquetas de navegación" },
+  "展开导航文字": { en: "Show navigation labels", es: "Mostrar etiquetas de navegación" },
   "主导航": {"en":"Main navigation","es":"Navegación principal"},
   "录屏已暂停": {"en":"Recording paused","es":"Grabación pausada"},
   "录屏进行中": {"en":"Recording in progress","es":"Grabación en curso"},
@@ -2227,9 +2366,9 @@ export const translations: Record<string, { en: string; es: string }> = {
   "维护者": {"en":"Maintainer","es":"Responsable"},
   "开源许可": {"en":"License","es":"Licencia"},
   "项目仓库": {"en":"Repository","es":"Repositorio"},
-  "记录待办与速记，管理项目和应用，随手截图、录屏与设置提醒。": {"en":"Keep tasks and notes, manage projects and apps, capture your screen, and set reminders.","es":"Guarda tareas y notas, organiza proyectos y aplicaciones, captura y graba la pantalla y programa recordatorios."},
+  "记录事项与笔记，管理项目和应用，随手截图、录屏与设置提醒。": {"en":"Keep items and notes, manage projects and apps, capture your screen, and set reminders.","es":"Guarda asuntos y notas, organiza proyectos y aplicaciones, captura y graba la pantalla y programa recordatorios."},
   "操作小助手": {"en": "Operate Assistant", "es": "Operar el asistente"},
-  "可创建待办、速记、提醒及调用截图录屏": {"en": "Create tasks, notes and reminders, or capture your screen", "es": "Crea tareas, notas y recordatorios, o captura y graba la pantalla"},
+  "可创建事项、笔记、提醒及调用截图录屏": {"en": "Create items, notes and reminders, or capture your screen", "es": "Crea asuntos, notas y recordatorios, o captura y graba la pantalla"},
   "正在执行": {"en": "Running", "es": "En curso"},
   "等待框选操作": {"en": "Waiting for selection", "es": "Esperando selección"},
   "已完成": {"en": "Completed", "es": "Completado"},
@@ -2240,7 +2379,7 @@ export const translations: Record<string, { en: string; es: string }> = {
   "请在原生界面完成框选；图片和视频不会自动发送给 AI。": {"en": "Finish selecting in the native window. Images and videos are not sent to AI automatically.", "es": "Completa la selección en la ventana nativa. Las imágenes y vídeos no se envían a la IA automáticamente."},
   "操作可能已提交，请检查对应列表或录屏状态。": {"en": "The action may have been submitted. Check the relevant list or recording status.", "es": "La acción podría haberse enviado. Revisa la lista o el estado de grabación."},
   "已读取此前操作结果，未重复执行": {"en": "Previous result restored; action was not repeated", "es": "Resultado anterior recuperado; la acción no se repitió"},
-  "创建待办": {"en": "Create task", "es": "Crear tarea"},
+  "创建事项": {"en": "Create item", "es": "Crear asunto"},
   "创建提醒": {"en": "Create reminder", "es": "Crear recordatorio"},
   "调用截图": {"en": "Open screenshot", "es": "Abrir captura"},
   "开始录屏": {"en": "Start recording", "es": "Iniciar grabación"},
@@ -2260,26 +2399,64 @@ export const translations: Record<string, { en: string; es: string }> = {
   "录屏已停止并完成封装，请在录屏页预览并选择保存位置": {"en": "Recording stopped and finalized. Preview and save it from the recording page.", "es": "Grabación detenida y finalizada. Previsualízala y guárdala desde la página de grabación."},
   "恢复默认设置": {"en":"Restore default settings","es":"Restaurar ajustes predeterminados"},
   "数据备份与迁移": {"en":"Backup and restore","es":"Copia de seguridad y restauración"},
-  "导出或恢复待办、图片、速记等数据库内容。设置文件和系统凭据另行保存。": {"en":"Export or restore tasks, images, notes, and other database contents. The settings file and system credentials are stored separately.","es":"Exporta o restaura tareas, imágenes, notas y otros datos. El archivo de ajustes y las credenciales del sistema se guardan por separado."},
+  "导出或恢复事项、图片、笔记等数据库内容。设置文件和系统凭据另行保存。": {"en":"Export or restore items, images, notes, and other database contents. The settings file and system credentials are stored separately.","es":"Exporta o restaura asuntos, imágenes, notas y otros datos. El archivo de ajustes y las credenciales del sistema se guardan por separado."},
   "SQLite 数据库": {"en":"SQLite database","es":"Base de datos SQLite"},
   "导出数据": {"en":"Export data","es":"Exportar datos"},
   "导入数据": {"en":"Import data","es":"Importar datos"},
   "数据已导出": {"en":"Data exported","es":"Datos exportados"},
   "确认导入并退出": {"en":"Confirm import and quit","es":"Confirmar importación y salir"},
-  "备份包含 {0} 条待办、{1} 条速记和 {2} 张待办图片。下次启动将先备份当前数据库，再用所选备份替换它。确认后应用会退出，请从桌面或开始菜单重新打开。": {"en":"This backup contains {0} tasks, {1} notes, and {2} task images. The next launch will back up the current database and replace it with the selected backup. The app will quit after you confirm. Open it again from its normal launcher.","es":"Esta copia contiene {0} tareas, {1} notas y {2} imágenes de tareas. Al volver a abrir, se guardará una copia de la base de datos actual y se sustituirá por la elegida. La aplicación se cerrará al confirmar. Vuelve a abrirla desde su acceso habitual."},
+  "备份包含 {0} 个事项、{1} 条笔记和 {2} 张事项图片。下次启动将先备份当前数据库，再用所选备份替换它。确认后应用会退出，请从桌面或开始菜单重新打开。": {"en":"This backup contains {0} items, {1} notes, and {2} item images. The next launch will back up the current database and replace it with the selected backup. The app will quit after you confirm. Open it again from its normal launcher.","es":"Esta copia contiene {0} asuntos, {1} notas y {2} imágenes de asuntos. Al volver a abrir, se guardará una copia de la base de datos actual y se sustituirá por la elegida. La aplicación se cerrará al confirmar. Vuelve a abrirla desde su acceso habitual."},
   "导入失败，当前数据已保留：{0}": {"en":"Import failed. The current data was kept: {0}","es":"La importación falló. Se conservaron los datos actuales: {0}"},
   "数据已导入，原数据库已备份": {"en":"Data imported. The original database was backed up.","es":"Datos importados. Se guardó una copia de la base de datos original."},
   "立即备份": {"en":"Back up now","es":"Crear copia ahora"},
   "打开备份文件夹": {"en":"Open backup folder","es":"Abrir carpeta de copias"},
   "已备份数据库": {"en":"Database backed up","es":"Copia de la base de datos realizada"},
   "恢复默认": {"en":"Restore defaults","es":"Restaurar valores"},
-  "恢复窗口、语言、待办日期显示、功能显示和截图录屏偏好，保留业务数据与 AI 配置。": {"en":"Reset window, language, task date display, feature visibility and capture preferences. Keep your data and AI configuration.","es":"Restablece la ventana, el idioma, las fechas de tareas, la visibilidad de funciones y las preferencias de captura. Conserva tus datos y la configuración de IA."},
-  "恢复窗口大小、语言、待办日期显示、功能顺序、置顶、开机启动、快捷键及截图录屏偏好？待办、速记、项目、应用、提醒、历史记录及 AI 配置会保留。": {"en":"Reset window size, language, task date display, feature order, always on top, autostart, shortcuts and capture preferences? Tasks, notes, projects, apps, reminders, history and AI configuration will be kept.","es":"¿Restablecer el tamaño de ventana, el idioma, las fechas de tareas, el orden de funciones, el primer plano, el inicio automático, los atajos y la captura? Se conservarán tareas, notas, proyectos, aplicaciones, recordatorios, historial y configuración de IA."},
+  "恢复窗口、语言、事项日期显示、功能显示和截图录屏偏好，保留业务数据与 AI 配置。": {"en":"Reset window, language, item date display, feature visibility and capture preferences. Keep your data and AI configuration.","es":"Restablece la ventana, el idioma, las fechas de asuntos, la visibilidad de funciones y las preferencias de captura. Conserva tus datos y la configuración de IA."},
+  "恢复窗口大小、语言、事项日期显示、功能顺序、置顶、开机启动、快捷键及截图录屏偏好？事项、笔记、项目、应用、提醒、历史记录及 AI 配置会保留。": {"en":"Reset window size, language, item date display, feature order, always on top, autostart, shortcuts and capture preferences? Items, notes, projects, apps, reminders, history and AI configuration will be kept.","es":"¿Restablecer el tamaño de ventana, el idioma, las fechas de asuntos, el orden de funciones, el primer plano, el inicio automático, los atajos y la captura? Se conservarán asuntos, notas, proyectos, aplicaciones, recordatorios, historial y configuración de IA."},
   "已恢复默认设置": {"en":"Default settings restored","es":"Ajustes predeterminados restaurados"},
   "常规设置": {"en":"General","es":"General"},
   "高级设置": {"en":"Advanced","es":"Avanzado"},
   "设置分类": {"en":"Settings categories","es":"Categorías de ajustes"},
   "返回 AI 会话": {"en": "Back to AI chats", "es": "Volver a chats de IA"},
+  "原生会话": {"en":"Native chats","es":"Chats nativos"},
+  "AI 协作": {"en":"AI team","es":"Equipo IA"},
+  "检测中…": {"en":"Checking…","es":"Comprobando…"},
+  "已登录": {"en":"Signed in","es":"Sesión iniciada"},
+  "未确认登录": {"en":"Sign-in unverified","es":"Acceso sin verificar"},
+  "正在检测本机 AI，请稍后再发送": {"en":"Checking local AI. Please try again shortly.","es":"Comprobando la IA local. Inténtalo en un momento."},
+  "请先在 Codex 中登录，再重新检测": {"en":"Sign in to Codex and check again.","es":"Inicia sesión en Codex y vuelve a comprobar."},
+  "请先在 Claude Code 中登录或配置认证，再重新检测": {"en":"Sign in or configure authentication in Claude Code, then check again.","es":"Inicia sesión o configura la autenticación en Claude Code y vuelve a comprobar."},
+  "无法确认登录状态": {"en":"Unable to verify sign-in","es":"No se pudo verificar la sesión"},
+  "Codex 版本与配置不兼容，请清空联系人程序路径后重新检测或更新 Codex": {"en":"Incompatible Codex configuration. Clear the executable path and check again, or update Codex.","es":"Configuración incompatible. Borra la ruta del ejecutable y vuelve a comprobar o actualiza Codex."},
+  "Codex 项目与会话": {"en":"Codex projects and chats","es":"Proyectos y chats de Codex"},
+  "最近聊天": {"en":"Recent chats","es":"Chats recientes"},
+  "搜索结果": {"en":"Search results","es":"Resultados de búsqueda"},
+  "继续对话": {"en":"Continue a chat","es":"Continuar un chat"},
+  "终端模式": {"en":"Terminal","es":"Terminal"},
+  "聊天模式": {"en":"Chat","es":"Chat"},
+  "已编辑 {0} 个文件": {"en":"Files edited ({0})","es":"Archivos editados ({0})"},
+  "再显示 {0} 个文件": {"en":"Show {0} more","es":"Mostrar {0} más"},
+  "文件变更": {"en":"File changes","es":"Cambios de archivos"},
+  "查看变更": {"en":"View changes","es":"Ver cambios"},
+  "执行命令": {"en":"Run command","es":"Ejecutar comando"},
+  "放弃未发送的消息？": {"en":"Discard the unsent message?","es":"¿Descartar el mensaje sin enviar?"},
+  "加载更早消息": {"en":"Load earlier messages","es":"Cargar mensajes anteriores"},
+  "给 Codex 发消息…": {"en":"Message Codex…","es":"Enviar un mensaje a Codex…"},
+  "补充要求…": {"en":"Add instructions…","es":"Añadir instrucciones…"},
+  "请在桌面端处理此请求": {"en":"Use the desktop app for this request","es":"Usa la aplicación de escritorio para esta solicitud"},
+  "更多项目": {"en":"More projects","es":"Más proyectos"},
+  "收起项目": {"en":"Show fewer projects","es":"Mostrar menos proyectos"},
+  "在此项目中新建对话": {"en":"New chat in this project","es":"Nuevo chat en este proyecto"},
+  "正在连接…": {"en":"Connecting…","es":"Conectando…"},
+  "正在加载…": {"en":"Loading…","es":"Cargando…"},
+  "加载更多": {"en":"Load more","es":"Cargar más"},
+  "返回当前会话": {"en":"Return to active session","es":"Volver a la sesión activa"},
+  "在桌面端打开": {"en":"Open in desktop app","es":"Abrir en la aplicación de escritorio"},
+  "使用 Codex 自身权限，输入 / 查看命令": {"en":"Codex permissions apply. Type / for commands.","es":"Se aplican los permisos de Codex. Escribe / para ver comandos."},
+  "搜索 Codex 会话": {"en":"Search Codex chats","es":"Buscar chats de Codex"},
+  "在小助手中继续本机 Codex 会话，沿用 Codex 的账号和权限。请勿在两端同时发送消息。": {"en":"Continue local chats using your Codex account and permissions. Send messages from only one client at a time.","es":"Continúa los chats locales con tu cuenta y permisos de Codex. Envía mensajes desde un solo cliente a la vez."},
+  "关闭会终止此处正在运行的 Codex，已保存的对话仍可继续。": {"en":"Closing stops Codex here. You can resume saved chats later.","es":"Al cerrar, Codex se detendrá aquí. Podrás retomar los chats guardados."},
   "我": {"en": "Me", "es": "Yo"},
   "已移除的联系人": {"en": "Removed contact", "es": "Contacto eliminado"},
   "历史对话": {"en": "Previous conversation", "es": "Conversación anterior"},
@@ -2399,7 +2576,7 @@ export const translations: Record<string, { en: string; es: string }> = {
   "本机 AI": {"en": "Local AI", "es": "IA local"},
   "请确认": {"en": "Please confirm", "es": "Confirma la acción"},
   "确认": {"en": "Confirm", "es": "Confirmar"},
-  "删除速记": {"en": "Delete note", "es": "Eliminar nota"},
+  "删除笔记": {"en": "Delete note", "es": "Eliminar nota"},
   "移除": {"en": "Remove", "es": "Quitar"},
   "放弃修改": {"en": "Discard changes", "es": "Descartar cambios"},
   "测试连通": {"en": "Test connection", "es": "Probar conexión"},
@@ -2429,7 +2606,7 @@ export const translations: Record<string, { en: string; es: string }> = {
   "主 AI": {"en": "Primary AI", "es": "IA principal"},
   "设为主 AI": {"en": "Set as primary AI", "es": "Usar como IA principal"},
   "请先添加模型配置": {"en": "Add a model configuration first", "es": "Añade primero una configuración de modelo"},
-  "用于 AI 翻译、速记整理和截图解释，切换后自动保存。": {"en": "Used for AI translation, note organization and screenshot explanations. Changes are saved automatically.", "es": "Se usa para traducir, organizar notas y explicar capturas. Los cambios se guardan automáticamente."},
+  "用于 AI 翻译、笔记整理和截图解释，切换后自动保存。": {"en": "Used for AI translation, note organization and screenshot explanations. Changes are saved automatically.", "es": "Se usa para traducir, organizar notas y explicar capturas. Los cambios se guardan automáticamente."},
   "聊天联系人仍使用各自绑定的模型。": {"en": "Chat contacts keep their individual model bindings.", "es": "Los contactos conservan sus propios modelos vinculados."},
   "主 AI 已切换为「{0}」": {"en": "Primary AI set to “{0}”", "es": "IA principal cambiada a «{0}»"},
   "取色": {"en":"Color picker","es":"Selector de color"},
@@ -2488,6 +2665,21 @@ export const translations: Record<string, { en: string; es: string }> = {
   "没有可读取的本地磁盘": {"en":"No readable local drives","es":"No hay discos locales disponibles"},
   "重新读取": {"en":"Refresh drives","es":"Actualizar discos"},
   "回收站": {"en":"Recycle Bin","es":"Papelera de reciclaje"},
+  "打开系统回收站": { en: "Open in File Explorer", es: "Abrir en el Explorador" },
+  "清空回收站": { en: "Empty Recycle Bin", es: "Vaciar papelera" },
+  "还原": { en: "Restore", es: "Restaurar" },
+  "还原“{0}”": { en: "Restore “{0}”", es: "Restaurar «{0}»" },
+  "已还原“{0}”": { en: "Restored “{0}”", es: "Se ha restaurado «{0}»" },
+  "请在系统回收站中还原该项目": { en: "Restore this item in the Windows Recycle Bin", es: "Restaura este elemento en la papelera de Windows" },
+  "该项目已不在回收站中": { en: "This item is no longer in the Recycle Bin", es: "Este elemento ya no está en la papelera" },
+  "已取消还原": { en: "Restore cancelled", es: "Restauración cancelada" },
+  "回收站为空": { en: "The Recycle Bin is empty", es: "La papelera está vacía" },
+  "原位置": { en: "Original location", es: "Ubicación original" },
+  "删除时间": { en: "Date deleted", es: "Fecha de eliminación" },
+  "正在更新回收站…": { en: "Updating Recycle Bin…", es: "Actualizando la papelera…" },
+  "无法读取回收站：{0}": { en: "Could not read the Recycle Bin: {0}", es: "No se pudo leer la papelera: {0}" },
+  "显示 {0} / {1} 项。取消筛选后可清空回收站。": { en: "Showing {0} of {1}. Clear the filter to empty the Recycle Bin.", es: "Se muestran {0} de {1}. Quita el filtro para vaciar la papelera." },
+  "共 {0} 项。清空将永久删除所有驱动器回收站中的项目。": { en: "Items: {0}. Emptying the Recycle Bin permanently deletes its contents on all drives.", es: "Elementos: {0}. Al vaciar la papelera se eliminará su contenido de todas las unidades de forma permanente." },
   "所选磁盘占用 {0}": {"en":"Uses {0} on the selected drive","es":"Ocupa {0} en el disco seleccionado"},
   "在回收站中查看文件": {"en":"Review files in the Recycle Bin","es":"Revisa los archivos en la Papelera"},
   "打开回收站": {"en":"Open Recycle Bin","es":"Abrir Papelera"},
@@ -2531,16 +2723,28 @@ export const translations: Record<string, { en: string; es: string }> = {
   "Codex 仍在运行，请完全退出后重试": {"en":"Codex is still running. Exit it completely and try again.","es":"Codex sigue en ejecución. Ciérralo por completo e inténtalo de nuevo."},
   "Claude Code 仍在运行，请完全退出后重试": {"en":"Claude Code is still running. Exit it completely and try again.","es":"Claude Code sigue en ejecución. Ciérralo por completo e inténtalo de nuevo."},
   "无法确认对应程序已退出": {"en":"Could not verify that the application has exited","es":"No se pudo comprobar si se cerró la aplicación"},
-  "待办图片": {"en":"Todo images","es":"Imágenes de la tarea"},
-  "图片待办": {"en":"Image todo","es":"Tarea con imagen"},
+  "事项图片": {"en":"Item images","es":"Imágenes del asunto"},
+  "图片事项": {"en":"Item with image","es":"Asunto con imagen"},
   "新建标签": {"en":"New tag","es":"Nueva etiqueta"},
   "标签名称": {"en":"Tag name","es":"Nombre de la etiqueta"},
   "标签颜色": {"en":"Tag color","es":"Color de la etiqueta"},
   "自定义颜色": {"en":"Custom color","es":"Color personalizado"},
   "管理标签": {"en":"Manage tags","es":"Gestionar etiquetas"},
   "删除标签": {"en":"Delete tag","es":"Eliminar etiqueta"},
-  "删除标签“{0}”？使用该标签的待办会保留。": {"en":"Delete the tag “{0}”? Tasks using it will be kept.","es":"¿Eliminar la etiqueta «{0}»? Se conservarán las tareas que la usan."},
-  "退出全屏": {"en":"Exit fullscreen","es":"Salir de pantalla completa"},
+  "删除标签“{0}”？使用该标签的事项会保留。": {"en":"Delete the tag “{0}”? Items using it will be kept.","es":"¿Eliminar la etiqueta «{0}»? Se conservarán los asuntos que la usan."},
+  "剪切": {"en":"Cut","es":"Cortar"},
+  "粘贴": {"en":"Paste","es":"Pegar"},
+  "压缩为 ZIP": {"en":"Compress to ZIP","es":"Comprimir en ZIP"},
+  "解压 ZIP": {"en":"Extract ZIP","es":"Extraer ZIP"},
+  "文件操作": {"en":"File actions","es":"Acciones de archivo"},
+  "已剪切，选择目标文件夹后粘贴": {"en":"Cut. Choose a destination folder and paste.","es":"Cortado. Elige una carpeta de destino y pega."},
+  "已复制，选择目标文件夹后粘贴": {"en":"Copied. Choose a destination folder and paste.","es":"Copiado. Elige una carpeta de destino y pega."},
+  "已粘贴": {"en":"Pasted","es":"Pegado"},
+  "解压完成": {"en":"Extraction complete","es":"Extracción completada"},
+  "压缩完成": {"en":"Compression complete","es":"Compresión completada"},
+  "此操作不支持链接或特殊文件": {"en":"Links and special files are unsupported for this operation","es":"Esta operación no admite enlaces ni archivos especiales"},
+  "无法将文件夹粘贴到自身或其子文件夹": {"en":"A folder cannot be pasted into itself or one of its subfolders","es":"No se puede pegar una carpeta dentro de sí misma o de una subcarpeta"},
+  "ZIP 包含无效的路径": {"en":"The ZIP contains an invalid path","es":"El ZIP contiene una ruta no válida"},
   "紫色": {"en":"Purple","es":"Morado"},
   "蓝色": {"en":"Blue","es":"Azul"},
   "绿色": {"en":"Green","es":"Verde"},
@@ -2550,19 +2754,19 @@ export const translations: Record<string, { en: string; es: string }> = {
   "选择标签": {"en":"Choose tags","es":"Elegir etiquetas"},
   "标签（已选 {0}）": {"en":"Tags ({0} selected)","es":"Etiquetas ({0} seleccionadas)"},
   "按标签筛选": {"en":"Filter by tag","es":"Filtrar por etiqueta"},
-  "全部待办": {"en":"All tasks","es":"Todas las tareas"},
+  "全部事项": {"en":"All items","es":"Todos los asuntos"},
   "无标签": {"en":"Untagged","es":"Sin etiquetas"},
-  "没有符合标签筛选的待办": {"en":"No tasks match this tag filter","es":"Ninguna tarea coincide con este filtro"},
-  "待办已添加，当前筛选未显示此项": {"en":"Task added. It is hidden by the current filter.","es":"Tarea añadida. El filtro actual la oculta."},
+  "没有符合标签筛选的事项": {"en":"No items match this tag filter","es":"Ningun asunto coincide con este filtro"},
+  "事项已添加，当前筛选未显示此项": {"en":"Item added. It is hidden by the current filter.","es":"Asunto añadido. El filtro actual la oculta."},
   "标签名称需要在 1～24 个字符之间": {"en":"Tag names must be 1 to 24 characters","es":"El nombre debe tener entre 1 y 24 caracteres"},
   "已存在同名标签": {"en":"A tag with that name already exists","es":"Ya existe una etiqueta con ese nombre"},
   "请选择可用的标签颜色": {"en":"Choose one of the available tag colors","es":"Elige uno de los colores disponibles"},
   "所选标签已失效，请重新选择": {"en":"A selected tag is no longer available. Choose tags again.","es":"Una etiqueta seleccionada ya no está disponible. Vuelve a elegir."},
-  "写下待办或粘贴图片…": {"en":"Write a todo or paste an image…","es":"Escribe una tarea o pega una imagen…"},
+  "写下事项或粘贴图片…": {"en":"Write an item or paste an image…","es":"Escribe un asunto o pega una imagen…"},
   "正在添加图片…": {"en":"Adding images…","es":"Añadiendo imágenes…"},
   "在输入框中粘贴剪贴板图片": {"en":"Paste clipboard images into the text field","es":"Pega imágenes del portapapeles en el campo de texto"},
-  "请输入待办内容或粘贴图片": {"en":"Enter a todo or paste an image","es":"Escribe una tarea o pega una imagen"},
-  "请输入待办内容或粘贴图片，文字最多 200 个字符": {"en":"Enter up to 200 characters or paste an image","es":"Escribe hasta 200 caracteres o pega una imagen"},
+  "请输入事项内容或粘贴图片": {"en":"Enter an item or paste an image","es":"Escribe un asunto o pega una imagen"},
+  "请输入事项内容或粘贴图片，文字最多 200 个字符": {"en":"Enter up to 200 characters or paste an image","es":"Escribe hasta 200 caracteres o pega una imagen"},
   "第 {0} 张图片": {"en":"Image {0}","es":"Imagen {0}"},
   "查看 {0} 张图片": {"en":"View {0} images","es":"Ver {0} imágenes"},
   "移除图片": {"en":"Remove image","es":"Quitar imagen"},
@@ -2570,11 +2774,11 @@ export const translations: Record<string, { en: string; es: string }> = {
   "正在加载图片…": {"en":"Loading image…","es":"Cargando imagen…"},
   "上一张": {"en":"Previous image","es":"Imagen anterior"},
   "下一张": {"en":"Next image","es":"Imagen siguiente"},
-  "每条待办最多保存 4 张图片": {"en":"Each todo can have up to 4 images","es":"Cada tarea admite hasta 4 imágenes"},
-  "单张待办图片不能超过 8 MB": {"en":"Each todo image must be 8 MB or smaller","es":"Cada imagen de la tarea debe ocupar 8 MB o menos"},
-  "每条待办的图片总大小不能超过 20 MB": {"en":"Todo images must total 20 MB or less","es":"Las imágenes de cada tarea deben ocupar 20 MB o menos en total"},
-  "待办图片已失效，请重新打开待办": {"en":"A todo image changed. Reopen the todo and try again.","es":"Una imagen de la tarea cambió. Vuelve a abrir la tarea e inténtalo de nuevo."},
-  "这张待办图片已不存在": {"en":"This todo image is no longer available","es":"Esta imagen de la tarea ya no está disponible"},
+  "每个事项最多保存 4 张图片": {"en":"Each item can have up to 4 images","es":"Cada asunto admite hasta 4 imágenes"},
+  "单张事项图片不能超过 8 MB": {"en":"Each item image must be 8 MB or smaller","es":"Cada imagen del asunto debe ocupar 8 MB o menos"},
+  "每个事项的图片总大小不能超过 20 MB": {"en":"Item images must total 20 MB or less","es":"Las imágenes de cada asunto deben ocupar 20 MB o menos en total"},
+  "事项图片已失效，请重新打开事项": {"en":"An item image changed. Reopen the item and try again.","es":"Una imagen del asunto cambió. Vuelve a abrir el asunto e inténtalo de nuevo."},
+  "这张事项图片已不存在": {"en":"This item image is no longer available","es":"Esta imagen del asunto ya no está disponible"},
   "请粘贴 PNG、JPEG、WebP、GIF、BMP 或 AVIF 图片": {"en":"Paste a PNG, JPEG, WebP, GIF, BMP, or AVIF image","es":"Pega una imagen PNG, JPEG, WebP, GIF, BMP o AVIF"},
   "剪贴板图片太大，请缩小后再粘贴": {"en":"The clipboard image is too large. Resize it and paste it again.","es":"La imagen del portapapeles es demasiado grande. Redimensiónala y vuelve a pegarla."},
   "无法读取剪贴板图片": {"en":"Could not read the clipboard image","es":"No se pudo leer la imagen del portapapeles"},
@@ -2610,25 +2814,31 @@ export const translations: Record<string, { en: string; es: string }> = {
   "未找到 Git，请确认 Git 已安装并添加到 PATH": {"en":"Git was not found. Check that Git is installed and on PATH.","es":"No se encontró Git. Comprueba que esté instalado y en PATH."},
   "项目路径不在 Git 工作区中": {"en":"The project path is outside the Git worktree","es":"La ruta del proyecto está fuera del árbol de trabajo de Git"},
   "分支已不可用，请重新打开分支列表": {"en":"This branch is no longer available. Reopen the branch list.","es":"Esta rama ya no está disponible. Vuelve a abrir la lista de ramas."},
-  "待办时间": {"en":"Task time","es":"Fecha y hora de la tarea"},
-  "待办时间：{0}": {"en":"Task time: {0}","es":"Fecha y hora de la tarea: {0}"},
+  "事项时间": {"en":"Item time","es":"Fecha y hora del asunto"},
+  "事项时间：{0}": {"en":"Item time: {0}","es":"Fecha y hora del asunto: {0}"},
   "修改要求（选填）": {"en":"Editing request (optional)","es":"Instrucciones de edición (opcional)"},
   "例如：精简为行动项": {"en":"For example, turn this into action items","es":"Por ejemplo, convertirlo en acciones concretas"},
   "AI 优化": {"en":"Improve with AI","es":"Mejorar con IA"},
   "AI 建议": {"en":"AI suggestion","es":"Sugerencia de IA"},
   "保留原文": {"en":"Keep original","es":"Conservar el original"},
   "替换草稿": {"en":"Replace draft","es":"Reemplazar borrador"},
-  "请先填写要优化的待办文字": {"en":"Enter task text to improve first","es":"Escribe primero el texto de la tarea que quieres mejorar"},
+  "请先填写要优化的事项文字": {"en":"Enter item text to improve first","es":"Escribe primero el texto del asunto que quieres mejorar"},
   "AI 正在生成建议…": {"en":"AI is drafting a suggestion…","es":"La IA está preparando una sugerencia…"},
   "AI 未返回内容": {"en":"AI returned an empty response","es":"La IA devolvió una respuesta vacía"},
   "请把 AI 建议精简到 200 个字符以内": {"en":"Shorten the suggestion to 200 characters or fewer","es":"Acorta la sugerencia a un máximo de 200 caracteres"},
   "AI 生成失败：{0}": {"en":"AI generation failed: {0}","es":"Falló la generación con IA: {0}"},
-  "请输入有效的待办时间": {"en":"Enter a valid date and time","es":"Introduce una fecha y hora válidas"},
-  "拖动待办调整层级": {"en":"Drag to change task level","es":"Arrastra para cambiar el nivel de la tarea"},
+  "请输入有效的事项时间": {"en":"Enter a valid date and time","es":"Introduce una fecha y hora válidas"},
+  "拖动事项调整层级": {"en":"Drag to change item level","es":"Arrastra para cambiar el nivel del asunto"},
+  "拖到另一条事项上设为子事项，向左拖动提升一级": { en: "Drop on another item to nest it, or drag left to move up a level", es: "Suelta sobre otro asunto para anidarlo o arrastra a la izquierda para subir un nivel" },
+  "添加子事项": { en: "Add subtask", es: "Añadir subtarea" },
+  "已添加子事项": { en: "Subtask added", es: "Subtarea añadida" },
+  "为“{0}”添加子事项": { en: "Add a subtask to “{0}”", es: "Añadir una subtarea a «{0}»" },
+  "提升一级": { en: "Move up one level", es: "Subir un nivel" },
+  "上级事项：{0}": { en: "Parent item: {0}", es: "Asunto principal: {0}" },
   "拖到这里移至顶层": {"en":"Drop here to move to the top level","es":"Suelta aquí para mover al nivel superior"},
-  "目标待办已不存在": {"en":"The target task no longer exists","es":"La tarea de destino ya no existe"},
-  "不能移动到自身或自己的子待办下": {"en":"A task cannot become its own child or move under one of its subtasks","es":"Una tarea no puede convertirse en su propia subtarea ni moverse debajo de una de sus subtareas"},
-  "待办最多支持三级": {"en":"Tasks support up to three levels","es":"Las tareas admiten hasta tres niveles"},
+  "目标事项已不存在": {"en":"The target item no longer exists","es":"El asunto de destino ya no existe"},
+  "不能移动到自身或自己的子事项下": {"en":"An item cannot become its own child or move under one of its subitems","es":"Un asunto no puede convertirse en su propio subasunto ni moverse debajo de uno de sus subasuntos"},
+  "事项最多支持三级": {"en":"Items support up to three levels","es":"Los asuntos admiten hasta tres niveles"},
   "刷新状态": {"en":"Refresh status","es":"Actualizar estado"},
   "刷新 {0} 的状态": {"en":"Refresh status for {0}","es":"Actualizar estado de {0}"},
   "已刷新项目状态": {"en":"Project status refreshed","es":"Estado del proyecto actualizado"},

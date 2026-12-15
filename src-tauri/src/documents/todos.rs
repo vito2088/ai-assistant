@@ -303,7 +303,7 @@ fn insert_todo(conn: &Connection, text: &str) -> Result<Todo, String> {
 fn validate_todo_text(text: &str) -> Result<&str, String> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 200 {
-        return Err("待办内容需要在 1～200 个字符之间".into());
+        return Err("事项内容需要在 1～200 个字符之间".into());
     }
     Ok(text)
 }
@@ -324,7 +324,7 @@ fn update_text(conn: &Connection, id: i64, text: &str) -> Result<(), String> {
         .execute("UPDATE todos SET text=?1 WHERE id=?2", params![text, id])
         .map_err(|e| e.to_string())?;
     if changed == 0 {
-        return Err("这条待办已不存在".into());
+        return Err("此事项已不存在".into());
     }
     Ok(())
 }
@@ -356,13 +356,14 @@ pub(crate) struct TodoTime {
 pub(crate) async fn save_todo_with_images(
     app: AppHandle,
     id: Option<i64>,
+    parent_id: Option<i64>,
     text: String,
     images: Vec<ImageInput>,
     time: Option<TodoTime>,
     tag_ids: Option<Vec<i64>>,
 ) -> Result<Todo, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        save_with_images(&mut db(&app)?, id, &text, images, time, tag_ids)
+        save_with_images(&mut db(&app)?, id, parent_id, &text, images, time, tag_ids)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -371,6 +372,7 @@ pub(crate) async fn save_todo_with_images(
 fn save_with_images(
     conn: &mut Connection,
     id: Option<i64>,
+    parent_id: Option<i64>,
     text: &str,
     images: Vec<ImageInput>,
     time: Option<TodoTime>,
@@ -378,10 +380,10 @@ fn save_with_images(
 ) -> Result<Todo, String> {
     let text = text.trim();
     if text.chars().count() > 200 || (text.is_empty() && images.is_empty()) {
-        return Err("请输入待办内容或粘贴图片，文字最多 200 个字符".into());
+        return Err("请输入事项内容或粘贴图片，文字最多 200 个字符".into());
     }
     if images.len() > MAX_IMAGES {
-        return Err("每条待办最多保存 4 张图片".into());
+        return Err("每个事项最多保存 4 张图片".into());
     }
     let mut retained = HashSet::new();
     let mut new_bytes = 0;
@@ -391,7 +393,7 @@ fn save_with_images(
             ImageInput::Existing { id: image_id } if id.is_some() && retained.insert(image_id) => {
                 prepared.push(PreparedImage::Existing(image_id));
             }
-            ImageInput::Existing { .. } => return Err("待办图片已失效，请重新打开待办".into()),
+            ImageInput::Existing { .. } => return Err("事项图片已失效，请重新打开事项".into()),
             ImageInput::Pasted { data_url } => {
                 let png = decode_pasted_png(&data_url)?;
                 new_bytes += png.len();
@@ -413,7 +415,12 @@ fn save_with_images(
         )
         .map_err(|e| e.to_string())?
     } else {
-        insert_todo(&tx, text)?
+        let mut created = insert_todo(&tx, text)?;
+        if parent_id.is_some() {
+            set_todo_parent(&tx, created.id, parent_id)?;
+            created.parent_id = parent_id;
+        }
+        created
     };
     if let Some(time) = time {
         tx.execute(
@@ -450,7 +457,7 @@ fn save_with_images(
         }
     }
     if !remaining.is_empty() {
-        return Err("待办图片已失效，请重新打开待办".into());
+        return Err("事项图片已失效，请重新打开事项".into());
     }
     for (position, image) in prepared.into_iter().enumerate() {
         match image {
@@ -505,7 +512,7 @@ fn save_with_images(
 
 fn check_total_bytes(bytes: usize) -> Result<(), String> {
     if bytes > MAX_TOTAL_IMAGE_BYTES {
-        return Err("每条待办的图片总大小不能超过 20 MB".into());
+        return Err("每个事项的图片总大小不能超过 20 MB".into());
     }
     Ok(())
 }
@@ -514,11 +521,11 @@ fn decode_pasted_png(data_url: &str) -> Result<Vec<u8>, String> {
     const INVALID: &str = "无法读取剪贴板图片";
     let encoded = data_url.strip_prefix(PNG_PREFIX).ok_or(INVALID)?;
     if encoded.len() > MAX_IMAGE_BYTES.div_ceil(3) * 4 {
-        return Err("单张待办图片不能超过 8 MB".into());
+        return Err("单张事项图片不能超过 8 MB".into());
     }
     let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
     if bytes.len() > MAX_IMAGE_BYTES {
-        return Err("单张待办图片不能超过 8 MB".into());
+        return Err("单张事项图片不能超过 8 MB".into());
     }
     let decoder = png::Decoder::new_with_limits(
         Cursor::new(&bytes),
@@ -564,7 +571,7 @@ fn image_url(conn: &Connection, todo_id: i64, image_id: i64) -> Result<String, S
             |row| row.get(0),
         )
         .map_err(|error| match error {
-            rusqlite::Error::QueryReturnedNoRows => "这张待办图片已不存在".into(),
+            rusqlite::Error::QueryReturnedNoRows => "这张事项图片已不存在".into(),
             error => error.to_string(),
         })?;
     Ok(format!("{PNG_PREFIX}{}", STANDARD.encode(blob)))
@@ -590,6 +597,11 @@ fn move_todo_to(conn: &mut Connection, id: i64, parent_id: Option<i64>) -> Resul
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
+    set_todo_parent(&tx, id, parent_id)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn set_todo_parent(tx: &Connection, id: i64, parent_id: Option<i64>) -> Result<(), String> {
     if let Some(parent_id) = parent_id {
         let (depth, cycle): (i64, bool) = tx.query_row(
             "WITH RECURSIVE ancestors(id, parent_id, depth) AS (
@@ -601,10 +613,10 @@ fn move_todo_to(conn: &mut Connection, id: i64, parent_id: Option<i64>) -> Resul
             params![parent_id, id], |row| Ok((row.get(0)?, row.get(1)?)),
         ).map_err(|e| e.to_string())?;
         if depth == 0 {
-            return Err("目标待办已不存在".into());
+            return Err("目标事项已不存在".into());
         }
         if cycle {
-            return Err("不能移动到自身或自己的子待办下".into());
+            return Err("不能移动到自身或自己的子事项下".into());
         }
         let subtree_height: i64 = tx.query_row(
             "WITH RECURSIVE subtree(id, depth) AS (
@@ -616,7 +628,7 @@ fn move_todo_to(conn: &mut Connection, id: i64, parent_id: Option<i64>) -> Resul
             [id], |row| row.get(0),
         ).map_err(|e| e.to_string())?;
         if depth + subtree_height > 3 {
-            return Err("待办最多支持三级".into());
+            return Err("事项最多支持三级".into());
         }
     }
     let changed = tx
@@ -626,9 +638,9 @@ fn move_todo_to(conn: &mut Connection, id: i64, parent_id: Option<i64>) -> Resul
         )
         .map_err(|e| e.to_string())?;
     if changed == 0 {
-        return Err("这条待办已不存在".into());
+        return Err("此事项已不存在".into());
     }
-    tx.commit().map_err(|e| e.to_string())
+    Ok(())
 }
 
 #[tauri::command]
@@ -697,6 +709,7 @@ mod tests {
         let task = save_with_images(
             &mut conn,
             None,
+            None,
             "",
             vec![pasted(), pasted()],
             None,
@@ -720,6 +733,7 @@ mod tests {
         let edited = save_with_images(
             &mut conn,
             Some(task.id),
+            None,
             "  Screenshot  ",
             vec![ImageInput::Existing { id: second }, pasted()],
             Some(TodoTime {
@@ -765,6 +779,7 @@ mod tests {
         let task = save_with_images(
             &mut conn,
             None,
+            None,
             "Original",
             vec![ImageInput::Pasted {
                 data_url: example_png(),
@@ -784,12 +799,13 @@ mod tests {
             },
         ] {
             assert!(
-                save_with_images(&mut conn, Some(task.id), "Discarded", vec![input], None, None).is_err()
+                save_with_images(&mut conn, Some(task.id), None, "Discarded", vec![input], None, None).is_err()
             );
         }
         assert!(save_with_images(
             &mut conn,
             Some(another.id),
+            None,
             "Wrong owner",
             vec![ImageInput::Existing {
                 id: task.image_ids[0]
@@ -798,7 +814,7 @@ mod tests {
             None,
         )
         .is_err());
-        assert!(save_with_images(&mut conn, Some(task.id), " ", vec![], None, None).is_err());
+        assert!(save_with_images(&mut conn, Some(task.id), None, " ", vec![], None, None).is_err());
         let listed = load_todos(&conn).unwrap();
         let retained = listed.iter().find(|saved| saved.id == task.id).unwrap();
         assert_eq!(retained.text, "Original");
@@ -811,13 +827,13 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         initialize_schema(&mut conn).unwrap();
         let tag = insert_tag(&mut conn, "Personal", "purple").unwrap();
-        let task = save_with_images(&mut conn, None, "Original", vec![], None, Some(vec![tag.id])).unwrap();
-        let failed = save_with_images(&mut conn, Some(task.id), "Discarded", vec![], None, Some(vec![i64::MAX]));
+        let task = save_with_images(&mut conn, None, None, "Original", vec![], None, Some(vec![tag.id])).unwrap();
+        let failed = save_with_images(&mut conn, Some(task.id), None, "Discarded", vec![], None, Some(vec![i64::MAX]));
         assert!(failed.is_err());
         let tasks = load_todos(&conn).unwrap();
         assert_eq!(tasks[0].text, "Original");
         assert_eq!(tasks[0].tag_ids, [tag.id]);
-        let edited = save_with_images(&mut conn, Some(task.id), "Updated", vec![], None, Some(vec![])).unwrap();
+        let edited = save_with_images(&mut conn, Some(task.id), None, "Updated", vec![], None, Some(vec![])).unwrap();
         assert!(edited.tag_ids.is_empty());
         assert!(load_todos(&conn).unwrap()[0].tag_ids.is_empty());
     }
@@ -828,7 +844,7 @@ mod tests {
         initialize_schema(&mut conn).unwrap();
         let tag = insert_tag(&mut conn, "Work", "purple").unwrap();
         let task = save_with_images(
-            &mut conn, None, "Plan", vec![], None, Some(vec![tag.id]),
+            &mut conn, None, None, "Plan", vec![], None, Some(vec![tag.id]),
         ).unwrap();
         conn.execute_batch("ALTER TABLE todo_tags DROP COLUMN color; DROP TABLE todo_tag_sequence").unwrap();
         assert!(!tag_schema_installed(&conn).unwrap());
@@ -860,6 +876,25 @@ mod tests {
         let tasks = load_todos(&conn).unwrap();
         assert_eq!(tasks[0].id, task.id);
         assert!(tasks[0].tag_ids.is_empty());
+    }
+
+    #[test]
+    fn creating_subitems_saves_the_parent_and_rejects_invalid_trees_atomically() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        initialize_schema(&mut conn).unwrap();
+        let root = insert_todo(&conn, "root").unwrap().id;
+        let add = |conn: &mut Connection, parent| {
+            save_with_images(conn, None, Some(parent), "child", vec![], None, None)
+        };
+        let child = add(&mut conn, root).unwrap();
+        let leaf = add(&mut conn, child.id).unwrap();
+        assert_eq!(child.parent_id, Some(root));
+        assert_eq!(leaf.parent_id, Some(child.id));
+        assert!(add(&mut conn, leaf.id).is_err());
+        assert!(add(&mut conn, 9999).is_err());
+        let rows = load_todos(&conn).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.iter().find(|row| row.id == leaf.id).unwrap().parent_id, Some(child.id));
     }
 
     #[test]

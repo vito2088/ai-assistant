@@ -380,7 +380,7 @@ test('extracted tasks stay pending until explicit selection and repeated additio
   assert.equal(f.calls.filter(c => c.name === 'ai_add_todos').length, 0);
   await f.ai.action('ai-add-todos', button('s1'));
   assert.deepEqual(plain(f.calls.find(c => c.name === 'ai_add_todos').args.texts), ['任务一']);
-  await assert.rejects(f.ai.action('ai-add-todos', button('s1')), /勾选待办/);
+  await assert.rejects(f.ai.action('ai-add-todos', button('s1')), /勾选事项/);
   assert.equal(f.calls.filter(c => c.name === 'ai_add_todos').length, 1);
 });
 
@@ -392,18 +392,19 @@ test('restart marks interrupted responses retryable and model output is escaped 
   assert.doesNotMatch(f.ai.view(), /<img src=x/);
 });
 
-const runEvent = (name = 'assistant_create_todo', state = 'success', data = { id: 7, text: '<img src=x onerror=1>' }) => ({ callId: '0:call_1', name, title: '创建待办', state, result: state === 'running' ? null : { ok: true, data, error: null, reused: false } });
+const runEvent = (name = 'assistant_create_todo', state = 'success', data = { id: 7, text: '<img src=x onerror=1>' }) => ({ callId: '0:call_1', name, title: '创建事项', state, result: state === 'running' ? null : { ok: true, data, error: null, reused: false } });
 
 test('ordinary chat opts into tools and persists escaped execution records', async () => {
   const f = await fixture({ handler: async (name, args) => {
     if (name !== 'ai_generate') return;
     assert.equal(args.allowTools, true); assert.ok(args.toolScope.startsWith('s1:'));
     args.onTool.onmessage(runEvent(undefined, 'running'));
-    args.onTool.onmessage(runEvent()); return '已创建';
+    args.onTool.onmessage({ ...runEvent(), title: '创建待办' }); return '已创建';
   }});
-  f.ai.input(input('新增待办')); await f.ai.submit({ id: 'ai-chat-form' }); await f.flush();
+  f.ai.input(input('新增事项')); await f.ai.submit({ id: 'ai-chat-form' }); await f.flush();
   const last = f.saved.get('s1').messages.at(-1);
   assert.equal(last.toolRuns.length, 1); assert.equal(last.toolRuns[0].state, 'success');
+  assert.match(f.ai.view(), /<strong>创建事项<\/strong>/);
   assert.match(f.ai.view(), /&lt;img src=x onerror=1&gt;/); assert.doesNotMatch(f.ai.view(), /<img src=x/);
 });
 
@@ -428,7 +429,7 @@ test('retry preserves successful actions, their scope, and the model execution c
     assert.match(JSON.stringify(args.messages), /assistant_create_todo/);
     assert.match(JSON.stringify(args.messages), /success/); return '已读取执行结果';
   }});
-  f.ai.input(input('创建任务')); await f.ai.submit({ id: 'ai-chat-form' });
+  f.ai.input(input('创建事项')); await f.ai.submit({ id: 'ai-chat-form' });
   await f.ai.action('ai-retry', button('s1')); await f.flush();
   assert.equal(scopes[0], scopes[1]);
   assert.equal(f.saved.get('s1').messages.filter(m => m.toolRuns?.length).length, 1);
@@ -465,7 +466,7 @@ test('late tool completion after cancellation or navigation updates the originat
     if (name !== 'ai_generate') return;
     channel = args.onTool; channel.onmessage(runEvent(undefined, 'running')); await gate.promise; throw new Error('已停止生成');
   }});
-  f.ai.input(input('创建任务')); const pending = f.ai.submit({ id: 'ai-chat-form' }); await tick();
+  f.ai.input(input('创建事项')); const pending = f.ai.submit({ id: 'ai-chat-form' }); await tick();
   await f.ai.action('ai-select', button('s2')); gate.resolve(); await pending;
   channel.onmessage(runEvent()); await f.flush();
   assert.equal(f.saved.get('s1').messages.at(-1).toolRuns[0].state, 'success');

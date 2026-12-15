@@ -1,3 +1,4 @@
+import { svgIcon } from '../../shared/icons';
 import { h, getLocale, escapeHtml as esc } from '../../shared/i18n';
 import './notes.css';
 
@@ -11,20 +12,20 @@ export function noteTime(timestamp: number, full = false) {
 export function notesPage(notes: readonly NoteItem[], noteActions: (note: NoteItem) => string) {
   return `<section class="page-body notes-page">
     <div class="notes-toolbar">
-      <span>${notes.length} ${h('条速记')}</span>
-      <button type="button" class="primary small" data-action="new-note" aria-haspopup="dialog">${h('新增速记')}</button>
+      <span>${notes.length} ${h('条笔记')}</span>
+      <button type="button" class="primary small" data-action="new-note" aria-haspopup="dialog">${svgIcon('add')}${h('新增笔记')}</button>
     </div>
     <div class="list scroll-area note-list">${notes.length ? notes.map(note => `<article class="note-card">
       <header class="note-card-header">
         <time>${noteTime(note.updatedAt)}</time>
         <div class="note-card-actions">
-          <button type="button" class="note-details-button" data-action="note-details" data-id="${note.id}" aria-haspopup="dialog">${h('详情')}</button>
-          <button type="button" data-action="edit-note" data-id="${note.id}" aria-haspopup="dialog">${h('编辑')}</button>
-          <button type="button" data-action="delete-note" data-id="${note.id}">${h('删除')}</button>
+          <button type="button" class="note-details-button" data-action="note-details" data-id="${note.id}" aria-haspopup="dialog">${svgIcon('expand')}${h('详情')}</button>
+          <button type="button" data-action="edit-note" data-id="${note.id}" aria-haspopup="dialog" title="${h('编辑')}" aria-label="${h('编辑')}">${svgIcon('edit')}</button>
+          <button type="button" data-action="delete-note" data-id="${note.id}" title="${h('删除')}" aria-label="${h('删除')}">${svgIcon('trash')}</button>
         </div>
       </header>
       <div class="note-content">${esc(note.content)}</div>
       ${noteActions(note)}
-    </article>`).join('') : `<div class="empty"><div class="empty-icon">✎</div><strong>${h('还没有速记')}</strong></div>`}</div>
+    </article>`).join('') : `<div class="empty"><div class="empty-icon">${svgIcon('edit')}</div><strong>${h('还没有笔记')}</strong></div>`}</div>
   </section>`;
 }

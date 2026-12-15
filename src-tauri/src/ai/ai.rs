@@ -652,7 +652,7 @@ fn replace_note(
     content: &str,
 ) -> Result<(), String> {
     if content.trim().is_empty() || content.chars().count() > 2000 {
-        return Err("速记需在 1～2000 字之间，请先精简结果".into());
+        return Err("笔记需在 1～2000 字之间，请先精简结果".into());
     }
     let changed = conn
         .execute(
@@ -661,7 +661,7 @@ fn replace_note(
         )
         .map_err(|e| e.to_string())?;
     if changed == 0 {
-        return Err("原速记已变更或删除，请重新整理；也可另存结果".into());
+        return Err("原笔记已变更或删除，请重新整理；也可另存结果".into());
     }
     Ok(())
 }
@@ -676,7 +676,7 @@ fn add_todos(conn: &mut rusqlite::Connection, texts: Vec<String>) -> Result<(), 
             .iter()
             .any(|t| t.trim().is_empty() || t.chars().count() > 200)
     {
-        return Err("请选择 1～50 项待办，每项不超过 200 字".into());
+        return Err("请选择 1～50 个事项，每项不超过 200 字".into());
     }
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     for text in texts {

@@ -23,7 +23,7 @@
       "shadow": false,
       "resizable": false,
       "skipTaskbar": false,
-      "visible": true
+      "visible": false
     }],
     "security": { "csp": null, "assetProtocol": { "enable": true, "scope": ["$APPLOCALDATA/capture-drafts/**"] } }
   },

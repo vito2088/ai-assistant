@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { TimedTask } from './time-tools';
 import { h } from '../../shared/i18n';
 import './reminder-alert.css';
+import '../../shared/context-menu';
 const root = document.querySelector<HTMLElement>('#reminder')!;
 let current: TimedTask | undefined;
 let busy = false;

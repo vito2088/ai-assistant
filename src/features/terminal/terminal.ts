@@ -1,5 +1,6 @@
 import {invoke,Channel} from '@tauri-apps/api/core';
-import {open,save} from '@tauri-apps/plugin-dialog';
+import { pickOpen, pickSave } from '../file-manager/file-picker';
+import { tasks } from '../tasks/task-center';
 import type {Terminal as XTerminal} from '@xterm/xterm';
 import type {FitAddon} from '@xterm/addon-fit';
 import {confirm} from '../../shared/app-dialog';
@@ -304,7 +305,7 @@ export class TerminalWorkspace {
     const collect=()=>{const form=d.querySelector('form')!;form.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input[name],select[name]').forEach(el=>{if(el.name==='port')value.port=Number(el.value);else (value as unknown as Record<string,string>)[el.name]=el.value;});};
     let busy=false;draw();
     d.addEventListener('input',collect);d.addEventListener('change',e=>{collect();if((e.target as HTMLInputElement).name==='auth')draw();});
-    d.addEventListener('click',e=>{const action=(e.target as HTMLElement).closest<HTMLElement>('[data-term-action]')?.dataset.termAction;if(action==='cancel'&&!busy)this.closeDialog(d);if(action==='pick-directory'||action==='pick-key')void (async()=>{const path=await open({directory:action==='pick-directory',multiple:false});if(typeof path==='string'){collect();if(action==='pick-directory')value.cwd=path;else value.keyPath=path;draw();}})().catch(e=>this.toast(errorText(e)));});
+    d.addEventListener('click',e=>{const action=(e.target as HTMLElement).closest<HTMLElement>('[data-term-action]')?.dataset.termAction;if(action==='cancel'&&!busy)this.closeDialog(d);if(action==='pick-directory'||action==='pick-key')void (async()=>{const path=await pickOpen({purpose:'terminal-'+action,directory:action==='pick-directory'});if(typeof path==='string'){collect();if(action==='pick-directory')value.cwd=path;else value.keyPath=path;draw();}})().catch(e=>this.toast(errorText(e)));});
     d.addEventListener('cancel',e=>{e.preventDefault();if(!busy)this.closeDialog(d);});
     d.addEventListener('submit',e=>{e.preventDefault();if(busy)return;busy=true;collect();d.querySelector<HTMLButtonElement>('[type=submit]')!.disabled=true;void (async()=>{try{const saved=await invoke<TerminalProfile>('terminal_save_profile',{value});this.profiles=[...this.profiles.filter(p=>p.id!==saved.id),saved];this.closeDialog(d);this.render();this.toast(t('已保存'));if(!p.id&&saved.kind==='local')await this.connect(saved);}catch(e){const error=d.querySelector('.term-form-error');if(d.isConnected&&error)error.textContent=errorText(e);else this.toast(errorText(e));}finally{busy=false;const submit=d.querySelector<HTMLButtonElement>('[type=submit]');if(submit)submit.disabled=false;}})();});
     d.showModal();d.querySelector<HTMLInputElement>('[name=name]')!.focus();
@@ -344,8 +345,8 @@ export class TerminalWorkspace {
       case 'file-refresh':if(s)await this.list(s,s.path);break;
       case 'file-up':if(s)await this.list(s,remoteParent(s.path));break;
       case 'file-open':if(s){const entry=s.entries.find(e=>e.path===el.dataset.path);if(entry?.directory)await this.list(s,entry.path);else if(entry)await this.preview(s,entry);}break;
-      case 'file-upload':if(s){const paths=await open({multiple:true,directory:false});for(const local of typeof paths==='string'?[paths]:paths??[]){const name=local.split(/[\\/]/).at(-1)!;const exists=s.entries.some(e=>e.name===name);if(exists&&!await confirm(t('远程已有同名文件，确认覆盖？'),{kind:'warning',title:name}))continue;void this.transfer(s,'upload',local,remoteJoin(s.path,name),exists);}}break;
-      case 'file-download':if(s){const entry=s.entries.find(e=>e.path===el.dataset.path);if(entry&&!entry.directory){const local=await save({defaultPath:entry.name});if(local)void this.transfer(s,'download',local,entry.path,true);}}break;
+      case 'file-upload':if(s){const paths=await pickOpen({purpose:'terminal-upload',multiple:true});for(const local of typeof paths==='string'?[paths]:paths??[]){const name=local.split(/[\\/]/).at(-1)!;const exists=s.entries.some(e=>e.name===name);if(exists&&!await confirm(t('远程已有同名文件，确认覆盖？'),{kind:'warning',title:name}))continue;void this.transfer(s,'upload',local,remoteJoin(s.path,name),exists);}}break;
+      case 'file-download':if(s){const entry=s.entries.find(e=>e.path===el.dataset.path);if(entry&&!entry.directory){const local=await pickSave({purpose:'terminal-download',defaultPath:entry.name});if(local)void this.transfer(s,'download',local,entry.path,true);}}break;
       case 'file-mkdir':if(s){const name=await this.textInput(t('新建文件夹'),'');if(name){await invoke('terminal_file_action',{id:s.id,operation:'mkdir',path:s.path,target:name});await this.list(s,s.path);}}break;
       case 'file-rename':if(s){const entry=s.entries.find(e=>e.path===el.dataset.path);if(entry){const name=await this.textInput(t('重命名'),entry.name);if(name&&name!==entry.name){await invoke('terminal_file_action',{id:s.id,operation:'rename',path:entry.path,target:name});await this.list(s,s.path);}}}break;
       case 'file-delete':if(s){const entry=s.entries.find(e=>e.path===el.dataset.path);if(entry&&await confirm(`${t('删除远程文件或空文件夹？')}\n${entry.path}`,{title:t('删除'),destructive:true})){await invoke('terminal_file_action',{id:s.id,operation:'remove',path:entry.path,target:null});await this.list(s,s.path);}}break;
@@ -364,8 +365,28 @@ export class TerminalWorkspace {
   private textInput(title:string,initial:string):Promise<string|null>{return new Promise(resolve=>{const d=this.makeDialog(title);d.innerHTML=`<header><strong>${esc(title)}</strong>${button('cancel','关闭','close')}</header><form><label>${h('名称')}<input name="value" value="${esc(initial)}" required maxlength="255"></label><footer><button type="button" data-term-action="cancel">${h('取消')}</button><button type="submit" class="term-primary">${h('确认')}</button></footer></form>`;const finish=(value:string|null)=>{this.closeDialog(d);resolve(value);};d.addEventListener('submit',e=>{e.preventDefault();finish(d.querySelector<HTMLInputElement>('input')!.value);});d.addEventListener('click',e=>{if((e.target as HTMLElement).closest('[data-term-action=cancel]'))finish(null);});d.addEventListener('cancel',e=>{e.preventDefault();finish(null);});d.showModal();d.querySelector('input')!.select();});}
   private async transfer(s:LiveSession,direction:string,local:string,remote:string,overwrite:boolean){
     const transfer:Transfer={id:crypto.randomUUID(),session:s.id,name:local.split(/[\\/]/).at(-1)!,direction,done:0,total:0,speed:0,status:'running',error:''};this.transfers.push(transfer);this.transfers=this.transfers.filter(x=>x.status==='running'||this.transfers.indexOf(x)>=this.transfers.length-30);this.render();
-    const onEvent=new Channel<{type:string;done?:number;total?:number;speed?:number}>();onEvent.onmessage=e=>{if(e.type==='progress'){transfer.done=e.done??0;transfer.total=e.total??0;transfer.speed=e.speed??0;this.schedule();}};
-    try{await invoke('terminal_transfer',{id:s.id,transferId:transfer.id,direction,local,remote,overwrite,onEvent});transfer.status='done';this.toast(t('传输完成'));if(this.sessions.includes(s))await this.list(s,s.path);}catch(e){transfer.status='error';transfer.error=errorText(e);this.toast(transfer.error);}finally{this.render();}
+    try {
+      const title = t(direction === 'upload' ? '上传文件' : '下载');
+      await tasks.run(title + ' · ' + transfer.name, remote, async report => {
+        const onEvent = new Channel<{type:string;done?:number;total?:number;speed?:number}>();
+        onEvent.onmessage = event => {
+          if (event.type !== 'progress') return;
+          transfer.done = event.done ?? 0;
+          transfer.total = event.total ?? 0;
+          transfer.speed = event.speed ?? 0;
+          report({done: transfer.done, total: transfer.total, detail: formatBytes(transfer.done) + ' / ' + formatBytes(transfer.total)});
+          this.schedule();
+        };
+        await invoke('terminal_transfer', {id:s.id,transferId:transfer.id,direction,local,remote,overwrite,onEvent});
+      });
+      transfer.status = 'done';
+      this.toast(t('传输完成'));
+      if (this.sessions.includes(s)) await this.list(s,s.path);
+    } catch (error) {
+      transfer.status = 'error';
+      transfer.error = errorText(error);
+      this.toast(transfer.error);
+    } finally { this.render(); }
   }
   private aiView(s:LiveSession){
     const busy=s.tasks.some(t=>t.busy);const approvals=s.tasks.flatMap(task=>task.approvals.map(a=>({task,a})));

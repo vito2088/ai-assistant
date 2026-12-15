@@ -1,4 +1,12 @@
+mod archive;
+mod archive_progress;
 mod paths;
+pub(crate) mod preview;
+mod recycle;
+#[cfg(windows)]
+pub(crate) mod recycle_bin;
+mod transfer;
+mod volumes;
 
 use serde::Serialize;
 use std::fs;
@@ -65,6 +73,25 @@ fn read_directory(path: PathBuf) -> std::io::Result<Directory> {
 }
 
 #[tauri::command]
+pub(crate) async fn files_locations(app: AppHandle) -> Result<Locations, String> {
+    let downloads = app
+        .path()
+        .download_dir()
+        .ok()
+        .map(|path| paths::display(&path));
+    Ok(Locations {
+        volumes: filesystem(volumes::list).await?,
+        downloads,
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct Locations {
+    volumes: Vec<volumes::Volume>,
+    downloads: Option<String>,
+}
+
+#[tauri::command]
 pub(crate) async fn files_list(app: AppHandle, path: Option<String>) -> Result<Directory, String> {
     let target = match path {
         Some(path) => paths::absolute(&path)?,
@@ -77,6 +104,12 @@ pub(crate) async fn files_list(app: AppHandle, path: Option<String>) -> Result<D
 pub(crate) async fn files_create_folder(directory: String, name: String) -> Result<(), String> {
     let path = paths::absolute(&directory)?.join(paths::name(&name)?);
     filesystem(move || fs::create_dir(path)).await
+}
+
+#[tauri::command]
+pub(crate) async fn files_create_file(directory: String, name: String) -> Result<(), String> {
+    let path = paths::absolute(&directory)?.join(paths::name(&name)?);
+    filesystem(move || fs::File::create_new(path).map(drop)).await
 }
 
 #[tauri::command]
@@ -100,6 +133,103 @@ pub(crate) async fn files_open(path: String) -> Result<(), String> {
     filesystem(move || {
         fs::metadata(&path)?;
         paths::open(&path)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub(crate) struct PickedPath {
+    path: String,
+    directory: bool,
+    parent: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn files_validate_selection(path: String) -> Result<PickedPath, String> {
+    let path = paths::absolute(&path)?;
+    filesystem(move || {
+        let path = fs::canonicalize(path)?;
+        let metadata = fs::metadata(&path)?;
+        if !(metadata.is_file() || metadata.is_dir()) {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        Ok(PickedPath {
+            directory: metadata.is_dir(),
+            parent: path.parent().map(paths::display),
+            path: paths::display(&path),
+        })
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub(crate) struct SaveTarget {
+    path: String,
+    exists: bool,
+}
+
+#[tauri::command]
+pub(crate) async fn files_validate_save(
+    directory: String,
+    name: String,
+) -> Result<SaveTarget, String> {
+    let directory = paths::absolute(&directory)?;
+    paths::name(&name)?;
+    filesystem(move || {
+        let directory = fs::canonicalize(directory)?;
+        if !fs::metadata(&directory)?.is_dir() {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+        }
+        let path = directory.join(name);
+        let exists = match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => true,
+            Ok(_) => return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        Ok(SaveTarget {
+            path: paths::display(&path),
+            exists,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn files_paste(
+    source: String,
+    directory: String,
+    cut: bool,
+) -> Result<(), String> {
+    let source = paths::absolute(&source)?;
+    let directory = paths::absolute(&directory)?;
+    filesystem(move || transfer::paste(&source, &directory, cut)).await
+}
+
+#[tauri::command]
+pub(crate) async fn files_recycle(path: String) -> Result<(), String> {
+    let path = paths::absolute(&path)?;
+    filesystem(move || {
+        fs::symlink_metadata(&path)?;
+        recycle::delete(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn files_archive(
+    path: String,
+    extract: bool,
+    progress: tauri::ipc::Channel<archive_progress::ArchiveProgress>,
+) -> Result<(), String> {
+    let path = paths::absolute(&path)?;
+    filesystem(move || {
+        let mut progress = archive_progress::Progress::new(Some(progress));
+        if extract {
+            archive::extract(&path, &mut progress)
+        } else {
+            archive::compress(&path, &mut progress)
+        }
     })
     .await
 }

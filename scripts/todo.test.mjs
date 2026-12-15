@@ -49,6 +49,16 @@ test('tag filtering composes with the timeline and surfaces a matching child ind
   const render = filter => parseHTML(api.todoPage(tasks, composer, 'none', 'day', false, filter)).document;
   const filtered = render(5);
   assert.ok(filtered.querySelector('.todo-timeline'));
+  for (const action of ['compact', 'create-todo-tag', 'manage-todo-tags']) {
+    const button = filtered.querySelector(`[data-action="${action}"]`);
+    assert.equal(button.getAttribute('aria-label'), button.textContent);
+    assert.equal(button.title, button.textContent);
+  }
+  for (const main of [true, false]) {
+    const { document } = parseHTML(api.todoForm(composer, main));
+    assert.equal(document.querySelectorAll('#todo-form button[type="submit"]').length, 1);
+    assert.equal(!!document.querySelector('[data-action="create-todo-tag"]'), main);
+  }
   assert.equal(filtered.querySelector('[data-todo-drop="1"]'), null);
   assert.equal(filtered.querySelector('[data-todo-drop="3"]'), null);
   const tag = filtered.querySelector('[data-todo-drop="2"] .todo-tag');
@@ -57,11 +67,67 @@ test('tag filtering composes with the timeline and surfaces a matching child ind
   assert.equal(tag.style.getPropertyValue('--tag-bg'), '#204ee4');
   assert.equal(tag.style.getPropertyValue('--tag-ink'), '#fff');
   assert.equal(filtered.querySelector('#todo-form .todo-tag').style.getPropertyValue('--tag-bg'), '#204ee4');
-  assert.equal(filtered.querySelector('[data-todo-drag]'), null);
+  assert.equal(filtered.querySelector('[data-todo-drag]').dataset.todoDrag, '2');
+  assert.ok(filtered.querySelector('[data-action="promote-todo"]'));
+  const leaf = { id: 4, parentId: 2, text: 'Leaf', createdAt: 47, completed: false, tagIds: [7] };
+  const tree = [...tasks, leaf];
+  const filteredLeaf = parseHTML(api.todoPage(tree, composer, 'none', 'none', false, 7)).document;
+  assert.equal(filteredLeaf.querySelector('[data-action="add-subtodo"]'), null);
+  const compact = parseHTML(api.compactTodoRows(tree, () => '', [], tree)).document;
+  assert.ok(compact.querySelector('[data-todo-drop="1"] [data-action="add-subtodo"]'));
+  assert.ok(compact.querySelector('[data-todo-drop="2"] [data-action="add-subtodo"]'));
+  assert.equal(compact.querySelector('[data-todo-drop="4"] [data-action="add-subtodo"]'), null);
+  assert.equal(compact.querySelectorAll('.todo-children .todo-children .compact-row').length, 1);
   assert.equal(filtered.querySelectorAll('#todo-form input[checked]').length, 2);
   assert.equal(render('all').querySelectorAll('.todo-row').length, 3);
   assert.equal(render('untagged').querySelector('.todo-row .todo-text').textContent, 'Parent');
-  assert.match(render(99).querySelector('.empty').textContent, /没有符合标签筛选的待办/);
+  assert.match(render(99).querySelector('.empty').textContent, /没有符合标签筛选的事项/);
+
+  // The progress ring uses the filtered rows, including matching descendants.
+  tasks[1].completed = true;
+  const progress = filter => render(filter).querySelector('.todo-count i').style.getPropertyValue('--progress');
+  assert.equal(progress('all'), '33%');
+  assert.equal(progress(5), '100%');
+  assert.equal(progress(6), '50%');
+  assert.equal(progress(99), '0%');
+});
+
+test('pointer drag nests, promotes one level, returns to root and cancels safely', async () => {
+  const { document, window, Event } = parseHTML(`<main><div data-todo-drop="root"></div><div class="scroll-area">
+    <div data-todo-drop="3"><button data-todo-drag="3"></button></div><div data-todo-drop="4"></div></div></main>`);
+  const exports = {};
+  vm.runInNewContext(compile(await readFile(new URL('../src/features/documents/todo-drag.ts', import.meta.url), 'utf8')), { exports, document, window });
+  const app = document.querySelector('main');
+  const handle = app.querySelector('button');
+  const source = handle.parentElement;
+  const target = app.querySelector('[data-todo-drop="4"]');
+  const root = app.querySelector('[data-todo-drop="root"]');
+  let captured = false;
+  app.setPointerCapture = () => { captured = true; };
+  app.hasPointerCapture = () => captured;
+  app.releasePointerCapture = () => { captured = false; };
+  source.getBoundingClientRect = () => ({ left: 60, top: 110, bottom: 150 });
+  app.querySelector('.scroll-area').getBoundingClientRect = () => ({ top: 60, bottom: 600, left: 0, right: 400 });
+  document.elementFromPoint = (x, y) => y < 60 ? root : y > 150 ? target : source;
+  const calls = [];
+  const items = [{ id: 1 }, { id: 2, parentId: 1 }, { id: 3, parentId: 2 }, { id: 4 }];
+  exports.installTodoDrag(app, () => items, (id, parent) => calls.push([id, parent]));
+  const send = (type, x, y) => handle.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), {
+    clientX: x, clientY: y, pointerId: 5, button: 0, isPrimary: true,
+  }));
+  for (const [x, y, expected] of [[80, 180, target], [42, 120, source], [80, 32, root]]) {
+    send('pointerdown', 80, 120);
+    send('pointermove', x, y);
+    assert.equal(app.querySelector('.todo-drop-active'), expected);
+    send('pointerup', x, y);
+    assert.equal(captured, false);
+    assert.equal(app.querySelector('.todo-drop-active'), null);
+  }
+  send('pointerdown', 80, 120);
+  send('pointermove', 80, 180);
+  send('pointercancel', 80, 180);
+  send('pointerup', 80, 180);
+  assert.deepEqual(calls, [[3, 4], [3, 1], [3, null]]);
 });
 
 test('tag management creates custom colors, renames tags and confirms deletion', async () => {
@@ -155,9 +221,9 @@ test('the edit dialog saves the task text and tags only on submit', async () => 
   const calls = [];
   let succeed;
   const exports = {}, tagApi = {}, saved = [];
-  function invoke(name, args) { calls.push([name, args.id, args.text, Array.from(args.tagIds)]); return new Promise(resolve => { succeed = resolve; }); }
+  function invoke(name, args) { calls.push([name, args.id, args.parentId, args.text, Array.from(args.tagIds)]); return new Promise(resolve => { succeed = resolve; }); }
   const i18n = { h: text => text, t: text => text, escapeHtml: text => text };
-  vm.runInNewContext(compile(tagsSource), { exports: tagApi, require: () => i18n });
+  vm.runInNewContext(compile(tagsSource), { exports: tagApi, require: () => ({ ...i18n, svgIcon: () => '' }) });
   vm.runInNewContext(compile(editor), { document, exports, require: () => ({
     ...i18n, ...tagApi,
     invoke, svgIcon: () => '',
@@ -180,12 +246,25 @@ test('the edit dialog saves the task text and tags only on submit', async () => 
   const submit = () => dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
   submit();
   submit();
-  assert.deepEqual(calls, [['save_todo_with_images', 7, 'Updated', [2]]]);
+  assert.deepEqual(calls, [['save_todo_with_images', 7, null, 'Updated', [2]]]);
   assert.equal(saved.length, 0);
   succeed({ ...todo, text: 'Updated', imageIds: [] });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.querySelector('dialog'), null);
   assert.deepEqual(saved, [[7, 'Updated']]);
+
+  exports.openTodoEditor(app, { ...todo, imageIds: [99] }, item => saved.push([item.id, item.text]), tags, 'child');
+  dialog = app.querySelector('dialog[open]');
+  assert.equal(dialog.querySelector('textarea').value, '');
+  assert.equal(dialog.querySelector('#todo-edit-time').value, '');
+  assert.equal(dialog.querySelector('button[type="submit"]').textContent, '添加子事项');
+  dialog.querySelector('textarea').value = 'Child';
+  dialog.querySelector('input[name="todo-tag"]').checked = true;
+  dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  assert.deepEqual(calls[1], ['save_todo_with_images', null, 7, 'Child', [1]]);
+  succeed({ id: 8, text: 'Child', parentId: 7, completed: false, createdAt: 43 });
+  await new Promise(setImmediate);
+  assert.deepEqual(saved[1], [8, 'Child']);
 });
 
 test('image paste shows a temporary preview and can save an image-only edit', async () => {

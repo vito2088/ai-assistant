@@ -2,8 +2,9 @@ import { t, h, setLocale } from '../../shared/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { join } from '@tauri-apps/api/path';
-import { save } from '@tauri-apps/plugin-dialog';
+import { pickSave } from '../file-manager/file-picker';
 import './system-capture-editor.css';
+import '../../shared/context-menu';
 import { captureIcon } from './capture-icons';
 import { translateCaptureText } from './capture-translation';
 import { captureTextPreferences } from './capture-preferences';
@@ -285,7 +286,7 @@ async function saveAs() {
     let directory = '';
     try { const preferences = JSON.parse(saved ?? '{}'); if (typeof preferences?.screenshotDirectory === 'string') directory = preferences.screenshotDirectory; } catch { /* Use the system default folder for invalid preferences. */ }
     const name = t('截图-{0}.png', [new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-')]);
-    let destination = await save({ title: t('另存截图'), defaultPath: directory ? await join(directory, name) : name, filters: [{ name: 'PNG', extensions: ['png'] }] });
+    let destination = await pickSave({ purpose: 'capture-export', title: t('另存截图'), defaultPath: directory ? await join(directory, name) : name, filters: [{ name: 'PNG', extensions: ['png'] }] });
     if (!destination) return;
     if (!/\.[^\\/.]+$/.test(destination)) destination += '.png';
     if (!/\.png$/i.test(destination)) throw new Error(t('请使用 .png 文件扩展名'));

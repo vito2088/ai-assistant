@@ -1,4 +1,5 @@
-import { open } from '@tauri-apps/plugin-dialog';
+import { basename, dirname } from '@tauri-apps/api/path';
+import { pickOpen } from '../file-manager/file-picker';
 import { getLocale, t } from '../../shared/i18n';
 import { createDocument, openFolder, readDocument, saveDocument, type Project } from './editor-api';
 import { EditorDocuments } from './editor-documents';
@@ -58,6 +59,15 @@ export class CodeEditor {
     }
   }
 
+  async openLocalFile(path: string) {
+    const existing = this.projects.containing(path);
+    const project = existing?.project ?? this.projects.open(await openFolder(await dirname(path)));
+    const relative = existing?.relative ?? await basename(path);
+    project.expanded = true;
+    await project.tree.reveal(relative);
+    await this.openFile(project, relative);
+  }
+
   private async click(event: MouseEvent) {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button) return;
@@ -111,8 +121,7 @@ export class CodeEditor {
     this.choosing = true;
     this.renderControls();
     try {
-      const picked = await open({ directory: true, multiple: true });
-      const paths = typeof picked === 'string' ? [picked] : picked;
+      const paths = await pickOpen({ directory: true, multiple: true, purpose: 'editor-projects', title: t('选择项目文件夹') });
       if (!paths?.length) return;
       const results = await Promise.allSettled(paths.map(openFolder));
       for (const result of results) if (result.status === 'fulfilled') this.projects.open(result.value);

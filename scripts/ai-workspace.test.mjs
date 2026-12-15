@@ -10,6 +10,11 @@ const {createConversation,planTasks,materializePlan,nextTasks,visibleMessages,re
 const contacts=[{id:'ds',name:'DeepSeek',aliases:['DS']},{id:'gpt',name:'GPT',aliases:['审查员']},{id:'codex',name:'Codex',aliases:[]}];
 const plain=v=>JSON.parse(JSON.stringify(v));
 function group(){return createConversation(['ds','gpt','codex'],'测试组',true);}
+test('waiting language in direct messages is passed through to the selected CLI',()=>{
+ const c=createConversation(['codex'],'Codex');
+ const text='等待任务完成后再回复';
+ assert.deepEqual(plain(planTasks(text,c,contacts)),[{contactId:'codex',instruction:text,dependsOnContacts:[],dependsOnTasks:[]}]);
+});
 test('routes explicit mentions and direct names without broadcasting unaddressed messages',()=>{
  const c=group();assert.deepEqual(plain(planTasks('请整理需求',c,contacts)).map(s=>s.contactId),['ds']);assert.deepEqual(plain(planTasks('@GPT 检查一下',c,contacts)).map(s=>s.contactId),['gpt']);assert.deepEqual(plain(planTasks('审查员，请检查',c,contacts)).map(s=>s.contactId),['gpt']);assert.deepEqual(plain(planTasks('这份文档提到了 GPT 的能力',c,contacts)).map(s=>s.contactId),['ds']);
 });
@@ -45,6 +50,22 @@ function uiFixture(handler){
  workspace.ready=true;workspace.contacts=contacts.map(c=>({...c,kind:'api',profileId:'p',model:'',permission:{...exports.defaultPermission('api'),mode:'workspace',appTools:true},instructions:'',executable:''}));
  const c=group();workspace.conversations=[c];workspace.current=c.id;return{workspace,c,calls,saved,notices};
 }
+test('local menu opens the existing CLI contact and a failed login preserves the draft',async()=>{
+ const {workspace:w,calls}=uiFixture();
+ w.contacts[2].kind='codex';
+ w.cli.codex={installed:true,ready:false,error:'请先登录'};
+ assert.match(w.cliMenu(),/data-action="aiw-open-contact"[^>]*data-id="codex"/);
+ await w.action('aiw-open-contact',{dataset:{id:'codex'}});
+ const chat=w.conversation();
+ chat.draft='你好';
+ await assert.rejects(()=>w.submit({id:'aiw-chat-form'}),/请先登录/);
+ assert.equal(chat.draft,'你好');
+ assert.equal(calls.some(c=>c.name==='ai_workspace_run'),false);
+ w.cli.codex={installed:true,ready:true,version:'codex-cli 0.177.4'};
+ assert.match(w.view(),/codex-cli 0.177.4 · 已登录/);
+ await w.action('aiw-open-contact',{dataset:{id:'codex'}});
+ assert.equal(w.conversation().id,chat.id);
+});
 test('real UI scheduler waits for successful execution and binds tasks to exact contact IDs',async()=>{
  const gate=deferred(),order=[];
  const f=uiFixture(async(name,args)=>{if(name==='ai_workspace_run'){const task=f.c.tasks.find(t=>t.id===args.id);order.push(task.contactId);if(task.contactId==='ds')await gate.promise;args.onEvent.onmessage({type:'text',text:task.contactId+' result'});return{text:task.contactId+' done',sessionId:task.contactId+'-session'};}});

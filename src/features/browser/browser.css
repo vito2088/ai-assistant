@@ -1,13 +1,120 @@
-.browser-page{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;background:#fbfaf8}
-.browser-toolbar{display:flex;flex:none;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #e9e5ef;background:#fbfaf8}
-.browser-toolbar button{display:grid;width:32px;height:32px;flex:none;place-items:center;padding:0;border:1px solid #e8e1ef;border-radius:7px;background:#f3eef9;color:#654d9a}
-.browser-toolbar button:hover:not(:disabled){background:#e9e0f8}
-.browser-toolbar button svg{width:16px;height:16px}
-.browser-toolbar input{flex:1;min-width:0;height:34px;padding:7px 10px;border:1px solid #ddd6e9;border-radius:8px;background:#fff;color:#2a2740;font-size:13px}
-.browser-status{flex:none;margin:0;padding:6px 11px;background:#f1ecfa;color:#5c4b80;font-size:12px;overflow-wrap:anywhere}
+.browser-page{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;background:var(--canvas);container-type:inline-size}
+.browser-tabs{display:flex;flex:1;min-height:0;flex-direction:column}
+[data-bookmark-dock="sidebar"]{display:flex;flex:none;min-width:0;max-height:44%}
+[data-bookmark-dock="top"]{flex:none;min-width:0}
+.browser-quick-bookmarks[hidden]{display:none}
+.browser-quick-bookmarks button{display:flex;align-items:center;gap:6px;min-width:0;min-height:28px;padding:3px 7px;border:0;border-radius:6px;background:transparent;color:var(--ink);font-size:var(--text-control);text-align:start}
+.browser-quick-bookmarks button:hover{background:var(--accent-selected);color:var(--accent-strong)}
+.browser-quick-bookmarks button:focus-visible{outline-offset:-2px}
+.browser-quick-bookmarks svg{width:15px;height:15px;flex:none;color:var(--accent)}
+.browser-quick-bookmarks [data-bookmark-folder] svg{color:var(--tone-amber)}
+.browser-quick-bookmarks button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.browser-quick-items{display:flex;min-width:0;min-height:0;gap:2px;scrollbar-width:thin}
+[data-bookmark-dock="sidebar"] .browser-quick-bookmarks{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;margin-bottom:8px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+[data-bookmark-dock="sidebar"] .browser-quick-bookmarks[hidden]{display:none}
+[data-bookmark-dock="sidebar"] .browser-quick-items{flex-direction:column;overflow:auto}
+[data-bookmark-dock="sidebar"] .browser-quick-items button{flex:none}
+.browser-quick-heading{flex:none;margin-bottom:2px}
+.browser-quick-heading button{font-weight:600;color:var(--ink-muted)}
+[data-bookmark-dock="top"] .browser-quick-items{overflow-x:auto;padding:3px 9px;border-bottom:1px solid var(--line)}
+[data-bookmark-dock="top"] .browser-quick-items button{flex:none;max-width:180px}
+.browser-toolbar{position:relative;display:flex;flex:none;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--canvas)}
+.browser-toolbar>button{display:grid;width:32px;height:32px;flex:none;place-items:center;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink-muted)}
+.browser-toolbar>button:hover:not(:disabled){background:var(--accent-selected)}
+.browser-toolbar>button svg{width:16px;height:16px}
+.browser-address-field{position:relative;flex:1;min-width:0}
+.browser-toolbar input{display:block;width:100%;min-width:0;height:32px;padding:5px 10px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;color:var(--ink);font-size:var(--text-control)}
+.browser-progress{position:absolute;inset:auto 0 -1px;height:3px;overflow:hidden;pointer-events:none;border-radius:3px;background:var(--tone-blue);transform-origin:left;transform:scaleX(0);opacity:0}
+.browser-progress[data-phase="loading"]{opacity:1;transform:scaleX(.94);transition:transform 12s cubic-bezier(.04,.68,.12,1)}
+.browser-progress[data-phase="loading"]:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#90ccff,transparent);animation:browser-sweep 1.4s linear infinite}
+.browser-progress[data-phase="done"]{transform:scaleX(1);opacity:0;transition:transform .16s ease-out,opacity .18s .16s}
+@keyframes browser-sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){
+  .browser-progress[data-phase="loading"]{transition:none;transform:scaleX(1)}
+  .browser-progress[data-phase="loading"]:after{animation:none}
+  .browser-progress[data-phase="done"]{transition:none}
+}
+.browser-status{flex:none;margin:0;padding:6px 11px;background:var(--accent-selected);color:var(--ink-muted);font-size:var(--text-caption);overflow-wrap:anywhere}
 .browser-status[hidden],.browser-empty[hidden]{display:none}
-.browser-viewport{display:grid;flex:1;min-width:0;min-height:0;place-items:center;margin:0 5px 5px 0;background:#fff;overflow:hidden}
-.browser-empty{display:grid;justify-items:center;gap:10px;padding:20px;text-align:center;color:#605475;font-size:12px}
-.browser-empty svg{width:40px;height:40px;color:#8572b8}
-.browser-empty strong{font-size:18px;color:#403653}
-@container (max-width:465px){.browser-toolbar{gap:4px;padding:8px 6px}.browser-toolbar button{width:26px}}
+.browser-viewport{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);flex:1;min-width:0;min-height:0;place-items:center;margin:0 5px 5px 0;background:#fff;overflow:hidden}
+.browser-empty{width:100%;max-height:100%;min-height:0;overflow:auto;padding:20px;color:var(--ink-muted);font-size:var(--text-control)}
+.browser-welcome{display:grid;justify-items:center;gap:10px;text-align:center}
+.browser-welcome svg{width:40px;height:40px;color:var(--accent)}
+.browser-welcome strong{font-size:var(--text-heading);color:var(--ink)}
+.browser-recent{max-width:720px;margin:28px auto 0}
+.browser-recent header,.browser-history header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.browser-recent header{margin-bottom:8px;color:var(--ink)}
+.browser-recent button,.browser-history button,#browser-suggestions button{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:var(--ink);font-size:var(--text-control);text-align:start}
+.browser-recent header button{color:var(--accent);gap:4px}
+.browser-recent header svg,.browser-history svg,#browser-suggestions svg{width:16px;height:16px;flex:none}
+.browser-recent>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr));gap:10px}
+.browser-recent [data-visit]{display:grid;grid-template-columns:32px minmax(0,1fr);gap:3px 9px;padding:12px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.browser-recent [data-visit] span{grid-row:span 2;display:grid;place-items:center;height:32px;border-radius:9px;background:var(--tone-blue-bg);color:var(--tone-blue);font-weight:600;font-size:var(--text-heading)}
+.browser-recent [data-visit]:nth-child(4n+2) span{color:var(--tone-teal);background:var(--tone-teal-bg)}
+.browser-recent [data-visit]:nth-child(4n+3) span{color:var(--tone-amber);background:var(--tone-amber-bg)}
+.browser-recent [data-visit]:nth-child(4n) span{color:var(--tone-plum);background:var(--tone-plum-bg)}
+.browser-recent button:hover,.browser-history button:hover:not(:disabled),#browser-suggestions button:is(:hover,[aria-selected=true]){background:var(--accent-light);border-color:var(--accent-border)}
+.browser-recent [data-visit] :is(strong,small),.browser-visit :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.browser-recent small,.browser-visit small,.browser-history time{color:var(--ink-muted);font-size:var(--text-caption)}
+.browser-visit{min-width:0;flex:1}
+.browser-visit small{margin-top:2px}
+
+#browser-suggestions{
+  position:absolute;z-index:10;inset:calc(100% + 6px) 0 auto;
+  max-height:min(360px,45vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:4px;border:1px solid var(--line-strong);border-radius:var(--menu-radius);
+  background:var(--surface);box-shadow:var(--shadow-menu)
+}
+#browser-suggestions button{width:100%;gap:12px}
+#browser-suggestions svg{color:var(--ink-subtle)}
+.browser-history{width:min(640px,calc(100vw - 28px));margin:auto;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-menu)}
+.browser-history::backdrop{background:var(--scrim)}
+.browser-history header{padding:12px 16px 0}
+.browser-history h2{margin:0 auto 0 0;font-size:var(--text-heading)}
+.browser-history [data-history-clear],.browser-history [data-remove-visit]:hover{color:var(--tone-rose)}
+.browser-history input{width:calc(100% - 32px);height:34px;margin:12px 16px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:7px;font-size:var(--text-control)}
+.browser-history ul{list-style:none;margin:0;padding:6px 10px;overflow:auto;height:min(50vh,440px);border-top:1px solid var(--line)}
+.browser-history li{display:flex;align-items:center;gap:4px}
+.browser-history li+li{border-top:1px solid var(--line-soft)}
+.browser-history [data-visit]{flex:1;padding:9px}
+.browser-history-empty{justify-content:center;color:var(--ink-muted);padding:32px 0}
+@media(max-width:480px){.browser-history [data-visit]{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}}
+@container (max-width:465px){.browser-toolbar{gap:4px;padding:8px 6px}.browser-toolbar>button{width:26px}}
+@container (max-width:440px){
+  .browser-toolbar{flex-wrap:wrap;row-gap:8px}
+  .browser-address-field{order:1;flex-basis:100%}
+}
+
+.browser-bookmarks{width:min(420px,calc(100vw - 28px));max-height:calc(100vh - 30px);margin:auto;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-menu);overflow:hidden}
+.browser-bookmarks[open]{display:flex;flex-direction:column}
+.browser-bookmarks::backdrop{background:var(--scrim)}
+.browser-bookmarks header{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line-soft)}
+.browser-bookmarks h2{margin:0;font-size:var(--text-heading)}
+.browser-bookmark-body{min-width:0;min-height:0;overflow-y:auto}
+.browser-bookmarks fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;min-width:0;margin:0;padding:16px;border:0}
+.browser-bookmarks [hidden]{display:none}
+.browser-bookmarks label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:var(--text-control);font-weight:600}
+.browser-bookmark-position{padding:12px 16px;border-bottom:1px solid var(--line-soft)}
+.browser-bookmarks :is(input,select){width:100%;min-width:0;height:34px;padding:5px 9px;border:1px solid var(--line-strong);border-radius:7px;background:var(--surface);color:var(--ink);font-size:var(--text-control);font-weight:400}
+.browser-bookmarks button:not(.primary){min-height:32px;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:var(--text-control)}
+.browser-bookmarks button:not(.primary):hover{background:var(--surface-hover)}
+.browser-bookmarks header button{display:grid;width:31px;place-items:center;padding:0;border-color:transparent}
+.browser-bookmarks footer{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line-soft)}
+.browser-bookmarks footer .primary{min-height:32px}
+.browser-bookmark-url{margin:6px 0 0;overflow-wrap:anywhere;color:var(--ink-muted);font-size:var(--text-caption)}
+.browser-bookmark-message{margin:0;padding:12px 16px;background:var(--accent-light);color:var(--ink);font-size:var(--text-control);overflow-wrap:anywhere}
+.browser-bookmark-list{display:grid;gap:2px;max-height:min(265px,38vh);margin:0;padding:4px;overflow:auto;list-style:none;border:1px solid var(--line-soft);border-radius:8px}
+.browser-bookmark-list li{min-width:0}
+.browser-bookmark-list button:not(.primary){display:flex;width:100%;min-height:36px;align-items:center;gap:8px;padding:6px 8px;border-color:transparent;text-align:left}
+.browser-bookmark-list button svg{flex:none;color:var(--accent)}
+.browser-bookmark-list button[data-bookmark-folder] svg:first-child{color:var(--tone-amber)}
+.browser-bookmark-list button[data-bookmark-folder] svg:last-child{width:14px;margin-inline-start:auto}
+.browser-bookmark-list button :is(span,strong,small){display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.browser-bookmark-list small{margin-top:2px;color:var(--ink-muted);font-size:var(--text-caption)}
+.browser-bookmark-empty{padding:14px 8px;color:var(--ink-muted);font-size:var(--text-control);text-align:center}
+.browser-bookmarks summary{display:flex;width:max-content;max-width:100%;min-height:30px;align-items:center;gap:5px;color:var(--accent-strong);cursor:pointer;list-style:none;font-size:var(--text-control)}
+.browser-bookmarks summary::-webkit-details-marker{display:none}
+.browser-bookmarks summary:hover{text-decoration:underline}
+.browser-bookmarks summary svg{flex:none;width:15px;height:15px}
+.browser-bookmark-folder-form{display:flex;gap:6px;margin-top:5px}
+.browser-bookmark-folder-form button{flex:none}

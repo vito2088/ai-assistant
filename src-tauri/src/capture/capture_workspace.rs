@@ -92,6 +92,7 @@ pub fn open_system_capture_editor(app: AppHandle, path: String) -> Result<(), St
         let mut url=tauri::Url::parse("http://localhost/system-capture.html").map_err(|e|e.to_string())?;
         url.query_pairs_mut().append_pair("path",&path);
         let w=WebviewWindowBuilder::new(&app,"system-capture",WebviewUrl::App(format!("system-capture.html?{}",url.query().unwrap_or("")).into()))
+            .devtools(cfg!(debug_assertions))
             .title("小助手 · 系统截图编辑").decorations(false).resizable(false).shadow(false).always_on_top(true).skip_taskbar(true).visible(false).build().map_err(|e|e.to_string())?;
         let result=(||{w.set_position(*monitor.position()).map_err(|e|e.to_string())?;w.set_size(*monitor.size()).map_err(|e|e.to_string())?;Ok(())})();
         if result.is_err(){let _=w.destroy();}result
@@ -137,6 +138,7 @@ pub async fn pin_capture(app: AppHandle, path: String, bounds: PinBounds) -> Res
     url.query_pairs_mut().append_pair("path", &path);
     let label = format!("capture-pin-{}", Uuid::new_v4());
     let pinned = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(format!("capture-pin.html?{}", url.query().unwrap_or("")).into()))
+        .devtools(cfg!(debug_assertions))
         .title("小助手 · 截图贴图").transparent(true).no_redirection_bitmap(true).decorations(false).resizable(false).shadow(false).skip_taskbar(true).always_on_top(true).visible(false).build().map_err(|e| e.to_string())?;
     disable_capture_transitions(&pinned);
     let result = (|| {
@@ -164,6 +166,7 @@ pub fn pin_native_image(app:&AppHandle,path:&str,x:i32,y:i32,width:u32,height:u3
     let y=y.min(screen_y+screen_height.saturating_sub(height+controls)as i32).max(screen_y);
     let mut url=tauri::Url::parse("http://localhost/capture-pin.html").map_err(|e|e.to_string())?;url.query_pairs_mut().append_pair("path",path);
     let label=format!("capture-pin-{}",Uuid::new_v4());let pin=WebviewWindowBuilder::new(app,&label,WebviewUrl::App(format!("capture-pin.html?{}",url.query().unwrap_or("")).into()))
+        .devtools(cfg!(debug_assertions))
         .title("小助手 · 截图贴图").transparent(true).no_redirection_bitmap(true).decorations(false).resizable(false).shadow(false).skip_taskbar(true).always_on_top(true).focused(false).visible(false).build().map_err(|e|e.to_string())?;
     disable_capture_transitions(&pin);
     let result=(||{pin.set_size(tauri::PhysicalSize::new(width,height+controls)).map_err(|e|e.to_string())?;pin.set_position(tauri::PhysicalPosition::new(x,y)).map_err(|e|e.to_string())?;Ok(())})();

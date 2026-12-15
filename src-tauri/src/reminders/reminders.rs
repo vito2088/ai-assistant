@@ -215,6 +215,7 @@ pub fn start(app: AppHandle) -> Result<(), String> {
                             "reminder-alert",
                             WebviewUrl::App("reminder.html".into()),
                         )
+                        .devtools(cfg!(debug_assertions))
                         .title("小助手 · 提醒")
                         .transparent(true)
                         .decorations(false)

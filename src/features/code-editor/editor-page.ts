@@ -33,6 +33,11 @@ export class EditorPage {
     instance.openProject(project);
   }
 
+  async openLocalFile(path: string) {
+    const instance = await this.load();
+    await instance.openLocalFile(path);
+  }
+
   private load(): Promise<CodeEditor> {
     if (this.instance) return Promise.resolve(this.instance);
     return this.loading ??= import('./code-editor').then(({ CodeEditor }) => {

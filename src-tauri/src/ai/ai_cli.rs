@@ -22,7 +22,7 @@ fn hidden(command: &mut Command) {
         command.process_group(0);
     }
 }
-fn candidates(name: &str) -> Vec<PathBuf> {
+pub(super) fn candidates(name: &str) -> Vec<PathBuf> {
     let mut dirs = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .unwrap_or_default();
@@ -50,7 +50,7 @@ fn candidates(name: &str) -> Vec<PathBuf> {
     }
     out
 }
-fn resolve(kind: &str, custom: &str) -> Result<PathBuf, String> {
+pub(super) fn resolve(kind: &str, custom: &str) -> Result<PathBuf, String> {
     if !["codex", "claude"].contains(&kind) {
         return Err("不支持的命令行执行端".into());
     }
@@ -81,7 +81,7 @@ pub(super) fn native_path(path: &Path) -> PathBuf {
     }
     path.to_path_buf()
 }
-fn prepare(path: &Path, args: &[String]) -> Result<Command, String> {
+pub(super) fn prepare(path: &Path, args: &[String]) -> Result<Command, String> {
     #[cfg(windows)]
     {
         let ext = path
@@ -199,9 +199,14 @@ struct ProcessResult {
     stderr: String,
 }
 // Shared process cleanup for the terminal's explicitly approved, non-interactive AI jobs.
-pub(super) fn terminal_command(command: Command, cancel: impl Fn() -> bool) -> Result<Value, String> {
+pub(super) fn terminal_command(
+    command: Command,
+    cancel: impl Fn() -> bool,
+) -> Result<Value, String> {
     let result = collect(command, "", Duration::from_secs(60), cancel, |_| {})?;
-    Ok(json!({"exitCode":result.status.code(),"stdout":truncate(&result.stdout,32768),"stderr":truncate(&result.stderr,32768),"truncated":result.stdout.len()>32768||result.stderr.len()>32768}))
+    Ok(
+        json!({"exitCode":result.status.code(),"stdout":truncate(&result.stdout,32768),"stderr":truncate(&result.stderr,32768),"truncated":result.stdout.len()>32768||result.stderr.len()>32768}),
+    )
 }
 fn collect(
     mut command: Command,
@@ -358,13 +363,99 @@ fn collect(
         stderr: errors,
     })
 }
+fn probe(path: &Path, args: &[&str]) -> Result<ProcessResult, String> {
+    let args = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut command = prepare(path, &args)?;
+    command.current_dir(std::env::temp_dir());
+    collect(command, "", Duration::from_secs(15), || false, |_| {})
+}
+
+fn incompatible_codex_config(stderr: &str) -> bool {
+    stderr.contains("unknown variant")
+        && (stderr.contains("service_tier")
+            || (stderr.contains("config.toml") && stderr.contains("expected `fast` or `flex`")))
+}
+
+fn contact_path(kind: &str, custom: &str) -> Result<PathBuf, String> {
+    if kind != "codex" {
+        return resolve(kind, custom).map(|p| native_path(&p));
+    }
+    if custom.trim().is_empty() {
+        return super::ai_codex::binary();
+    }
+    // Older contacts saved the auto-detected npm shim as an explicit path.
+    // Leave working custom versions alone. Never retry an actual task.
+    let path = Path::new(custom);
+    #[cfg(windows)]
+    if path.is_absolute() && path.ends_with("app/resources/codex.exe") && !path.is_file() {
+        return super::ai_codex::binary();
+    }
+    let resolved = native_path(&resolve(kind, custom)?);
+    if matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("codex.cmd" | "codex.ps1" | "codex" | "codex.exe")
+    ) {
+        let Ok(preferred) = super::ai_codex::binary() else {
+            return Ok(resolved);
+        };
+        if resolved != preferred
+            && probe(&resolved, &["login", "status"])
+                .is_ok_and(|r| !r.status.success() && incompatible_codex_config(&r.stderr))
+        {
+            return Ok(preferred);
+        }
+    }
+    Ok(resolved)
+}
+
+fn detect(kind: &str, custom: &str) -> Result<Value, String> {
+    let path = contact_path(kind, custom)?;
+    let version = probe(&path, &["--version"])?;
+    if !version.status.success() {
+        return Err("程序版本检测失败，请检查程序路径".into());
+    }
+    let args: &[&str] = if kind == "codex" {
+        &["login", "status"]
+    } else {
+        &["auth", "status", "--json"]
+    };
+    let status = probe(&path, args);
+    let (ready, error) = match status {
+        Ok(r) if kind == "codex" && r.status.success() => (Some(true), None),
+        Ok(r) if kind == "codex" && incompatible_codex_config(&r.stderr) => (
+            Some(false),
+            Some("Codex 版本与配置不兼容，请清空联系人程序路径后重新检测或更新 Codex"),
+        ),
+        Ok(r) if kind == "codex" && r.stderr.to_lowercase().contains("not logged in") => {
+            (Some(false), Some("请先在 Codex 中登录，再重新检测"))
+        }
+        Ok(r) if kind == "claude" => match serde_json::from_str::<Value>(&r.stdout)
+            .ok()
+            .and_then(|v| v["loggedIn"].as_bool())
+        {
+            Some(true) => (Some(true), None),
+            Some(false) => (
+                Some(false),
+                Some("请先在 Claude Code 中登录或配置认证，再重新检测"),
+            ),
+            None => (None, Some("无法确认登录状态")),
+        },
+        _ => (None, Some("无法确认登录状态")),
+    };
+    Ok(
+        json!({"kind":kind,"installed":true,"path":path,"version":truncate(version.stdout.trim(),200),"ready":ready,"error":error}),
+    )
+}
+
 #[tauri::command]
 pub async fn ai_cli_detect(kind: String, executable: Option<String>) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move||{
-        let path=match resolve(&kind,executable.as_deref().unwrap_or_default()){Ok(path)=>path,Err(e)=>return Ok(json!({"kind":kind,"installed":false,"error":e}))};
-        let result=collect(prepare(&path,&["--version".into()])?,"",Duration::from_secs(15),||false,|_|{})?;
-        Ok::<_,String>(json!({"kind":kind,"installed":result.status.success(),"path":path,"version":truncate(result.stdout.trim(),200),"error":if result.status.success(){Value::Null}else{json!(truncate(&result.stderr,1000))}}))
-    }).await.map_err(|e|e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        detect(&kind, executable.as_deref().unwrap_or_default()).unwrap_or_else(
+            |error| json!({"kind":kind,"installed":false,"ready":false,"error":error}),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn ai_cli_install(kind: String, on_event: Channel<Value>) -> Result<Value, String> {
@@ -387,8 +478,13 @@ pub async fn ai_cli_install(kind: String, on_event: Channel<Value>) -> Result<Va
     }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
-pub fn ai_cli_open(kind: String, executable: Option<String>) -> Result<(), String> {
-    let path = native_path(&resolve(&kind, executable.as_deref().unwrap_or_default())?);
+pub async fn ai_cli_open(kind: String, executable: Option<String>) -> Result<(), String> {
+    let bundled = kind == "codex";
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        contact_path(&kind, executable.as_deref().unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     #[cfg(windows)]
     {
         use windows::{
@@ -405,12 +501,18 @@ pub fn ai_cli_open(kind: String, executable: Option<String>) -> Result<(), Strin
             .chain(Some(0))
             .collect::<Vec<_>>();
         let verb = "open\0".encode_utf16().collect::<Vec<_>>();
+        let no_daemon = "--no-daemon\0".encode_utf16().collect::<Vec<_>>();
+        let params = if bundled && path.ends_with("app/resources/codex.exe") {
+            PCWSTR(no_daemon.as_ptr())
+        } else {
+            PCWSTR::null()
+        };
         let result = unsafe {
             ShellExecuteW(
                 Some(HWND::default()),
                 PCWSTR(verb.as_ptr()),
                 PCWSTR(file.as_ptr()),
-                None,
+                params,
                 None,
                 SW_SHOWNORMAL,
             )
@@ -446,19 +548,21 @@ pub async fn run(
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move||{
         runtime.approve("启动本机 AI 任务",&json!({"engine":c.kind,"workspace":c.permission.workspace,"permission":c.permission.mode,"task":truncate(&prompt,1500)}))?;
-        let path=resolve(&c.kind,&c.executable)?;let mut args=vec![];
+        let path=contact_path(&c.kind,&c.executable)?;let mut args=vec![];
         let session=session.filter(|s|!s.is_empty()&&s.len()<120&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'));
         if c.kind=="codex"{
             args.extend(["exec".into()]);if let Some(s)=session{args.extend(["resume".into(),s]);}args.extend(["--json".into(),"--skip-git-repo-check".into()]);
             if c.permission.mode!="inherit"{args.extend(["-c".into(),format!("sandbox_mode='{}'",match c.permission.mode.as_str(){"read"=>"read-only","full"=>"danger-full-access",_=>"workspace-write"})]);}
             if c.permission.mode=="full"&&!c.permission.ask{args.push("--dangerously-bypass-approvals-and-sandbox".into());}args.push("-".into());
         }else{
-            args.extend(["-p".into(),"--output-format".into(),"stream-json".into(),"--verbose".into()]);if let Some(s)=session{args.extend(["--resume".into(),s]);}
+            args.extend(["-p".into(),"--output-format".into(),"stream-json".into(),"--verbose".into(),"--include-partial-messages".into()]);if let Some(s)=session{args.extend(["--resume".into(),s]);}
             match c.permission.mode.as_str(){"read"=>args.extend(["--permission-mode".into(),"plan".into(),"--disallowedTools".into(),"Edit,Write,NotebookEdit,Bash,PowerShell".into()]),"workspace"=>args.extend(["--permission-mode".into(),"acceptEdits".into()]),"full" if !c.permission.ask=>args.push("--dangerously-skip-permissions".into()),_=>{}}
         }
         let mut bridge=if c.permission.app_tools||c.permission.desktop {Some(super::ai_bridge::Bridge::start(app,runtime.clone())?)}else{None};
         if let Some(bridge)=bridge.as_mut(){bridge.configure(&c.kind,&mut args)?;}
         let mut command=prepare(&path,&args)?;
+        if c.kind=="codex"{command.envs(super::ai_codex::proxy_env());}
+        else{command.env_remove("CLAUDECODE");}
         if let Some(bridge)=bridge.as_ref(){bridge.environment(&mut command);}
         if !c.permission.workspace.is_empty(){let dir=std::fs::canonicalize(&c.permission.workspace).map_err(|_|"工作目录不存在")?;if !dir.is_dir(){return Err("工作目录不是文件夹".into());}command.current_dir(native_path(&dir));}
         let state=MutexState::default();
@@ -474,6 +578,7 @@ pub async fn run(
 #[derive(Default)]
 struct CliState {
     text: String,
+    partial: String,
     session: Option<String>,
     complete: bool,
     failed: bool,
@@ -491,12 +596,14 @@ fn parse_event(kind: &str, v: &Value, s: &mut CliState, r: &Runtime) {
             s.complete = true;
         }
         if ty == "turn.failed" || ty == "error" {
-            s.failed = true;
+            // A recoverable network retry is also emitted as "error".
+            s.failed |= ty == "turn.failed";
             s.error = v["error"]["message"]
                 .as_str()
                 .or(v["message"].as_str())
                 .unwrap_or("执行失败")
                 .into();
+            r.emit(json!({"type":"activity","text":truncate(&s.error,1500)}));
         }
         if ty == "item.completed" && v["item"]["type"] == "agent_message" {
             if let Some(text) = v["item"]["text"].as_str() {
@@ -513,13 +620,24 @@ fn parse_event(kind: &str, v: &Value, s: &mut CliState, r: &Runtime) {
                 s.session = Some(id.into());
             }
         }
+        if ty == "stream_event"
+            && v["event"]["type"] == "content_block_delta"
+            && v["event"]["delta"]["type"] == "text_delta"
+        {
+            if let Some(text) = v["event"]["delta"]["text"].as_str() {
+                s.partial.push_str(text);
+                r.emit(json!({"type":"text","text":text}));
+            }
+        }
         if ty == "assistant" {
             if let Some(content) = v["message"]["content"].as_array() {
                 for block in content {
                     if let Some(text) = block["text"].as_str() {
                         s.text.push_str(text);
                         s.text.push('\n');
-                        r.emit(json!({"type":"text","text":format!("{text}\n")}));
+                        let tail = text.strip_prefix(s.partial.as_str()).unwrap_or(text);
+                        r.emit(json!({"type":"text","text":format!("{tail}\n")}));
+                        s.partial.clear();
                     } else if block["type"] == "tool_use" || block["type"] == "tool_result" {
                         r.emit(json!({"type":"activity","text":truncate(&block.to_string(),6000)}));
                     }
@@ -528,7 +646,10 @@ fn parse_event(kind: &str, v: &Value, s: &mut CliState, r: &Runtime) {
         }
         if ty == "result" {
             s.complete = true;
-            s.failed = v["is_error"].as_bool().unwrap_or(false);
+            s.failed = v["is_error"].as_bool().unwrap_or(false)
+                || v["subtype"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("error"));
             if let Some(text) = v["result"].as_str() {
                 s.text = text.into();
                 if s.failed {
@@ -539,7 +660,17 @@ fn parse_event(kind: &str, v: &Value, s: &mut CliState, r: &Runtime) {
                 s.session = Some(id.into());
             }
             if s.failed && s.error.is_empty() {
-                s.error = truncate(&v.to_string(), 3000).into();
+                s.error = v["errors"]
+                    .as_array()
+                    .map(|errors| {
+                        errors
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or_else(|| "Claude Code 执行失败，请检查账号和模型配置".into());
             }
         }
     }
@@ -581,7 +712,54 @@ pub fn shell_command(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recognizes_service_tier_errors_in_both_cli_formats() {
+        assert!(super::incompatible_codex_config(
+            "unknown variant `priority` in service_tier"
+        ));
+        assert!(super::incompatible_codex_config(
+            "config.toml:17:16: unknown variant `default`, expected `fast` or `flex`"
+        ));
+        assert!(!super::incompatible_codex_config(
+            "config.toml: unknown variant in approval_policy"
+        ));
+    }
     use super::*;
+    #[test]
+    fn retries_and_partial_messages_keep_only_final_output() {
+        let runtime = Runtime::test(Default::default());
+        let mut state = CliState::default();
+        for event in [
+            json!({"type":"error","message":"Reconnecting..."}),
+            json!({"type":"item.completed","item":{"type":"agent_message","text":"OK"}}),
+            json!({"type":"turn.completed"}),
+        ] {
+            parse_event("codex", &event, &mut state, &runtime);
+        }
+        assert!(state.complete && !state.failed);
+        assert_eq!(state.text.trim(), "OK");
+        let mut state = CliState::default();
+        for event in [
+            json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"OK"}}}),
+            json!({"type":"assistant","message":{"content":[{"type":"text","text":"OK"}]}}),
+            json!({"type":"result","subtype":"success","result":"OK"}),
+        ] {
+            parse_event("claude", &event, &mut state, &runtime);
+        }
+        assert!(state.complete && !state.failed && state.partial.is_empty());
+        assert_eq!(state.text, "OK");
+    }
+    #[test]
+    #[ignore = "requires local signed-in Codex and Claude Code; no model requests"]
+    fn check_installed_contacts() {
+        for kind in ["codex", "claude"] {
+            let auto = detect(kind, "").unwrap();
+            let previous = detect(kind, &resolve(kind, "").unwrap().to_string_lossy()).unwrap();
+            assert_eq!(auto["ready"], true, "{auto}");
+            assert_eq!(previous["ready"], true, "{previous}");
+            println!("{} / old contact {}", auto["version"], previous["version"]);
+        }
+    }
     #[cfg(windows)]
     #[test]
     fn canonical_powershell_wrapper_runs_with_spaces_without_policy_bypass() {

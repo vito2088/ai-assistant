@@ -20,6 +20,8 @@ mod ai_agent;
 mod ai_bridge;
 #[path = "ai/ai_cli.rs"]
 mod ai_cli;
+#[path = "ai/ai_codex.rs"]
+mod ai_codex;
 #[path = "ai/ai_desktop.rs"]
 mod ai_desktop;
 #[path = "ai/ai_files.rs"]
@@ -62,6 +64,9 @@ mod native_icons;
 mod reminders;
 #[path = "tools/tools.rs"]
 mod tools;
+mod system_apps;
+#[path = "platform/system_metrics.rs"]
+mod system_metrics;
 #[path = "terminal/terminal.rs"]
 mod terminal;
 #[path = "platform/window_recovery.rs"]
@@ -242,7 +247,8 @@ fn schema_version(conn: &Connection) -> Result<i64, String> {
 fn needs_schema_update(conn: &Connection, version: i64) -> Result<bool, String> {
     Ok(version != DATABASE_SCHEMA_VERSION
         || !todo_extensions_installed(conn)?
-        || !documents::todos::tag_schema_installed(conn)?)
+        || !documents::todos::tag_schema_installed(conn)?
+        || !browser::bookmarks::schema_installed(conn)?)
 }
 
 fn prepare_database(conn: &mut Connection, data_dir: &Path) -> Result<(), String> {
@@ -450,6 +456,7 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
          END;",
     ).map_err(|e| e.to_string())?;
     documents::todos::initialize_tag_schema(&tx)?;
+    browser::bookmarks::initialize_schema(&tx)?;
     tx.pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
@@ -747,6 +754,7 @@ fn validate_public_setting(key: &str, value: &str) -> Result<(), String> {
         "capture_preferences",
         "capture_shortcuts",
         "autostart",
+        "start_maximized",
         "mode",
         "page",
         "document_section",
@@ -790,6 +798,11 @@ async fn quit_app(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn run() {
+    // The devtools feature is for browser tabs. Keep app windows debug-only.
+    let mut context = tauri::generate_context!();
+    for window in &mut context.config_mut().app.windows {
+        window.devtools = Some(cfg!(debug_assertions));
+    }
     tauri::Builder::default()
         .manage(tools::ToolState::default())
         .manage(database_transfer::DatabaseTransfer::default())
@@ -880,15 +893,37 @@ pub fn run() {
         })
         .invoke_handler({
         let handle_command: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+            system_metrics::system_metrics,
             browser::browser_navigate,
             browser::browser_present,
             browser::browser_action,
             browser::browser_location,
             browser::browser_close,
+            browser::bookmarks::browser_bookmarks,
+            browser::bookmarks::browser_create_bookmark_folder,
+            browser::bookmarks::browser_save_bookmark,
             file_manager::files_list,
+            file_manager::files_locations,
+            #[cfg(windows)]
+            file_manager::recycle_bin::files_recycle_bin,
+            #[cfg(windows)]
+            file_manager::recycle_bin::files_restore_recycled_item,
+            #[cfg(windows)]
+            file_manager::recycle_bin::files_empty_recycle_bin,
             file_manager::files_create_folder,
+            file_manager::files_create_file,
             file_manager::files_rename,
             file_manager::files_open,
+            file_manager::preview::files_preview_data,
+            file_manager::preview::files_preview_workbook,
+            file_manager::preview::files_preview_document,
+            file_manager::files_validate_selection,
+            file_manager::files_validate_save,
+            file_manager::files_paste,
+            file_manager::files_recycle,
+            file_manager::files_archive,
+            system_apps::system_apps_list,
+            system_apps::system_apps_action,
             code_editor::code_editor_open_folder,
             code_editor::code_editor_list,
             code_editor::code_editor_read,
@@ -946,6 +981,11 @@ pub fn run() {
             ai_workspace::ai_workspace_cancel,
             ai_workspace::ai_workspace_approve,
             ai_cli::ai_cli_detect,
+            ai_codex::ai_codex_threads,
+            ai_codex::chat::ai_codex_history,
+            ai_codex::chat::ai_codex_run,
+            ai_codex::chat::ai_codex_control,
+            ai_codex::ai_codex_desktop,
             ai_cli::ai_cli_install,
             ai_cli::ai_cli_open,
             ai::ai_cancel,
@@ -1050,7 +1090,7 @@ pub fn run() {
             handle_command(invoke)
         }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("failed to run desktop assistant");
 }
 

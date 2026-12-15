@@ -8,7 +8,7 @@ export type AgentMessage = { id:string; sender:string; text:string; status:'gene
 export type AgentTask = { id:string; contactId:string; messageId:string; replyId:string; instruction:string; dependsOn:string[]; status:TaskStatus; error?:string };
 export type Conversation = { id:string; title:string; kind:'direct'|'group'; members:string[]; defaultContactId:string; messages:AgentMessage[]; tasks:AgentTask[]; updatedAt:number; draft:string; filter:string[]|null; permissions:Record<string,Permission>; engineSessions:Record<string,string>; engineSessionScopes?:Record<string,string>; attachments?:Attachment[] };
 export type Profile = { id:string; name:string; model:string; baseUrl:string; hasKey:boolean; vision:boolean; modelMappings?:{name:string;model:string}[] };
-export type CliInfo = { kind:AgentKind; installed:boolean; path?:string; version?:string; error?:string };
+export type CliInfo = { kind:AgentKind; installed:boolean; ready?:boolean|null; path?:string; version?:string; error?:string };
 export const defaultPermission = (kind:AgentKind):Permission => ({ mode:kind==='api'?'read':'inherit', workspace:'', extraDirs:[], appTools:false, commands:false, desktop:false, ask:true });
 export const permissionLabels:Record<Permission['mode'],string> = { inherit:'跟随原程序', read:'只读分析', workspace:'项目内操作', full:'完全访问' };
 export const taskLabels:Record<TaskStatus,string> = { queued:'等待执行', running:'正在执行', approval:'等待确认', done:'已完成', error:'执行失败', cancelled:'已停止', blocked:'前置任务未完成', interrupted:'上次执行已中断' };
@@ -32,6 +32,7 @@ export type PlanStep = { contactId:string; instruction:string; dependsOnContacts
 export function planTasks(text:string,c:Conversation,contacts:Contact[]):PlanStep[] {
   const members=contacts.filter(a=>c.members.includes(a.id));
   if(!members.length)throw Error('当前会话没有可用联系人');
+  if(c.kind==='direct'&&members.length===1)return [{contactId:members[0].id,instruction:text,dependsOnContacts:[],dependsOnTasks:[]}];
   const found=mentions(text,members), ids=[...new Set(found.map(m=>m.id))];
   if(!ids.length) ids.push(c.defaultContactId||members[0].id);
   if(ids.some(id=>!members.some(m=>m.id===id)))throw Error('默认负责人已移除，请重新选择');

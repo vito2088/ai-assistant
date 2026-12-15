@@ -12,6 +12,16 @@ const orderExports = {};
 vm.runInNewContext(ts.transpileModule(orderSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports:orderExports, require:()=>({featureGroups}), structuredClone });
 const {parseFeatureOrder, orderedGroups, moveFeature} = orderExports;
 
+test('Codex gets its own sidebar slot next to AI in legacy layouts and can be hidden separately',()=>{
+  const order=parseFeatureOrder('{"groups":["tools","ai","document"]}');
+  assert.equal(order.groups.slice(0,4).join(','),'tools,ai,codex,document');
+  assert.equal(parseFeatureOrder('{"groups":["codex","tools","ai"]}').groups[0],'codex');
+  const noAI=visiblePages(parseVisibility('{"aiChat":false}'));
+  assert.ok(noAI.includes('codex')&&!noAI.includes('ai'));
+  const noCodex=visiblePages(parseVisibility('{"codexChats":false}'));
+  assert.ok(noCodex.includes('ai')&&!noCodex.includes('codex'));
+});
+
 test('ordering restores defaults, repairs duplicate/unknown ids and keeps children in their own groups', () => {
   const defaults=parseFeatureOrder(null);
   const moved=moveFeature(defaults,'tools','ai');
@@ -90,7 +100,43 @@ test('settings cannot be hidden, including when every feature is disabled', () =
   assert.deepEqual(setFeatureVisible(state, 'settings', false), state);
   assert.equal(featureGroups.some(group => group.id === 'settings'), false);
   assert.deepEqual(parseVisibility(JSON.stringify(state)), state);
-  state = setFeatureVisible(state, 'app', true);
+  state = setFeatureVisible(state, 'project', true);
   assert.equal(availablePage(state, 'document'), 'workbench');
   assert.equal(availablePage(state, 'settings'), 'settings');
+});
+
+test('project management renders the current computer directly and searches by path', async () => {
+  const source = await readFile(new URL('../src/features/workbench/project-view.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const exports = {};
+  vm.runInNewContext(outputText, {
+    exports, require: () => ({ h: s => s, t: s => s, escapeHtml: s => s, svgIcon: () => '', projectOpenActions: () => '' }),
+  });
+  const html = exports.projectManagementPage({
+    computers: [{ id: 'local', isCurrent: true, name: 'Desktop', platform: 'windows' }],
+    selectedComputerId: 'local', search: 'SOURCE', projectHeads: new Map(),
+    projects: [
+      { id: 1, computerId: 'local', target: 'D:/source/a', name: 'Alpha' },
+      { id: 2, computerId: 'remote', target: 'D:/source/b', name: 'Beta' },
+      { id: 3, computerId: 'local', target: 'D:/other', name: 'Gamma' },
+    ],
+  });
+  assert.match(html, /添加项目/);
+  assert.match(html, /Alpha/);
+  assert.doesNotMatch(html, /工作台|应用|workbench-section|Beta|Gamma/);
+  const form = exports.projectForm({ name: '', target: '', editor: '' });
+  assert.match(form, /项目文件夹/);
+  assert.match(form, /draft-editor/);
+});
+
+test('project management ignores legacy app visibility and keeps project order', () => {
+  const group = featureGroups.find(item => item.id === 'workbench');
+  assert.equal(group.label, '项目管理');
+  assert.deepEqual(group.children.map(item => item.id), ['project']);
+  const hidden = parseVisibility('{"app":true,"project":false}');
+  assert.equal(visiblePages(hidden).includes('workbench'), false);
+  assert.equal(Object.hasOwn(hidden, 'app'), false);
+  const order = parseFeatureOrder('{"groups":["workbench"],"children":{"workbench":["app","project"]}}');
+  assert.equal(order.groups[0], 'workbench');
+  assert.equal(order.children.workbench.join(','), 'project');
 });

@@ -5,16 +5,17 @@ use std::{fs, io::Write, path::{Path, PathBuf}, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
 static LOCK: Mutex<()> = Mutex::new(());
-const KEYS: &[&str] = &["ui_language", "pinned", "autostart", "feature_order", "feature_visibility", "capture_preferences", "capture_shortcuts", "ai_config_v2", "todo_date_display", "todo_grouping"];
+const KEYS: &[&str] = &["ui_language", "pinned", "autostart", "start_maximized", "feature_order", "feature_visibility", "capture_preferences", "capture_shortcuts", "ai_config_v2", "todo_date_display", "todo_grouping"];
 pub fn is_file_setting(key: &str) -> bool { KEYS.contains(&key) }
 fn path(conn: &Connection) -> Option<PathBuf> {
     conn.path().filter(|p| !p.is_empty()).map(|p| Path::new(p).with_file_name("settings.json"))
 }
 fn defaults() -> Value {
     json!({
-        "ui_language": "zh-CN", "pinned": false, "autostart": null, "todo_date_display": "none", "todo_grouping": "none",
+        "ui_language": "zh-CN", "pinned": false, "autostart": null, "start_maximized": true,
+        "todo_date_display": "none", "todo_grouping": "none",
         "feature_order": {"groups":[],"children":{}},
-        "feature_visibility": {"aiChat":true,"todo":true,"note":true,"project":true,"app":true,"terminalSessions":true,"localFiles":true,"webTabs":true,"codeWorkspace":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true,"diskCleanup":true},
+        "feature_visibility": {"aiChat":true,"codexChats":true,"todo":true,"note":true,"project":true,"terminalSessions":true,"localFiles":true,"webTabs":true,"codeWorkspace":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true,"diskCleanup":true},
         "capture_preferences": {"screenshotDirectory":"","recordingDirectory":"","countdown":3,"fps":30,"cursor":true,"autoOcr":false,"autoTranslate":false},
         "capture_shortcuts": {"screenshot":"Ctrl+Alt+KeyA","recording":"Ctrl+Alt+KeyR"},
         "ai_config_v2": {"profiles":[],"activeId":""}
@@ -31,23 +32,27 @@ fn check(ok: bool, field: &str, reason: &str) -> Result<(), String> {
 }
 pub fn validate(value: &Value) -> Result<(), String> {
     let mut normalized=value.clone();
+    if normalized.is_object() && normalized.get("start_maximized").is_none() {
+        normalized["start_maximized"] = json!(true);
+    }
     if normalized.get("feature_order").is_none() { normalized["feature_order"]=json!({"groups":[],"children":{}}); }
     for key in ["todo_date_display", "todo_grouping"] {
         if normalized.get(key).is_none() { normalized[key] = json!("none"); }
     }
     object(&normalized, "settings", KEYS)?;
+    check(normalized["start_maximized"].is_boolean(), "start_maximized", "必须是布尔值")?;
     check(matches!(normalized["todo_date_display"].as_str(), Some("none" | "weekday" | "date")), "todo_date_display", "仅支持 none、weekday、date")?;
     check(matches!(normalized["todo_grouping"].as_str(), Some("none" | "day" | "week" | "month")), "todo_grouping", "仅支持 none、day、week、month")?;
     let order=&normalized["feature_order"];
     object(order,"feature_order",&["groups","children"])?;
-    let groups=["ai","document","workbench","terminal","files","browser","editor","tools"];
+    let groups=["ai","codex","document","workbench","terminal","files","browser","editor","tools"];
     let valid_list=|list:&Value,known:&[&str]| -> bool {
         list.as_array().is_some_and(|items| items.iter().all(|id| id.as_str().is_some_and(|s|known.contains(&s))) && items.iter().filter_map(Value::as_str).collect::<std::collections::HashSet<_>>().len()==items.len())
     };
     check(valid_list(&order["groups"],&groups),"feature_order.groups","必须是无重复的栏目列表")?;
     let children=order["children"].as_object().ok_or("feature_order.children：必须是 JSON 对象")?;
     for (group,items) in children {
-        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"files"=>&["localFiles"],"browser"=>&["webTabs"],"editor"=>&["codeWorkspace"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker","screenOff","drawing","diskCleanup"],_=>return Err("feature_order.children：未知栏目".into()) };
+        let ids:&[&str]=match group.as_str() { "ai"=>&["aiChat"],"codex"=>&["codexChats"],"document"=>&["todo","note"],"workbench"=>&["project","app"],"terminal"=>&["terminalSessions"],"files"=>&["localFiles"],"browser"=>&["webTabs"],"editor"=>&["codeWorkspace"],"tools"=>&["screenshot","recording","calculator","reminder","colorPicker","screenOff","drawing","diskCleanup"],_=>return Err("feature_order.children：未知栏目".into()) };
         check(valid_list(items,ids),&format!("feature_order.children.{group}"),"必须是所属栏目内无重复的功能列表")?;
     }
     check(matches!(value["ui_language"].as_str(), Some("zh-CN" | "en" | "es")), "ui_language", "仅支持 zh-CN、en、es")?;
@@ -56,11 +61,11 @@ pub fn validate(value: &Value) -> Result<(), String> {
     let visibility=value["feature_visibility"].as_object().ok_or("feature_visibility：必须是 JSON 对象")?;
     let mut legacy_visibility=value["feature_visibility"].clone();
     if let Some(fields) = legacy_visibility.as_object_mut() {
-        for key in ["timer", "reminder", "terminalSessions", "localFiles", "webTabs", "codeWorkspace", "colorPicker", "screenOff", "drawing", "diskCleanup"] {
+        for key in ["app", "timer", "reminder", "codexChats", "terminalSessions", "localFiles", "webTabs", "codeWorkspace", "colorPicker", "screenOff", "drawing", "diskCleanup"] {
             fields.remove(key);
         }
     }
-    object(&legacy_visibility,"feature_visibility",&["aiChat","todo","note","project","app","calculator","screenshot","recording"])?;
+    object(&legacy_visibility,"feature_visibility",&["aiChat","todo","note","project","calculator","screenshot","recording"])?;
     for (key, entry) in visibility { check(entry.is_boolean(), &format!("feature_visibility.{key}"), "必须是布尔值")?; }
     let p = &value["capture_preferences"];
     // Older settings remain valid; missing switches mean manual recognition/translation.
@@ -113,6 +118,35 @@ mod tests {
         (dir, conn)
     }
     #[test]
+    fn project_visibility_accepts_old_workspace_settings() {
+        let mut value = defaults();
+        assert!(value["feature_visibility"].get("app").is_none());
+        validate(&value).unwrap();
+        value["feature_visibility"]["app"] = json!(true);
+        value["feature_order"]["children"]["workbench"] = json!(["app", "project"]);
+        validate(&value).unwrap();
+        value["feature_visibility"]["app"] = json!("false");
+        assert!(validate(&value).is_err());
+    }
+
+    #[test]
+    fn startup_window_defaults_to_maximized_and_accepts_legacy_settings() {
+        let (dir, conn) = fixture();
+        assert_eq!(read(&conn, "start_maximized").unwrap().as_deref(), Some("true"));
+        let mut legacy = defaults();
+        legacy.as_object_mut().unwrap().remove("start_maximized");
+        legacy["ui_language"] = json!("es");
+        fs::write(dir.path().join("settings.json"), pretty(&legacy).unwrap()).unwrap();
+        assert_eq!(read(&conn, "ui_language").unwrap().as_deref(), Some("es"));
+        assert_eq!(read(&conn, "start_maximized").unwrap().as_deref(), Some("true"));
+        for value in ["false", "true"] {
+            store(&conn, "start_maximized", value).unwrap();
+            assert_eq!(read(&conn, "start_maximized").unwrap().as_deref(), Some(value));
+        }
+        assert!(store(&conn, "start_maximized", "\"false\"").is_err());
+        assert!(store(&conn, "start_maximized", "null").is_err());
+    }
+    #[test]
     fn todo_date_display_round_trips_with_legacy_settings() {
         let (dir, conn) = fixture();
         let mut legacy = defaults();
@@ -146,6 +180,17 @@ mod tests {
         value["feature_order"]["children"]["tools"]=json!(["note"]);
         assert!(validate(&value).is_err());
         value["feature_order"]=json!({"groups":["tools","tools"],"children":{}});
+        assert!(validate(&value).is_err());
+    }
+    #[test]
+    fn codex_is_independent_and_optional_in_older_settings() {
+        let mut value = defaults();
+        value["feature_visibility"].as_object_mut().unwrap().remove("codexChats");
+        validate(&value).unwrap();
+        value["feature_visibility"]["codexChats"] = json!(false);
+        value["feature_order"] = json!({"groups":["codex","ai"],"children":{"codex":["codexChats"]}});
+        validate(&value).unwrap();
+        value["feature_order"]["children"]["ai"] = json!(["codexChats"]);
         assert!(validate(&value).is_err());
     }
     #[test]
@@ -316,6 +361,7 @@ fn parse(content: &str) -> Result<Value, String> {
     let mut value: Value = serde_json::from_str(content.trim_start_matches('\u{feff}')).map_err(|e| format!("settings.json 第 {} 行，第 {} 列：{}", e.line(), e.column(), e))?;
     if value.is_object() && value.get("feature_order").is_none() { value["feature_order"]=json!({"groups":[],"children":{}}); }
     validate(&value)?;
+    if value.get("start_maximized").is_none() { value["start_maximized"] = json!(true); }
     normalize_capture_preferences(&mut value);
     Ok(value)
 }

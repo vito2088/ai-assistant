@@ -22,7 +22,7 @@ function noteDialog(title: string, restoreFocus: () => void) {
 }
 
 export function openNoteDetails(note: NoteItem, restoreFocus: () => void) {
-  const dialog = noteDialog(t('速记详情'), restoreFocus);
+  const dialog = noteDialog(t('笔记详情'), restoreFocus);
   if (!dialog) return;
   const time = document.createElement('time');
   time.className = 'note-dialog-time';
@@ -30,7 +30,7 @@ export function openNoteDetails(note: NoteItem, restoreFocus: () => void) {
   const content = document.createElement('div');
   content.className = 'note-details-content';
   content.tabIndex = 0;
-  content.setAttribute('aria-label', t('速记内容'));
+  content.setAttribute('aria-label', t('笔记内容'));
   content.textContent = note.content;
   dialog.append(time, content);
   dialog.querySelector('[data-note-close]')!.addEventListener('click', () => dialog.close());
@@ -39,15 +39,15 @@ export function openNoteDetails(note: NoteItem, restoreFocus: () => void) {
 }
 
 export function openNoteEditor(note: NoteItem | null, save: (id: number | null, content: string) => Promise<void>, restoreFocus: () => void) {
-  const dialog = noteDialog(note ? t('编辑速记') : t('新增速记'), restoreFocus);
+  const dialog = noteDialog(note ? t('编辑笔记') : t('新增笔记'), restoreFocus);
   if (!dialog) return;
   dialog.insertAdjacentHTML('beforeend', `<form id="note-form" class="note-editor-form">
-    <label for="note-edit-content">${h('速记内容')}</label>
+    <label for="note-edit-content">${h('笔记内容')}</label>
     <textarea id="note-edit-content" name="content" rows="8" maxlength="2000" placeholder="${h('随手记下想法、线索或临时信息…')}" aria-describedby="note-editor-error"></textarea>
     <p class="form-error" id="note-editor-error" role="alert" hidden></p>
     <footer class="note-editor-actions">
       <button type="button" class="text-button" data-note-close>${h('取消')}</button>
-      <button type="submit" class="primary small">${note ? h('保存修改') : h('保存速记')}</button>
+      <button type="submit" class="primary small">${note ? h('保存修改') : h('保存笔记')}</button>
     </footer>
   </form>`);
   const form = dialog.querySelector('form')!;
@@ -69,7 +69,7 @@ export function openNoteEditor(note: NoteItem | null, save: (id: number | null, 
     if (saving || confirming) return;
     if (input.value !== initial) {
       confirming = true;
-      const discard = await confirm(t('丢弃尚未保存的速记修改？'), {
+      const discard = await confirm(t('丢弃尚未保存的笔记修改？'), {
         title: t('未保存的修改'), okLabel: t('丢弃修改'), destructive: true,
       });
       confirming = false;
@@ -87,7 +87,7 @@ export function openNoteEditor(note: NoteItem | null, save: (id: number | null, 
     event.preventDefault();
     if (saving || confirming) return;
     if (!input.value.trim()) {
-      showError(t('请输入速记内容'));
+      showError(t('请输入笔记内容'));
       input.focus();
       return;
     }

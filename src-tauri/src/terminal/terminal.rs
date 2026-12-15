@@ -485,10 +485,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
         pixel_height: 0,
     }
 }
-fn open_local(s: Arc<Session>, cols: u16, rows: u16) -> Result<(), String> {
-    let pair = native_pty_system()
-        .openpty(size(cols, rows))
-        .map_err(|_| "无法创建本地终端")?;
+fn local_shell(s: &Session) -> Result<CommandBuilder, String> {
     let (exe, args) = shell_command(&s.profile.shell)?;
     let mut cmd = CommandBuilder::new(exe);
     cmd.args(args);
@@ -533,6 +530,17 @@ fn open_local(s: Arc<Session>, cols: u16, rows: u16) -> Result<(), String> {
         "#,
         ]);
     }
+    Ok(cmd)
+}
+
+fn open_local(s: Arc<Session>, cols: u16, rows: u16, codex: Option<crate::ai_codex::Launch>) -> Result<(), String> {
+    let mut cmd = match codex {
+        Some(launch) => launch.command()?,
+        None => local_shell(&s)?,
+    };
+    let pair = native_pty_system()
+        .openpty(size(cols, rows))
+        .map_err(|_| "无法创建本地终端")?;
     cmd.env("TERM", "xterm-256color");
     let mut reader = pair.master.try_clone_reader().map_err(|_| "无法读取终端")?;
     let writer = pair.master.take_writer().map_err(|_| "无法写入终端")?;
@@ -635,6 +643,7 @@ pub async fn terminal_open(
     id: String,
     profile_id: Option<String>,
     project_id: Option<i64>,
+    codex: Option<crate::ai_codex::Launch>,
     cols: u16,
     rows: u16,
     secret: Option<String>,
@@ -645,9 +654,15 @@ pub async fn terminal_open(
     if !valid_id(&id) {
         return Err("无效的会话编号".into());
     }
-    let p = match (profile_id, project_id) {
-        (Some(profile_id), None) => profile(&app, &profile_id)?,
-        (None, Some(project_id)) => project_profile(&crate::db(&app)?, project_id)?,
+    let p = match (profile_id, project_id, &codex) {
+        (Some(profile_id), None, None) => profile(&app, &profile_id)?,
+        (None, Some(project_id), None) => project_profile(&crate::db(&app)?, project_id)?,
+        (None, None, Some(launch)) => Profile {
+            id: id.clone(), name: "Codex".into(), kind: "local".into(),
+            cwd: launch.cwd.clone(), shell: String::new(), host: String::new(),
+            port: default_port(), username: String::new(), auth: default_auth(),
+            key_path: String::new(), group: String::new(), environment: String::new(),
+        },
         _ => return Err("请选择一个终端连接或项目".into()),
     };
     validate_profile(&p)?;
@@ -669,7 +684,7 @@ pub async fn terminal_open(
     }
     let result = if p.kind == "local" {
         let s = s.clone();
-        tauri::async_runtime::spawn_blocking(move || open_local(s, cols, rows))
+        tauri::async_runtime::spawn_blocking(move || open_local(s, cols, rows, codex))
             .await
             .map_err(|_| "启动终端任务失败")?
     } else {
@@ -956,7 +971,7 @@ mod tests {
             backend: Mutex::new(None),
             secrets: Mutex::new(vec![]),
         });
-        open_local(s.clone(), 80, 24).unwrap();
+        open_local(s.clone(), 80, 24, None).unwrap();
         let backend = s.backend.lock().unwrap();
         let Some(Backend::Local(local)) = backend.as_ref() else {
             panic!()

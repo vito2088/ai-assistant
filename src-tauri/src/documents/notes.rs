@@ -36,7 +36,7 @@ pub(crate) fn list_notes(app: AppHandle) -> Result<Vec<Note>, String> {
 pub(crate) fn save_note(app: AppHandle, id: Option<i64>, content: String) -> Result<Note, String> {
     let content = content.trim();
     if content.is_empty() || content.chars().count() > 2000 {
-        return Err("速记内容需要在 1～2000 个字符之间".into());
+        return Err("笔记内容需要在 1～2000 个字符之间".into());
     }
     let conn = db(&app)?;
     let updated_at = now_ms();
@@ -48,7 +48,7 @@ pub(crate) fn save_note(app: AppHandle, id: Option<i64>, content: String) -> Res
             )
             .map_err(|e| e.to_string())?;
         if changed == 0 {
-            return Err("速记不存在或已被删除".into());
+            return Err("笔记不存在或已被删除".into());
         }
         id
     } else {

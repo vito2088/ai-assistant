@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { h } from '../shared/i18n';
 import './style.css';
+import '../shared/context-menu';
 
 if (isTauri()) {
   void import('./main');

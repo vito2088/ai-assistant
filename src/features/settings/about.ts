@@ -43,7 +43,7 @@ export class AboutSettings {
     const checking = this.state.status === 'checking';
     return `<section class="settings-card about-settings" aria-labelledby="about-title">
       <strong id="about-title">${h('关于')}</strong>
-      <div class="about-brand"><span class="brand-mark" aria-hidden="true">${svgIcon('sparkle')}</span><div><strong>${h('小助手')}</strong><p>${h('记录待办与速记，管理项目和应用，随手截图、录屏与设置提醒。')}</p></div></div>
+      <div class="about-brand"><span class="brand-mark" aria-hidden="true">${svgIcon('sparkle')}</span><div><strong>${h('小助手')}</strong><p>${h('记录事项与笔记，管理项目和应用，随手截图、录屏与设置提醒。')}</p></div></div>
       <dl class="about-details">
         <div><dt>${h('版本号')}</dt><dd>${appVersion ? `v${escapeHtml(appVersion)}` : h('暂不可用')}</dd></div>
         <div><dt>${h('开源许可')}</dt><dd>AGPL-3.0</dd></div>

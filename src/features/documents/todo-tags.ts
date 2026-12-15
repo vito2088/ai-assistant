@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { escapeHtml as esc, h, t } from '../../shared/i18n';
 import { confirm as confirmDialog } from '../../shared/app-dialog';
+import { svgIcon } from '../../shared/icons';
 import type { Todo } from './todo-view';
 
 const tagColors = {
@@ -35,8 +36,9 @@ export function filterTodosByTag(todos: readonly Todo[], filter: TodoTagFilter) 
 }
 
 export function todoTagFilter(tags: readonly TodoTag[], filter: TodoTagFilter) {
-  return tags.length ? `<label class="todo-tag-filter">${h('按标签筛选')}<select id="todo-tag-filter">
-    <option value="all" ${filter === 'all' ? 'selected' : ''}>${h('全部待办')}</option>
+  return tags.length ? `<label class="todo-tag-filter" title="${h('按标签筛选')}">${svgIcon('tag')}<span>${h('按标签筛选')}</span><select id="todo-tag-filter" aria-label="${h('按标签筛选')}">
+    <button type="button"><selectedcontent></selectedcontent></button>
+    <option value="all" ${filter === 'all' ? 'selected' : ''}>${h('全部事项')}</option>
     <option value="untagged" ${filter === 'untagged' ? 'selected' : ''}>${h('无标签')}</option>
     ${tags.map(tag => `<option value="${tag.id}" ${filter === tag.id ? 'selected' : ''}>${esc(tag.name)}</option>`).join('')}
   </select></label>` : '';
@@ -46,7 +48,7 @@ const tagSummary = (count: number) => count ? t('标签（已选 {0}）', [count
 
 export function todoTagPicker(tags: readonly TodoTag[], selected: readonly number[], disabled = false) {
   return tags.length ? `<details class="todo-tag-picker">
-    <summary data-todo-tag-summary>${esc(tagSummary(selected.length))}</summary>
+    <summary>${svgIcon('tag')}<span data-todo-tag-summary>${esc(tagSummary(selected.length))}</span></summary>
     <div class="todo-tag-options" role="group" aria-label="${h('选择标签')}">
       ${tags.map(tag => `<label class="todo-tag" ${todoTagColorAttributes(tag.color)}><input type="checkbox" name="todo-tag" value="${tag.id}" ${selected.includes(tag.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${esc(tag.name)}</label>`).join('')}
     </div>
@@ -155,7 +157,7 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
     if (!management || !tag || submit.disabled) return;
     error.hidden = true;
     setSaving(true);
-    if (!await confirmDialog(t('删除标签“{0}”？使用该标签的待办会保留。', [tag.name]), {
+    if (!await confirmDialog(t('删除标签“{0}”？使用该标签的事项会保留。', [tag.name]), {
       title: t('删除标签'), okLabel: t('删除'), destructive: true,
     })) {
       setSaving(false);

@@ -1,0 +1,7 @@
+.file-type-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;color:var(--ink-subtle)}
+.file-type-folder,.file-type-archive{color:var(--tone-amber)}
+.file-type-file{color:var(--ink-subtle)}
+.file-type-document,.file-type-code{color:var(--tone-blue)}
+.file-type-table,.file-type-image{color:var(--tone-teal)}
+.file-type-audio,.file-type-video{color:var(--tone-plum)}
+.file-type-pdf,.file-type-presentation{color:var(--tone-rose)}

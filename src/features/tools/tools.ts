@@ -2,7 +2,7 @@ import { t, h, getLocale } from '../../shared/i18n';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { save, open } from '@tauri-apps/plugin-dialog';
+import { pickOpen, pickSave } from '../file-manager/file-picker';
 import { confirm } from '../../shared/app-dialog';
 import { join } from '@tauri-apps/api/path';
 import { calculate } from './calculator';
@@ -188,6 +188,8 @@ export class Tools {
     input.value = shortcutLabel(key);
   }
 
+  get isHome() { return !this.section; }
+
   view() {
     if (!this.section) {
       const launchers = this.visibleSections.map(section => {
@@ -201,7 +203,7 @@ export class Tools {
     const section = this.section;
     const contentAttributes = section === 'drawing' ? 'data-drawing-slot data-scroll-key="drawing"'
       : section === 'diskCleanup' ? 'data-scroll-key="disk-cleanup"' : '';
-    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回工具列表")}">${h("‹ 工具")}</button><span>${h(labels[section])}</span></div><section class="tools-content" ${contentAttributes}>${this.sectionView(section)}</section></div>`;
+    return `<div class="tools-page"><div class="tool-backbar"><button data-action="tool-home" aria-label="${h("返回应用列表")}">${h("‹ 应用")}</button><span>${h(labels[section])}</span></div><section class="tools-content" ${contentAttributes}>${this.sectionView(section)}</section></div>`;
   }
 
   private sectionView(section: Section) {
@@ -313,7 +315,7 @@ export class Tools {
     } else if (action === 'tool-screenshot') await this.screenshot();
     else if (action === 'tool-directory' || action === 'tool-directory-clear') {
       const key = button.dataset.kind === 'screenshot' ? 'screenshotDirectory' : 'recordingDirectory';
-      const directory = action === 'tool-directory-clear' ? '' : await open({ directory: true, multiple: false, title: t("选择默认保存目录") });
+      const directory = action === 'tool-directory-clear' ? '' : await pickOpen({ purpose: key, directory: true, title: t("选择默认保存目录") });
       if (typeof directory === 'string') { this.preferences[key] = directory; await this.savePreferences(); this.changed(); }
     }
     else if (action === 'tool-save-draft' && button.dataset.path) await this.saveDraft(button.dataset.path);
@@ -424,7 +426,7 @@ export class Tools {
   private async choosePath(extension: string, label: string, directory = extension === 'png' ? this.preferences.screenshotDirectory : this.preferences.recordingDirectory) {
     const stamp = new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-');
     const filename = `${label}-${stamp}.${extension}`;
-    const path = await save({ title: t("保存{0}", [label]), defaultPath: directory ? await join(directory, filename) : filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
+    const path = await pickSave({ purpose: 'tool-export-' + extension, title: t("保存{0}", [label]), defaultPath: directory ? await join(directory, filename) : filename, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
     return path && !/\.[^\\/.]+$/.test(path) ? `${path}.${extension}` : path;
   }
 

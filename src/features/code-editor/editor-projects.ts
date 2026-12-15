@@ -20,6 +20,21 @@ export class EditorProjects {
   get(id: number) { return this.items.get(id); }
   contains(project: EditorProject) { return this.items.get(project.id) === project; }
 
+  containing(path: string) {
+    const windows = navigator.userAgent.includes('Windows');
+    const segments = (value: string) => (windows ? value.replaceAll('\\', '/') : value).split('/').filter(Boolean);
+    const same = (left: string, right: string) => windows ? left.toLowerCase() === right.toLowerCase() : left === right;
+    const target = segments(path);
+    let match: { project: EditorProject; relative: string; prefixLength: number } | undefined;
+    for (const project of this.items.values()) {
+      const prefix = segments(projectPath(project));
+      if (target.length <= prefix.length || (match && match.prefixLength >= prefix.length)) continue;
+      if (!prefix.every((part, index) => same(part, target[index]))) continue;
+      match = { project, relative: target.slice(prefix.length).join('/'), prefixLength: prefix.length };
+    }
+    return match;
+  }
+
   open(project: Project) {
     const existing = [...this.items.values()].find(item => item.root === project.root);
     if (existing) {
