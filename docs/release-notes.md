@@ -1,11 +1,12 @@
-# 小助手 v0.2.3
+# 小助手 v0.2.4
 
 ## 本版更新
 
-- **绘画**。在「工具 → 绘画」用画笔、橡皮擦、直线、矩形和椭圆绘制草图。支持颜色、粗细、撤销、重做和保存 PNG。应用运行时切换工具会保留画布。
-- **Windows 一键灭屏**。在工具首页确认后关闭显示器，并请求 Windows 在熄屏期间避免空闲睡眠。移动鼠标或按键唤醒显示器后释放电源请求。使用电池的现代待机设备受 Windows 电源策略限制。
-- **系统托盘**。点击主窗口右上角 × 会收起窗口并继续运行。可从托盘恢复窗口，或通过托盘菜单退出小助手。
-- **截图和录屏**。改进选区边缘命中、工具栏点击和标注反馈，支持方向键微调、Shift 几何约束及实心箭头。自动翻译跟随自动提取文字开关，仍可在截图工具栏手动翻译。
+- **桌面布局**改用可折叠的左侧导航，统一页面图标、边框和按钮间距。底部状态栏可显示 CPU、内存和网络读数。
+- **事项与笔记**支持粘贴事项图片、按标签筛选、拖动调整子事项层级，以及在卡片中查看和编辑笔记。鼠标悬停或键盘聚焦时显示事项操作。
+- **项目与文件**支持按电脑管理项目、打开代码编辑器、管理 Git 分支、收藏文件夹、批量改名和文件预览。内置浏览器增加书签和历史记录。
+- **AI 协作**增加本机 Codex 会话入口，可按项目查找和继续对话。协作联系人支持 Codex CLI 和 Claude Code。
+- **数据与维护**增加本地数据库备份、导出和恢复，以及磁盘清理和版本检查。升级前建议备份重要数据。
 
 ## 下载安装包
 
@@ -13,9 +14,9 @@
 
 | 系统 | 安装包 |
 | --- | --- |
-| Windows x64 | `my-assistant_0.2.3_windows_x64-setup.exe`（推荐）或 `my-assistant_0.2.3_windows_x64.msi` |
-| macOS Apple Silicon | `my-assistant_0.2.3_macos_aarch64.dmg` |
-| macOS Intel | `my-assistant_0.2.3_macos_x64.dmg` |
-| Linux x64 | `my-assistant_0.2.3_linux_x86_64.AppImage` 或 `my-assistant_0.2.3_linux_amd64.deb` |
+| Windows x64 | `my-assistant_0.2.4_windows_x64-setup.exe`（推荐）或 `my-assistant_0.2.4_windows_x64.msi` |
+| macOS Apple Silicon | `my-assistant_0.2.4_macos_aarch64.dmg` |
+| macOS Intel | `my-assistant_0.2.4_macos_x64.dmg` |
+| Linux x64 | `my-assistant_0.2.4_linux_x86_64.AppImage` 或 `my-assistant_0.2.4_linux_amd64.deb` |
 
 Windows 安装包尚未配置代码签名。macOS 使用 ad-hoc 签名，尚未公证。

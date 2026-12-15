@@ -1,6 +1,6 @@
 [package]
 name = "my-assistant"
-version = "0.2.3"
+version = "0.2.4"
 description = "A lightweight desktop assistant"
 authors = ["my-assistant"]
 edition = "2021"
