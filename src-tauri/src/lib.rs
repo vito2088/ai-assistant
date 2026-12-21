@@ -154,7 +154,7 @@ fn persist_main_position(app: AppHandle, x: i32, y: i32) -> Result<(), String> {
     transaction.commit().map_err(|e| e.to_string())
 }
 
-fn show_from_tray(app: &AppHandle) {
+fn show_main_window(app: &AppHandle) {
     if let Err(error) = window_recovery::show(app) {
         eprintln!("恢复小助手失败：{error}");
     }
@@ -804,8 +804,14 @@ pub fn run() {
         window.devtools = Some(cfg!(debug_assertions));
     }
     tauri::Builder::default()
+        // Claim the desktop instance before initializing shortcuts, the tray or
+        // any background services. The stdio bridge exits before this builder.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_main_window(app);
+        }))
         .manage(tools::ToolState::default())
         .manage(database_transfer::DatabaseTransfer::default())
+        .manage(releases::Updater::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -851,12 +857,12 @@ pub fn run() {
                         ..
                     }
                 ) {
-                    show_from_tray(tray.app_handle());
+                    show_main_window(tray.app_handle());
                 }
             })
             .on_menu_event(|app, event| match event.id.as_ref() {
                 "show" => {
-                    show_from_tray(app);
+                    show_main_window(app);
                 }
                 "stop-recording" => {
                     let _ = app.emit("tools-stop-recording", ());
@@ -936,6 +942,7 @@ pub fn run() {
             terminal::terminal_save_preferences,
             terminal::terminal_open,
             terminal::terminal_git_status,
+            terminal::terminal_git_branches,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_ack,
@@ -1032,6 +1039,9 @@ pub fn run() {
             releases::open_project_repository,
             releases::open_latest_release,
             releases::check_for_update,
+            releases::download_update,
+            releases::install_update,
+            releases::take_update_result,
             get_setting,
             set_setting,
             set_tray_recording,

@@ -91,7 +91,7 @@ Choose an installer under the release's **Assets**. `Source code` archives are n
 - **Desktop icon:** Drag to reposition and click to expand. Hover for actions to expand, add a task, pin, or open the compact list.
 - **Compact list:** View, complete, delete, and add tasks in a small window.
 - **Pinning and always-on-top mode:** Lock the window's position and keep it above ordinary windows.
-- **Minimize and tray:** Minimizing keeps the taskbar icon. Click × to hide the window to the system tray and keep Assistant running. Use the tray menu to show the window or quit. Quitting finishes encoding an active recording first.
+- **Minimize and tray:** Minimizing keeps the taskbar icon. Click × to hide the window to the system tray and keep Assistant running. Launching Assistant again brings the existing window to the front. Use the tray menu to show the window or quit. Quitting finishes encoding an active recording first.
 - **Feature visibility:** Toggle sections and individual features in Settings. Changes apply immediately and persist after restart. Hiding a feature does not delete data.
 
 ### Tools
@@ -100,7 +100,7 @@ Choose an installer under the release's **Assets**. `Source code` archives are n
 - **Screen recording:** Choose a display and region, then pause, resume, or stop with the floating controls. Preview and save afterward. Windows uses native capture and H.264 encoding at 15, 30, or 60 FPS. Region dimensions are aligned to even pixel counts for H.264.
 - **Calculator:** Click keys or type an expression. Enter or `=` calculates; Esc or `C` clears. Examples: `(2+3)*4` → `20`, `200*10%` → `20`.
 - **Default directories:** Configure separate screenshot and recording directories in Settings as the initial locations for save dialogs.
-- **Global shortcuts:** Ctrl+Alt+A takes a screenshot; Ctrl+Alt+R starts or stops recording. Change or disable shortcuts in Settings. The app reports registration conflicts and must remain running for shortcuts to work.
+- **Global shortcuts:** Alt+Z takes a screenshot. Ctrl+Alt+R starts or stops recording. Change or disable shortcuts in Settings. The app reports registration conflicts and must remain running for shortcuts to work.
 
 Recordings currently have no audio. Scrolling screenshots, automatic window detection, audio recording, and video editing are not implemented. Local text recognition supports offline OCR; AI image-based text extraction requires an image-capable model.
 

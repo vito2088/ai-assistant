@@ -22,17 +22,25 @@ impl Drop for Bitmap {
 pub struct DesktopFrame { pub x: i32, pub y: i32, pub width: u32, pub height: u32, pub bgra: Vec<u8> }
 
 pub fn capture(display_id: usize) -> Result<DesktopFrame,String> {
+    capture_display(display_id, true)
+}
+
+pub fn capture_display(display_id: usize, wait_for_compositor: bool) -> Result<DesktopFrame,String> {
     let monitor=Monitor::from_index(display_id).map_err(|e|e.to_string())?;
     let mut info=MONITORINFO {cbSize:std::mem::size_of::<MONITORINFO>() as u32,..Default::default()};
     // All handles and the DIB pointer stay on this thread and are released on every exit path.
     unsafe {
         if !GetMonitorInfoW(HMONITOR(monitor.as_raw_hmonitor()), &mut info).as_bool() { return Err("无法读取显示器坐标".into()); }
-        capture_region(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right-info.rcMonitor.left, info.rcMonitor.bottom-info.rcMonitor.top)
+        copy_region(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right-info.rcMonitor.left, info.rcMonitor.bottom-info.rcMonitor.top, wait_for_compositor)
     }
 }
 
 /// Physical desktop coordinates, including monitors to the left/above the primary.
 pub fn capture_region(x: i32, y: i32, width: i32, height: i32) -> Result<DesktopFrame,String> {
+    copy_region(x, y, width, height, true)
+}
+
+fn copy_region(x: i32, y: i32, width: i32, height: i32, wait_for_compositor: bool) -> Result<DesktopFrame,String> {
     unsafe {
         if width<=0 || height<=0 {return Err("无效显示器尺寸".into());}
         let length=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)).filter(|n|*n<=512*1024*1024).ok_or("显示器尺寸超出截图限制")?;
@@ -48,7 +56,9 @@ pub fn capture_region(x: i32, y: i32, width: i32, height: i32) -> Result<Desktop
         if resources.previous.0.is_null() || resources.previous.0 as isize == -1 {return Err("无法选择截图缓冲区".into());}
         // Wait for the compositor to present any helper-window hide before the
         // copy, without relying on a throttled timer in the now-hidden WebView.
-        let _=windows::Win32::Graphics::Dwm::DwmFlush();
+        if wait_for_compositor {
+            let _=windows::Win32::Graphics::Dwm::DwmFlush();
+        }
         BitBlt(resources.memory,0,0,width,height,Some(resources.screen),x,y,SRCCOPY|CAPTUREBLT).map_err(|e|e.to_string())?;
         GdiFlush().ok().map_err(|e|e.to_string())?;
         let bytes=std::slice::from_raw_parts(bits.cast::<u8>(),length).to_vec();

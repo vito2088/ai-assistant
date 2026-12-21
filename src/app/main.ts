@@ -32,10 +32,13 @@ import { filterTodosByTag, openTodoTagEditor, readTodoTags, todoTagFilter, updat
 import { openTodoImages, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, type TodoImageDraft } from '../features/documents/todo-images';
 import { notesPage, type NoteItem } from '../features/documents/notes-view';
 import { openNoteDetails, openNoteEditor } from '../features/documents/notes-dialog';
-import { svgIcon } from '../shared/icons';
+import { robotMark, svgIcon } from '../shared/icons';
 import { AboutSettings } from '../features/settings/about';
 import { gitHeadLabel, openProjectBranches, type GitHead } from '../features/workbench/project-git';
 import { openProjectGitStatus } from '../features/workbench/project-git-status';
+
+import { chooseAction, manageFavorites, readFavorites } from './quick-access';
+import './qinghai.css';
 
 type Mode = 'expanded' | 'icon' | 'compact';
 type Page = 'document' | 'workbench' | 'terminal' | 'files' | 'browser' | 'editor' | 'tools' | 'ai' | 'codex' | 'settings';
@@ -61,7 +64,26 @@ const sidebarMetrics = new SidebarMetrics();
 appView.className = 'app-view';
 app.append(appView);
 let visibility = parseVisibility(null);
-let featureOrder = parseFeatureOrder(null);
+function readDesktopPreference(key: string) {
+  try { return localStorage.getItem(key); }
+  catch { return null; }
+}
+function saveDesktopPreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); }
+  catch { /* Keep the preference for this session. */ }
+}
+function desktopOrder(raw: string | null) {
+  const order = parseFeatureOrder(raw);
+  // Promote the assistants in existing layouts until a new order is explicitly saved.
+  if (readDesktopPreference('qinghai-sidebar-reordered') !== 'yes') {
+    order.groups = ['ai', 'codex', ...order.groups.filter(id => id !== 'ai' && id !== 'codex')];
+  }
+  return order;
+}
+let featureOrder = desktopOrder(null);
+let reverseProjects = false;
+let darkShell = readDesktopPreference('qinghai-appearance') === 'dark';
+document.documentElement.classList.toggle('night', darkShell);
 let savingFeatureOrder = false;
 const orderedFeatures = () => orderedGroups(featureOrder).map(group => ({
   ...group, children: group.children.filter(child => isFeatureAvailable(child.id)),
@@ -146,7 +168,7 @@ const tools = new Tools(() => {
 }, toast, path => visibility.aiChat ? ai.screenshotView(path) : '');
 const about = new AboutSettings(() => {
   if (mode === 'expanded' && page === 'settings' && settingsSection === 'about') render();
-});
+}, () => tools.beforeQuit());
 const ai = new Ai(() => { if (mode === 'expanded') render(); }, toast, () => { page = 'ai'; render(); void saveSetting('page', page); }, () => notes, refresh);
 const codex = new CodexPanel(() => { if (mode === 'expanded' && page === 'codex') render(); }, toast);
 const terminal = new TerminalWorkspace(toast, () => { rememberSettingsSection('terminal'); page = 'settings'; render(); void saveSetting('page',page); }, () => { rememberSettingsSection('ai'); page = 'settings'; render(); void saveSetting('page',page); }, () => { if(mode==='expanded'&&page==='settings'&&settingsSection==='terminal')render(); });
@@ -280,12 +302,7 @@ async function togglePin() {
 function aiBadge() {
   return visibility.aiChat && ai.hasActiveModel() ? `<span class="brand-ai-badge" title="${h('AI 功能已启用')}" aria-label="${h('AI 功能已启用')}">AI</span>` : '';
 }
-function sailMark() {
-  return `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
-    <path fill="#1679dc" d="M2 22 18 2v20z"/><path fill="#65b4ff" d="m2 22 16-11v11z"/>
-    <path fill="#ff7415" d="M21 7 30 22h-9z"/><path fill="#283b5b" d="M2 24h28l-5 6H8z"/>
-  </svg>`;
-}
+
 
 function sidebarToggleLabel() {
   return sidebarCollapsed ? tr('展开导航文字') : tr('收起导航文字');
@@ -323,18 +340,22 @@ function syncSidebarMetrics() {
 function topBar() {
   const toggleLabel = esc(sidebarToggleLabel());
   return `<header class="topbar" data-drag>
-    <div class="brand-group"><div class="brand"><span class="brand-mark">${sailMark()}${aiBadge()}</span><span>${h("小助手")}</span></div>
-      <button type="button" class="icon-button sidebar-toggle" data-action="toggle-sidebar" title="${toggleLabel}" aria-label="${toggleLabel}" aria-controls="main-sidebar" aria-expanded="${!sidebarCollapsed}">${svgIcon('navigation')}</button>
+    <div class="brand-group"><div class="brand"><span class="brand-mark">${robotMark()}${aiBadge()}</span><span>${h("小助手")}</span></div>
+      <button type="button" class="icon-button sidebar-toggle" data-action="toggle-sidebar" title="${toggleLabel}" aria-label="${toggleLabel}" aria-controls="main-sidebar" aria-expanded="${!sidebarCollapsed}">${svgIcon('side')}</button>
     </div>
-    <div class="workspace-title">${pageIcon(page)}${esc(pageLabel(page))}</div>
+    <div class="workspace-title">
+      ${visibility.project ? `<button class="host-picker" data-action="computer-picker" title="${h('电脑列表')}">${svgIcon('computer')}<span>${esc(computers.find(c => c.id === selectedComputerId)?.name || tr('本机'))}</span>${svgIcon('down')}</button>` : ''}
+      <button class="quick-trigger" data-action="quick-access" aria-label="${h('快速打开')}">${svgIcon('search')}<span>${h('搜索项目、工具或页面')}</span><kbd>Ctrl K</kbd></button>
+    </div>
     <div class="window-actions">
+      ${visibility.screenshot ? `<button class="icon-button" data-action="quick-capture" title="${h('截图')}" aria-label="${h('截图')}">${svgIcon('capture')}</button>` : ''}
       ${tasks.button()}
-      <button type="button" class="icon-button" data-action="quick-local-file" title="${h('打开本地文件')}" aria-label="${h('打开本地文件')}">${svgIcon('folder')}</button>
-      <button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button>
-      <button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button>
-      <button class="icon-button" data-action="minimize" title="${h("最小化")}" aria-label="${h("最小化")}">${svgIcon('minimize')}</button>
-      <button type="button" class="icon-button" data-action="window-maximize" title="${h(windowMaximized ? '还原窗口' : '最大化')}" aria-label="${h(windowMaximized ? '还原窗口' : '最大化')}">${svgIcon(windowMaximized ? 'restore-window' : 'maximize')}</button>
-      <button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button>
+      <button type="button" class="icon-button" data-action="quick-local-file" title="${h('打开本地文件')}" aria-label="${h('打开本地文件')}">${svgIcon('panelFolder')}</button>
+      <button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('deskPin')}</button>
+      <button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('dock')}</button>
+      <button class="icon-button" data-action="minimize" title="${h("最小化")}" aria-label="${h("最小化")}">${svgIcon('windowMin')}</button>
+      <button type="button" class="icon-button" data-action="window-maximize" title="${h(windowMaximized ? '还原窗口' : '最大化')}" aria-label="${h(windowMaximized ? '还原窗口' : '最大化')}">${svgIcon(windowMaximized ? 'windowRestore' : 'windowMax')}</button>
+      <button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('windowClose')}</button>
     </div>
   </header>`;
 }
@@ -392,7 +413,7 @@ function syncCalendar() {
 }
 
 function documentPage() {
-  return `<div class="document-page"><header class="document-cover">
+  return `<div class="document-page"><header class="document-cover"><h1>${h('事项与笔记')}</h1>
     <div class="document-calendar">${svgIcon('calendar')}<span class="document-date"></span></div>
     <nav class="document-tabs" aria-label="${h("事项与笔记切换")}">
     ${orderedFeatures().find(group=>group.id==='document')!.children.filter(child=>visibility[child.id]).map(child=>`<button class="document-tab ${documentSection===child.id?'selected':''}" data-action="document-section" data-section="${child.id}" aria-current="${documentSection===child.id?'page':'false'}">${h(child.label)}</button>`).join('')}
@@ -478,7 +499,7 @@ function settingsSectionContent() {
     <div class="settings-group">
     <div class="settings-card"><div><strong>${h("开机启动")}</strong><p>${h("登录系统后自动打开小助手")}</p></div><label class="switch"><input type="checkbox" id="autostart-toggle" aria-label="${h('开机启动')}" ${autostart ? 'checked' : ''} ${updatingAutostart ? 'disabled' : ''} /><span></span></label></div>
     <div class="settings-card"><div><strong>${h("固定并置顶")}</strong><p>${h("锁定位置，显示在普通窗口上方")}</p></div><label class="switch"><input type="checkbox" id="pin-toggle" aria-label="${h('固定并置顶')}" ${pinned ? 'checked' : ''} /><span></span></label></div>
-    <div class="settings-card"><div><strong>${h('显示系统状态栏')}</strong><p>${h('在窗口底部显示 CPU、内存和网速。关闭后停止采样。')}</p></div>
+    <div class="settings-card"><div><strong>${h('显示系统状态栏')}</strong><p>${h('在窗口底部显示 CPU、内存、系统盘占用、可用的温度数据和网速。关闭后停止采样。')}</p></div>
       <label class="switch"><input type="checkbox" id="sidebar-metrics-toggle" aria-label="${h('显示系统状态栏')}" ${sidebarMetrics.visible ? 'checked' : ''} ${resettingSettings ? 'disabled' : ''} /><span></span></label></div>
     </div>
     <div class="settings-note">${h("数据保存在本机。点击右上角 × 收起到系统托盘，小助手继续运行。托盘菜单可显示或退出应用。")}</div>`;
@@ -515,7 +536,7 @@ function expanded() {
   return `<div class="shell expanded-shell${windowMaximized ? ' window-maximized' : ''}">${topBar()}<div class="workspace-layout">
     <nav id="main-sidebar" class="sidebar${sidebarCollapsed ? ' is-collapsed' : ''}" aria-label="${h('主导航')}">
       <div class="sidebar-pages">${orderedPages().filter(p => p !== 'settings').map(sidebarButton).join('')}</div>
-      <div class="sidebar-bottom">${sidebarButton('settings')}</div>
+      <div class="sidebar-bottom">${sidebarButton('settings')}<button class="icon-button appearance" data-action="appearance" title="${h('切换外观')}" aria-label="${h('切换外观')}" aria-pressed="${darkShell}">${svgIcon(darkShell ? 'sun' : 'moon')}</button></div>
     </nav>
     <main class="main-content" data-page-content="${page}">${expandedContent()}</main>
     ${sidebarMetrics.visible ? `<div class="sidebar-status">
@@ -528,7 +549,7 @@ function expanded() {
 function expandedContent() {
   switch (page) {
     case 'document': return documentPage();
-    case 'workbench': return projectManagementPage({ computers, selectedComputerId, computerDraft, projects, search, projectHeads });
+    case 'workbench': return projectManagementPage({ computers, selectedComputerId, computerDraft, projects, search, projectHeads, favorites: readFavorites(selectedComputerId), reverse: reverseProjects, terminal: visibility.terminalSessions && computers.some(c => c.isCurrent && c.platform === 'windows') });
     case 'terminal': return terminal.view();
     case 'tools': return appsWorkspace.view(tools.view(), tools.isHome);
     case 'ai': return ai.view();
@@ -545,32 +566,25 @@ function pageLabel(p: Page) {
 }
 
 function pageIcon(p: Page) {
-  const icons: Record<Page, string> = {
-    document: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="m8 10 2 2 5-5M8 16h8"/>',
-    workbench: '<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="m10 11-2 2 2 2m4-4 2 2-2 2"/>',
-    terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>',
-    files: '<path d="M3 9V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/>',
-    browser: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
-    editor: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/>',
-    tools: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
-    ai: '<path d="M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4Z" fill="currentColor"/><path d="M18.5 2v6m-3-3h6"/>',
-    codex: '<path d="M7 4h10l5 8-5 8H7l-5-8z"/><path d="m8 9 3 3-3 3m5 0h3"/>',
-    settings: '<path d="m10 3 .5-1h3l1 2.6 2 .9 2.6-1 2 2.6-1.6 2.2.5 2.1 2 1.7-1.1 3.1-2.8.1-1.5 1.7.2 2.7-3 1.1-1.8-2-2.1-.1L8 21.5l-2.9-1.4.5-2.8-1.4-1.7-2.6-.4-.6-3.1L3.4 11 4 8.8 2.6 6.5 5 4.2l2.4 1 2-.8Z"/><circle cx="11.7" cy="11.8" r="3.5"/>',
+  const icons: Record<Page, Parameters<typeof svgIcon>[0]> = {
+    document: 'document', workbench: 'project', terminal: 'term', files: 'folder', browser: 'globe',
+    editor: 'code', tools: 'grid', ai: 'sparkle', codex: 'codex', settings: 'gear',
   };
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[p]}</svg>`;
+  return svgIcon(icons[p]);
 }
 
 function sidebarButton(p: Page) {
   const label = pageLabel(p);
-  return `<button type="button" class="sidebar-button ${page === p ? 'selected' : ''}" data-action="page" data-page="${p}" title="${esc(label)}" aria-label="${esc(label)}" ${page === p ? 'aria-current="page"' : ''}>${pageIcon(p)}<span class="sidebar-label">${esc(label)}</span>${p === 'tools' ? `<span class="tools-recording-dot recording-dot" ${tools.recording ? '' : 'hidden'} aria-label="${h('正在录屏')}"></span>` : ''}</button>`;
+  const remaining = p === 'document' && visibility.todo ? todos.filter(t => !t.completed).length : 0;
+  return `<button type="button" class="sidebar-button ${page === p ? 'selected' : ''}" data-action="page" data-page="${p}" title="${esc(label)}" aria-label="${esc(label)}" ${page === p ? 'aria-current="page"' : ''}>${pageIcon(p)}<span class="sidebar-label">${esc(label)}</span>${remaining ? `<small>${remaining}</small>` : ''}${p === 'tools' ? `<span class="tools-recording-dot recording-dot" ${tools.recording ? '' : 'hidden'} aria-label="${h('正在录屏')}"></span>` : ''}</button>`;
 }
 
 function iconView() {
-  return `<div class="mini-stage"><button class="mini-orb" data-action="expand" title="${h("点击展开，拖动可移动小图标")}" aria-label="${h("点击展开，拖动可移动小图标")}">${sailMark()}${aiBadge()}</button>
+  return `<div class="mini-stage"><button class="mini-orb" data-action="expand" title="${h("点击展开，拖动可移动小图标")}" aria-label="${h("点击展开，拖动可移动小图标")}">${robotMark()}${aiBadge()}</button>
     <div class="orbit-actions">
       <button class="orbit up" data-action="expand" title="${h("展开")}">${svgIcon('expand')}<small>${h("展开")}</small></button>
       ${visibility.todo ? `<button class="orbit right" data-action="new-todo" title="${h("新增事项")}">${svgIcon('add')}<small>${h("新增")}</small></button>` : ''}
-      <button class="orbit down ${pinned ? 'on' : ''}" data-action="pin" title="${pinned ? tr("解除固定") : tr("固定")}" aria-pressed="${pinned}">${svgIcon('pin')}<small>${h("固定")}</small></button>
+      <button class="orbit down ${pinned ? 'on' : ''}" data-action="pin" title="${pinned ? tr("解除固定") : tr("固定")}" aria-pressed="${pinned}">${svgIcon('deskPin')}<small>${h("固定")}</small></button>
       ${visibility.todo ? `<button class="orbit left" data-action="compact" title="${h("紧凑列表")}">${svgIcon('list')}<small>${h("紧凑")}</small></button>` : ''}
     </div>
   </div>`;
@@ -581,7 +595,7 @@ function compactView() {
   const filtered = activeTodoTag !== 'all';
   const remaining = visibleTodos.filter(t => !t.completed).length;
   const datePrefix = todoDatePrefix(todoDateDisplay);
-  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${sailMark()}${aiBadge()}</span><span>${h("事项")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('pin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('collapse')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('close')}</button></div>${todoRootDrop()}</header>
+  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${robotMark()}${aiBadge()}</span><span>${h("事项")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('deskPin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('dock')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('windowClose')}</button></div>${todoRootDrop()}</header>
     ${todoTagFilter(todoTags, activeTodoTag)}
     <div class="compact-list scroll-area">${visibleTodos.length ? compactTodoRows(visibleTodos, datePrefix, todoTags, todos) : `<div class="compact-empty">${h(filtered ? '没有符合标签筛选的事项' : '还没有事项，点击下方新增')}</div>`}</div>
     <div class="compact-foot"><button data-action="expand">${h("展开主界面")}</button><button data-action="new-todo">${h("＋ 新增")}</button><button data-action="minimize">${h("最小化")}</button></div>
@@ -683,7 +697,7 @@ function closeCompactTodo() {
 
 function closeEntryMenus() {
   app.querySelector('.entry-popover')?.remove();
-  app.querySelectorAll<HTMLElement>('.entry-row .row-menu[aria-expanded="true"]').forEach(button => { button.setAttribute('aria-expanded', 'false'); });
+  app.querySelectorAll<HTMLElement>('.workbench-page .row-menu[aria-expanded="true"]').forEach(button => { button.setAttribute('aria-expanded', 'false'); });
 }
 
 function toggleEntryMenu(button: HTMLElement) {
@@ -698,7 +712,8 @@ function toggleEntryMenu(button: HTMLElement) {
   menu.className = 'entry-popover project-popover';
   menu.setAttribute('role', 'group');
   menu.setAttribute('aria-label', tr("{0}的操作", [entry.name]));
-  const projectActions = `<button data-action="project-git-status" data-id="${id}">${h('Git 管理')}</button>
+  const projectActions = `<button data-action="open-configured-editor" data-id="${id}">${entry.editor?.trim() ? h('用外部编辑器打开') : h('配置编辑器')}</button>
+    <button data-action="project-git-status" data-id="${id}">${h('Git 管理')}</button>
     <button data-action="open-project-folder" data-id="${id}">${h('打开文件夹')}</button>
     ${visibility.terminalSessions && computers.some(computer => computer.isCurrent && computer.platform === 'windows') ? `<button data-action="open-project-cmd" data-id="${id}">${h('在终端打开 CMD')}</button>` : ''}`;
   menu.innerHTML = `${projectActions}<button data-action="edit-entry" data-id="${id}">${h("编辑")}</button><button class="danger" data-action="remove-entry" data-id="${id}">${h("删除")}</button>`;
@@ -709,7 +724,7 @@ function toggleEntryMenu(button: HTMLElement) {
   const left = Math.max(bounds.left + 8, Math.min(anchor.right - popup.width, bounds.right - popup.width - 8));
   const below = anchor.bottom + 6 + popup.height <= bounds.bottom - 8;
   menu.style.left = `${left}px`;
-  menu.style.top = `${below ? anchor.bottom + 6 : anchor.top - popup.height - 6}px`;
+  menu.style.top = `${below ? anchor.bottom + 6 : Math.max(bounds.top + 8, anchor.top - popup.height - 6)}px`;
   button.setAttribute('aria-expanded', 'true');
 }
 
@@ -748,7 +763,71 @@ async function transferDatabase(action: 'export' | 'import') {
   }
 }
 
+function dispatchAction(action: string, data: Record<string,string> = {}) {
+  const button = document.createElement('button');
+  Object.assign(button.dataset, data);
+  return runAction(action, button).catch(error => toast(errorText(error)));
+}
+
+async function navigateTo(target: Page) {
+  if (page !== target) await dispatchAction('page', { page: target });
+  return page === target;
+}
+
+async function openTool(section: string) {
+  if (!await navigateTo('tools')) return;
+  await dispatchAction(section === 'screenOff' ? 'tool-screen-off' : 'tool-open', { section });
+}
+
+function quickAccess() {
+  const pages = orderedPages().map(p => ({
+    label: pageLabel(p), icon: pageIcon(p), open: () => void navigateTo(p),
+  }));
+  const toolsGroup = orderedFeatures().find(group => group.id === 'tools')!;
+  const shortcuts = toolsGroup.children.filter(item => visibility[item.id]).map(item => ({
+    label: tr(item.label), icon: svgIcon('grid'), detail: tr('应用'), open: () => void openTool(item.id),
+  }));
+  const entries = projects.filter(p => visibility.project && p.computerId === selectedComputerId).map(project => ({
+    label: project.name, detail: project.target, icon: svgIcon('project'),
+    open: async () => {
+      if (!await navigateTo('workbench')) return;
+      if (visibility.codeWorkspace) await dispatchAction('open-project-editor', { id: String(project.id) });
+      else { search = project.target; render(); }
+    },
+  }));
+  chooseAction(tr('快速打开'), [...pages, ...entries, ...shortcuts]);
+}
+
 async function runAction(action: string, button: HTMLElement) {
+  if (action === 'appearance') {
+    darkShell = !darkShell;
+    document.documentElement.classList.toggle('night', darkShell);
+    button.innerHTML = svgIcon(darkShell ? 'sun' : 'moon');
+    button.setAttribute('aria-pressed', String(darkShell));
+    saveDesktopPreference('qinghai-appearance', darkShell ? 'dark' : 'light');
+    return;
+  }
+  if (action === 'quick-access') { quickAccess(); return; }
+  if (action === 'quick-capture') { await openTool('screenshot'); return; }
+  if (action === 'computer-picker') {
+    const manage = async (name: string) => {
+      if (await navigateTo('workbench')) await dispatchAction(name);
+    };
+    chooseAction(tr('电脑列表'), [
+      ...computers.map(c => ({ label: c.name, icon: svgIcon('computer'), detail: c.isCurrent ? tr('本机') : tr('待绑定'),
+        open: async () => {
+          if (await navigateTo('workbench') && selectedComputerId !== c.id) await dispatchAction('select-computer', { computerId: c.id });
+        } })),
+      { label: tr('添加电脑'), icon: svgIcon('add'), open: () => manage('new-computer') },
+      ...(selectedComputerId ? [{ label: tr('电脑改名'), icon: svgIcon('edit'), open: () => manage('rename-computer') }] : []),
+    ], false);
+    return;
+  }
+  if (action === 'manage-favorites') {
+    manageFavorites(selectedComputerId, projects.filter(p => p.computerId === selectedComputerId), render);
+    return;
+  }
+  if (action === 'project-sort') { reverseProjects = !reverseProjects; render(); return; }
   if (action === 'toggle-sidebar') {
     setSidebarCollapsed(!sidebarCollapsed);
     return;
@@ -775,6 +854,10 @@ async function runAction(action: string, button: HTMLElement) {
       await invoke('save_settings_json', { content: JSON.stringify(defaults, null, 2), expected: file.content });
       expandedSize = [...defaultExpandedSize];
       localStorage.removeItem('expanded_window_size');
+      localStorage.removeItem('qinghai-sidebar-reordered');
+      localStorage.removeItem('qinghai-appearance');
+      darkShell = false;
+      document.documentElement.classList.remove('night');
       sidebarMetrics.visible = true;
       setSidebarCollapsed(false);
       rememberSettingsSection('general');
@@ -791,6 +874,14 @@ async function runAction(action: string, button: HTMLElement) {
   }
   if (action === 'check-app-updates') {
     await about.checkForUpdate();
+    return;
+  }
+  if (action === 'download-app-update') {
+    await about.downloadUpdate();
+    return;
+  }
+  if (action === 'install-app-update') {
+    await about.installUpdate();
     return;
   }
   if (action === 'open-latest-release') {
@@ -1032,6 +1123,8 @@ async function runAction(action: string, button: HTMLElement) {
       try {
         const workspace = await invoke<EditorProject>('open_workbench_project', { id });
         if (page !== 'workbench' || mode !== 'expanded' || selectedComputerId !== project.computerId) break;
+        project.lastOpenedAt = Date.now();
+        projects = [project, ...projects.filter(p => p !== project)];
         page = 'editor';
         search = '';
         computerDraft = null;
@@ -1134,7 +1227,11 @@ async function persistFeatureOrder(next: FeatureOrder) {
   if (savingFeatureOrder || savingVisibility || settingsFile?.error || JSON.stringify(next)===JSON.stringify(featureOrder)) return;
   savingFeatureOrder=true;
   app.querySelectorAll<HTMLInputElement>('[data-feature]').forEach(input=>input.disabled=true);
-  try { await saveSetting('feature_order',JSON.stringify(next)); featureOrder=next; }
+  try {
+    await saveSetting('feature_order', JSON.stringify(next));
+    featureOrder = next;
+    saveDesktopPreference('qinghai-sidebar-reordered', 'yes');
+  }
   catch (error) { toast(tr('保存排序失败：{0}',[errorText(error)])); }
   finally { savingFeatureOrder=false; render(); }
 }
@@ -1223,6 +1320,13 @@ app.addEventListener('click', async event => {
 });
 
 window.addEventListener('keydown', event => {
+  if (mode === 'expanded' && !event.defaultPrevented && !event.isComposing && !event.shiftKey && !event.altKey
+    && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')
+    && !(event.target as HTMLElement)?.closest?.('textarea,input,[contenteditable=true],.xterm,.cm-editor')) {
+    event.preventDefault();
+    quickAccess();
+    return;
+  }
   tools.keydown(event);
   if (event.key === 'Escape') closeEntryMenus();
 });
@@ -1588,7 +1692,7 @@ async function init() {
     pinned = savedPinned === 'true';
     autostart = startup;
     visibility = parseVisibility(savedVisibility);
-    featureOrder = parseFeatureOrder(savedOrder);
+    featureOrder = desktopOrder(savedOrder);
     todoDateDisplay = parseTodoDateDisplay(savedTodoDateDisplay);
     todoGrouping = parseTodoGrouping(savedTodoGrouping);
     normalizeNavigation();
@@ -1611,6 +1715,8 @@ async function init() {
     render();
     const imported = await invoke<{ error: string | null } | null>('take_database_import_result');
     if (imported) toast(imported.error ? tr('导入失败，当前数据已保留：{0}', [imported.error]) : tr('数据已导入，原数据库已备份'));
+    const updated = await invoke<boolean | null>('take_update_result').catch(() => null);
+    if (updated !== null) toast(updated ? tr('已成功更新至 v{0}', [appVersion]) : tr('更新未完成，请重新检查更新。'));
   } catch (error) {
     if (!shown) await windowRef.show();
     toast(tr("初始化失败：{0}", [errorText(error)]));
@@ -1629,7 +1735,7 @@ async function reloadFileSettings() {
         startMaximized = maximized !== 'false';
         if (!resettingSettings && mode === 'expanded') await setWindowMaximized(startMaximized);
       }
-      setLocale(locale); document.title = tr('桌面小助手'); visibility = parseVisibility(features); featureOrder = parseFeatureOrder(order); normalizeNavigation();
+      setLocale(locale); document.title = tr('桌面小助手'); visibility = parseVisibility(features); featureOrder = desktopOrder(order); normalizeNavigation();
       todoDateDisplay = parseTodoDateDisplay(todoDisplay);
       todoGrouping = parseTodoGrouping(grouping);
       await invoke('set_tray_recording', { active: tools.recording });

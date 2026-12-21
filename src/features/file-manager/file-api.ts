@@ -17,6 +17,7 @@ export type Directory = {
 export type Volume = {
   path: string;
   label: string | null;
+  space: { available: number; total: number } | null;
   kind: 'local' | 'removable' | 'network' | 'optical' | 'other' | 'filesystem';
 };
 

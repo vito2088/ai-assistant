@@ -21,7 +21,7 @@ class TaskCenter {
   private expanded?: number;
 
   button() {
-    return `<button type="button" class="icon-button task-center-trigger" data-action="task-center" title="${h('任务中心')}" aria-label="${h('任务中心')}">${svgIcon('list')}<span class="task-count" ${this.running ? '' : 'hidden'}>${this.running}</span></button>`;
+    return `<button type="button" class="icon-button task-center-trigger" data-action="task-center" title="${h('任务中心')}" aria-label="${h('任务中心')}">${svgIcon('tasks')}<span class="task-count" ${this.running ? '' : 'hidden'}>${this.running}</span></button>`;
   }
 
   private get running() { return this.tasks.filter(task => task.end === undefined).length; }

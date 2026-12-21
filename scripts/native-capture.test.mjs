@@ -75,9 +75,32 @@ test('a stale desktop backend asks the user to restart instead of exposing an un
   assert.match(f.tools.error, /完全退出并重新启动小助手/);
 });
 
+test('screenshot and recording keep independent window visibility options', () => {
+  const f = fixture();
+  f.tools.section = 'recording';
+  f.tools.input({ id: 'tool-hide-helper', checked: false });
+  f.tools.section = 'screenshot';
+  f.tools.input({ id: 'tool-hide-helper', checked: true });
+  assert.deepEqual(f.calls.map(({ args }) => [args.hideScreenshot, args.hideHelper]), [
+    [false, false], [true, false],
+  ]);
+});
+
+test('starting a screenshot leaves the main view unchanged until the snapshot is taken', async () => {
+  const { tools } = fixture();
+  let renders = 0;
+  tools.changed = () => renders++;
+  await tools.runShortcut('screenshot');
+  tools.nativeBridge.hooks.started({ id: 'test', kind: 'screenshot' });
+  assert.equal(renders, 0);
+  assert.equal(tools.busy, true);
+});
+
 test('Windows UI starts Rust capture with no PNG source, WebView editor or JS window hiding', async () => {
   const f = fixture(); await f.tools.runShortcut('screenshot');
   assert.deepEqual(f.calls.map(c => c.command), ['configure_native_capture','start_native_capture']);
+  assert.equal(f.calls[0].args.hideScreenshot, false);
+  assert.equal(f.calls[0].args.hideHelper, true);
   assert.equal(f.calls[1].args.kind,'screenshot');
   assert.equal(f.tools.busy,true);
   await f.tools.runShortcut('screenshot');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
 import vm from 'node:vm';
+import { parseHTML } from 'linkedom';
 
 const source = await readFile(new URL('../src/features/settings/feature-visibility.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
@@ -110,8 +111,13 @@ test('project management renders the current computer directly and searches by p
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const exports = {};
   vm.runInNewContext(outputText, {
-    exports, require: () => ({ h: s => s, t: s => s, escapeHtml: s => s, svgIcon: () => '', projectOpenActions: () => '' }),
+    exports, require: () => ({ h: s => s, t: s => s, escapeHtml: s => s, svgIcon: () => '', robotMark: () => '', projectOpenActions: () => '' }),
   });
+  const projects = [1, 2, 3, 4].map(id => ({ id }));
+  const pinned = ids => Array.from(exports.favoriteProjects(projects, ids), project => project.id);
+  assert.deepEqual(pinned(), [1, 2, 3]);
+  assert.deepEqual(pinned([]), []);
+  assert.deepEqual(pinned([4, 99, 2, 3, 1]), [4, 2, 3]);
   const html = exports.projectManagementPage({
     computers: [{ id: 'local', isCurrent: true, name: 'Desktop', platform: 'windows' }],
     selectedComputerId: 'local', search: 'SOURCE', projectHeads: new Map(),
@@ -127,6 +133,34 @@ test('project management renders the current computer directly and searches by p
   const form = exports.projectForm({ name: '', target: '', editor: '' });
   assert.match(form, /项目文件夹/);
   assert.match(form, /draft-editor/);
+});
+
+test('quick access filters by path, skips IME enter and opens the selected result', async () => {
+  const { document, window } = parseHTML('<html><body></body></html>');
+  window.HTMLElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLElement.prototype.close = function () { this.open = false; this.onclose(); };
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  const source = await readFile(new URL('../src/app/quick-access.ts', import.meta.url), 'utf8');
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, {
+    exports, document, require: () => ({ h: s => s, t: s => s, escapeHtml: s => s, svgIcon: () => '' }),
+  });
+  const opened = [];
+  exports.chooseAction('搜索', ['Alpha', 'Beta', 'Gamma'].map((label, i) => ({
+    label, detail: i ? 'D:/work/' + label : 'D:/other', icon: '', open: () => opened.push(label),
+  })));
+  const input = document.querySelector('dialog input');
+  input.value = 'WORK';
+  input.oninput();
+  assert.equal(document.querySelector('.quick-list .active span').textContent, 'Beta');
+  input.onkeydown({key:'Enter', isComposing:true});
+  assert.deepEqual(opened, []);
+  input.onkeydown({key:'ArrowDown', preventDefault() {}});
+  input.onkeydown({key:'Enter'});
+  assert.deepEqual(opened, ['Gamma']);
+  assert.equal(document.querySelector('dialog'), null);
 });
 
 test('project management ignores legacy app visibility and keeps project order', () => {

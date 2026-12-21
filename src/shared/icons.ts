@@ -1,5 +1,29 @@
-export function svgIcon(name: 'tag' | 'search' | 'sliders' | 'navigation' | 'calendar' | 'grip' | 'sidebar' | 'history' | 'activity' | 'pin' | 'collapse' | 'minimize' | 'sparkle' | 'close' | 'more' | 'add' | 'expand' | 'list' | 'bookmark' | 'check' | 'edit' | 'image' | 'branch' | 'refresh' | 'maximize' | 'restore-window' | 'folder' | 'file' | 'globe' | 'code' | 'copy' | 'cut' | 'paste' | 'archive' | 'path' | 'computer' | 'drive' | 'download' | 'trash' | 'arrow-up' | 'arrow-down' | 'arrow-left' | 'arrow-right' | 'document' | 'table' | 'presentation' | 'audio' | 'video' | 'pdf') {
+export const robotMark = () => '<svg xmlns="http://www.w3.org/2000/svg" class="robot-mark" width="32" height="32" aria-hidden="true" viewBox="0 0 48 48" fill="#555DEC"><path fill-rule="evenodd" d="M18 6h11c.4 7.3 5.6 12.9 14.8 13.6.8 2.4 1.2 5 1.2 7.4 0 9-6.4 14-16 14H18L8 46a1.2 1.2 0 0 1-1.7-1.4l1.6-7.2C4.1 34.5 2 30.7 2 24 2 13.1 8.8 6 18 6Zm-.7 12a8.3 8.3 0 0 0 0 16.6h12.4a8.3 8.3 0 0 0 0-16.6Z"/><path d="M38.2 1c.3-1 1.6-1 1.9 0 1 4.8 2.7 6.5 7.2 7.6.9.2.9 1.6 0 1.8-4.5 1.1-6.2 2.8-7.2 7.1-.3 1-1.6 1-1.9 0-1-4.3-2.7-6-7.1-7.1-.9-.2-.9-1.6 0-1.8C35.5 7.5 37.2 5.8 38.2 1Z"/><g transform="skewX(-9)"><rect x="19.6" y="22" width="5" height="8.8" rx="2.5"/><rect x="30.6" y="22" width="5" height="8.8" rx="2.5"/></g></svg>';
+
+export function svgIcon(name: 'tasks' | 'dock' | 'panelFolder' | 'deskPin' | 'windowMin' | 'windowMax' | 'windowClose' | 'windowRestore' | 'moon' | 'sun' | 'star' | 'sort' | 'term' | 'side' | 'layers' | 'chip' | 'capture' | 'down' | 'gear' | 'codex' | 'grid' | 'project' | 'tag' | 'search' | 'sliders' | 'navigation' | 'calendar' | 'grip' | 'sidebar' | 'history' | 'activity' | 'pin' | 'collapse' | 'minimize' | 'sparkle' | 'close' | 'more' | 'add' | 'expand' | 'list' | 'bookmark' | 'check' | 'edit' | 'image' | 'branch' | 'refresh' | 'maximize' | 'restore-window' | 'folder' | 'file' | 'globe' | 'code' | 'copy' | 'cut' | 'paste' | 'archive' | 'path' | 'computer' | 'drive' | 'download' | 'trash' | 'arrow-up' | 'arrow-down' | 'arrow-left' | 'arrow-right' | 'document' | 'table' | 'presentation' | 'audio' | 'video' | 'pdf') {
   const paths = {
+    tasks: '<path d="m3 6 1.5 1.5L8 4M11 6h10M3 12l1.5 1.5L8 10m3 2h10M3 18l1.5 1.5L8 16m3 2h10"/>',
+    dock: '<path d="M4 4l6 6m-6 0h6V4m10 16-6-6m6 0h-6v6"/>',
+    panelFolder: '<path d="M3 17V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    deskPin: '<path d="m15 3 6 6-3.4.7-4.3 4.4-.7 4.3-7-7 4.3-.7 4.4-4.3L15 3Zm-6 12-6 6"/>',
+    windowMin: '<path d="M5 12h14"/>',
+    windowMax: '<rect x="4.5" y="4.5" width="15" height="15" rx="2"/>',
+    windowClose: '<path d="m6 6 12 12M6 18 18 6"/>',
+    windowRestore: '<path d="M8 8V4h12v12h-4M4 8h12v12H4Z"/>',
+    moon: '<path d="M20.5 14.2A9 9 0 0 1 9.8 3.5a9 9 0 1 0 10.7 10.7Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+    star: '<path d="m12 2 3 6.4 7 1-5 5 .9 7-5.9-3.3-6 3.3 1-7-5-5 7-1Z"/>',
+    sort: '<path d="M3 6h12M3 12h9m-9 6h6m9-10v12l-3-3m3 3 3-3"/>',
+    term: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3.5 3L7 15m6 0h4"/>',
+    side: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/>',
+    layers: '<path d="m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5"/>',
+    chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/>',
+    capture: '<path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="m10 2-.7 2.4-2 .9L5 4.5 2.5 9l1.8 1.7v2.6L2.5 15 5 19.5l2.3-.8 2 .9L10 22h4l.7-2.4 2-.9 2.3.8 2.5-4.5-1.8-1.7v-2.6L21.5 9 19 4.5l-2.3.8-2-.9L14 2z"/>',
+    codex: '<path d="m12 2 9 5v10l-9 5-9-5V7zM8 9l3 3-3 3m5 0h3"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+    project: '<path d="M2 7a2 2 0 0 1 2-2h6l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="m9.5 11-2.5 2.5 2.5 2.5m5-5 2.5 2.5-2.5 2.5"/>',
     tag: '<path d="M3 5a2 2 0 0 1 2-2h7l8.4 8.4a2 2 0 0 1 0 2.8l-6.2 6.2a2 2 0 0 1-2.8 0L3 12Z"/><circle cx="8" cy="8" r="1.2"/>',
     search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
     sliders: '<path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',

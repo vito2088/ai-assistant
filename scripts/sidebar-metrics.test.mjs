@@ -55,9 +55,11 @@ test('sidebar keeps a single poll across renders and pauses while hidden or coll
   metrics.mount(root);
   assert.equal(calls, 3);
   assert.deepEqual(values(), ['—', '—', '—', '—']);
-  resolve({ cpuTemperatureC: 56.7 });
+  resolve({ cpuTemperatureC: 56.7, diskPercent: 61.8 });
   await new Promise(setImmediate);
-  assert.equal(values()[2], '57 °C');
+  assert.equal(values()[2], '62%');
+  assert.equal(values()[3], '57 °C');
+  assert.equal(root.querySelectorAll('[data-metric] svg').length, 6);
 });
 
 test('turning off sidebar monitoring stops sampling and persists until re-enabled', async () => {

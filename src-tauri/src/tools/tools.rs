@@ -87,9 +87,9 @@ pub fn start_native_capture(app: AppHandle, kind:String) -> Result<(),String> {
 }
 
 #[tauri::command]
-pub fn configure_native_capture(app:AppHandle,display_id:usize,hide_helper:bool)->Result<(),String>{
-    #[cfg(windows)] {super::native_capture_service::configure(&app,display_id,hide_helper)}
-    #[cfg(not(windows))] {let _=(app,display_id,hide_helper);Ok(())}
+pub fn configure_native_capture(app:AppHandle,display_id:usize,hide_helper:bool,hide_screenshot:bool)->Result<(),String>{
+    #[cfg(windows)] {super::native_capture_service::configure(&app,display_id,hide_helper,hide_screenshot)}
+    #[cfg(not(windows))] {let _=(app,display_id,hide_helper,hide_screenshot);Ok(())}
 }
 #[tauri::command]
 pub fn native_capture_status(app:AppHandle)->Result<serde_json::Value,String>{

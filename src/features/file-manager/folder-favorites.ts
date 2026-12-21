@@ -51,7 +51,9 @@ export class FolderFavorites {
     const active = !!path && this.has(path);
     toggle.hidden = !path;
     toggle.setAttribute('aria-pressed', String(active));
-    toggle.innerHTML = svgIcon('bookmark') + (active ? h('取消收藏') : h('收藏当前文件夹'));
+    toggle.title = t(active ? '取消收藏' : '收藏当前文件夹');
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.innerHTML = svgIcon('bookmark');
   }
 
   renderSidebar(nav: HTMLElement, path: string | null) {

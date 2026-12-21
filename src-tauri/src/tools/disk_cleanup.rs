@@ -377,12 +377,20 @@ fn disk_space(letter: u8) -> Option<(u64, u64)> {
     Some((total, free))
 }
 
-fn list_drives() -> Result<Vec<Drive>, String> {
+fn system_drive() -> Option<u8> {
     let mut directory = [0u16; 260];
     let length = unsafe { GetWindowsDirectoryW(Some(&mut directory)) } as usize;
-    let system = (length > 0 && length < directory.len())
+    (length > 0 && length < directory.len())
         .then(|| drive_of(Path::new(&OsString::from_wide(&directory[..length]))))
-        .flatten();
+        .flatten()
+}
+
+pub(crate) fn system_drive_space() -> Option<(u64, u64)> {
+    disk_space(system_drive()?)
+}
+
+fn list_drives() -> Result<Vec<Drive>, String> {
+    let system = system_drive();
     let mask = unsafe { GetLogicalDrives() };
     if mask == 0 {
         return Err(io::Error::last_os_error().to_string());

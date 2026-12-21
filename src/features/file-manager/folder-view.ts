@@ -7,20 +7,24 @@ import type { FolderFavorites } from './folder-favorites';
 import { supportsRecycle, type FileOperations } from './file-operations';
 import { FileSelection } from './file-selection';
 import { batchRename } from './batch-rename';
-import { directoryRows, fileManagerView } from './file-view';
+import { breadcrumbs, directoryRows, fileManagerView, fileSize } from './file-view';
 import { locationOptions, volumesView } from './volume-view';
 import './file-manager.css';
 
+
+type Visit = { target: DirectoryTarget; filter: string; scrollTop: number };
 
 export class FolderView {
   private root = document.createElement('section');
   private menu = new FileMenu(this.root);
   private selection?: FileSelection;
+  private showChecks = false;
   private readonly navigation: DirectoryNavigation;
   private locale = '';
   private filter = '';
   private sort = defaultFileSort;
-  private showChecks = false;
+  private back: Visit[] = [];
+  private forward: Visit[] = [];
   private address = '';
   private initialized = false;
 
@@ -44,12 +48,14 @@ export class FolderView {
       if (input.name === 'address') this.address = input.value;
       if (input.name === 'filter') {
         this.filter = input.value;
+        this.scrollTop = 0;
         this.renderEntries();
       }
     });
     this.root.addEventListener('submit', event => {
       if (!(event.target as HTMLElement).matches('.files-address')) return;
       event.preventDefault();
+      if (this.root.querySelector<HTMLInputElement>('[name="address"]')!.hidden) return;
       const target = addressTarget(this.address);
       if (target) void this.go(target);
     });
@@ -57,59 +63,64 @@ export class FolderView {
       const select = event.target as HTMLSelectElement;
       if (select.matches('.files-drive-select')) void this.go(select.value || COMPUTER);
     });
+    this.root.addEventListener('dblclick', event => {
+      if (event.ctrlKey || event.shiftKey || (event.target as Element).closest('input, button')) return;
+      const row = (event.target as Element).closest<HTMLElement>('tr[data-file-index]');
+      const entry = this.catalog?.entries[Number(row?.dataset.fileIndex)];
+      if (entry) this.openEntry(entry);
+    });
     this.root.addEventListener('click', event => {
+      const target = event.target as Element;
+      if (target.closest('[data-files="more"]')) return this.openMenu(event);
+      if (target.matches('.files-crumbs, .files-path, .files-trail')) return this.editAddress(true);
       const header = (event.target as Element).closest<HTMLButtonElement>('[data-files-sort]');
       const column = header?.dataset.filesSort;
-      if (column === 'name' || column === 'size' || column === 'modified') {
+      if (column === 'name' || column === 'size' || column === 'type' || column === 'modified') {
         this.sortBy(column);
         return;
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('[data-files]');
       if (button) void this.act(button).catch(error => this.notify(t('文件操作失败：{0}', [error])));
     });
-    this.root.addEventListener('contextmenu', event => {
-      const directory = this.catalog;
-      const target = event.target as Element;
-      if (!target.closest('.files-list') || (!directory && !this.navigation.onComputer)) return;
-      event.preventDefault();
-      if (this.selection?.dragging) return;
-      const index = Number(target.closest<HTMLElement>('[data-file-index]')?.dataset.fileIndex);
-      const entry = directory?.entries[index];
-      const entries = entry && this.selection?.has(entry) ? this.selection.items : entry ? [entry] : [];
-      this.menu.open(event, entries, !!directory, this.operations.canPaste, !!entry?.directory && this.favorites.has(entry.path), action => {
-        if (action === 'favorite' || action === 'unfavorite') {
-          if (entry?.directory) this.toggleFavorite(entry.path);
-          return;
-        }
-        if (action === 'refresh') {
-          void this.go(directory?.path ?? COMPUTER, true);
-          return;
-        }
-        if (!directory) return;
-        if (action === 'create-file') {
-          this.editName(directory.path, undefined, 'file');
-          return;
-        }
-        if (action === 'preview') {
-          if (entry) void import('./file-preview').then(module => module.showFilePreview(entry))
-            .catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
-          return;
-        }
-        const task = action === 'editor' && entry ? this.openInEditor(entry.path)
-          : action === 'system' && entry ? openPath(entry.path)
-          : action === 'rename' ? this.renameSelected(directory.path, entries)
-          : action !== 'editor' && action !== 'system' ? this.operations.run(action, directory.path, entries)
-          : undefined;
-        void task?.catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
-      });
-    });
+    this.root.addEventListener('contextmenu', event => this.openMenu(event));
     this.root.addEventListener('keydown', event => {
-      if (!(event.target as Element).closest('.files-list') || this.menu.isOpen) return;
+      if (this.menu.isOpen || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && key === 'l') {
+        event.preventDefault();
+        this.editAddress(true);
+        return;
+      }
+      if (event.ctrlKey && key === 'f') {
+        event.preventDefault();
+        this.root.querySelector<HTMLInputElement>('[name="filter"]')!.select();
+        return;
+      }
+      if (key === 'escape' && (event.target as Element).matches('[name="address"]')) {
+        this.address = this.catalog?.path ?? '';
+        this.editAddress(false);
+        this.root.querySelector<HTMLElement>('.files-list')!.focus();
+        return;
+      }
+      if (key === 'f5' || (event.altKey && ['arrowleft', 'arrowright', 'arrowup'].includes(key))) {
+        event.preventDefault();
+        const action = key === 'f5' ? 'refresh' : key === 'arrowup' ? 'up' : key === 'arrowleft' ? 'back' : 'forward';
+        this.root.querySelector<HTMLButtonElement>(`[data-files="${action}"]`)!.click();
+        return;
+      }
+      if (event.ctrlKey && event.shiftKey && key === 'n' && this.catalog) {
+        event.preventDefault();
+        this.editName(this.catalog.path);
+        return;
+      }
+      if (!(event.target as Element).closest('.files-list') || this.navigation.loading) return;
       const directory = this.catalog?.path;
       const entries = this.selection?.items ?? [];
       if (!directory) return;
-      const key = event.key.toLowerCase();
-      if (key === 'f2' && entries.length) {
+      if (key === 'enter' && entries.length === 1 && !(event.target as Element).closest('button')) {
+        event.preventDefault();
+        this.openEntry(entries[0]);
+      } else if (key === 'f2' && entries.length) {
         event.preventDefault();
         void this.renameSelected(directory, entries);
       } else if ((event.ctrlKey || event.metaKey) && key === 'v' && this.operations.canPaste) {
@@ -125,6 +136,74 @@ export class FolderView {
     });
   }
 
+  private openEntry(entry: FileEntry) {
+    if (entry.directory) void this.go(entry.path);
+    else void openPath(entry.path).catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
+  }
+
+  private async copyPath(entry: FileEntry) {
+    await navigator.clipboard.writeText(entry.path);
+    this.notify(t('已复制路径'));
+  }
+
+  private openMenu(event: MouseEvent) {
+    const directory = this.catalog;
+    const target = event.target as Element;
+    const list = target.closest<HTMLElement>('.files-list');
+    if (!list || (!directory && !this.navigation.onComputer)) return;
+    event.preventDefault();
+    if (this.navigation.loading || this.selection?.dragging) return;
+    // An earlier scroll can still have a queued event when the menu opens.
+    this.scrollTop = list.scrollTop;
+    const index = Number(target.closest<HTMLElement>('[data-file-index]')?.dataset.fileIndex);
+    const entry = directory?.entries[index];
+    if (entry && !this.selection?.has(entry)) this.selection?.select(entry);
+    const entries = entry ? this.selection?.items ?? [entry] : [];
+    this.menu.open(event, entries, !!directory, this.operations.canPaste, !!entry?.directory && this.favorites.has(entry.path), action => {
+      if (action === 'favorite' || action === 'unfavorite') {
+        if (entry?.directory) this.toggleFavorite(entry.path);
+        return;
+      }
+      if (action === 'refresh') {
+        void this.go(directory?.path ?? COMPUTER, true);
+        return;
+      }
+      if (!directory) return;
+      if (action === 'open' || action === 'open-tab' || action === 'copy-path') {
+        if (!entry) return;
+        if (action === 'open') this.openEntry(entry);
+        if (action === 'open-tab') this.openInTab(entry.path);
+        if (action === 'copy-path') void this.copyPath(entry).catch(error => this.notify(t('文件操作失败：{0}', [error])));
+        return;
+      }
+      if (action === 'create-file' || action === 'create') {
+        this.editName(directory.path, undefined, action === 'create' ? 'folder' : 'file');
+        return;
+      }
+      if (action === 'preview') {
+        if (entry) void import('./file-preview').then(module => module.showFilePreview(entry))
+          .catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
+        return;
+      }
+      const task = action === 'editor' && entry ? this.openInEditor(entry.path)
+        : action === 'system' && entry ? openPath(entry.path)
+        : action === 'rename' ? this.renameSelected(directory.path, entries)
+        : action !== 'editor' && action !== 'system' ? this.operations.run(action, directory.path, entries)
+        : undefined;
+      void task?.catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
+    });
+  }
+
+  private editAddress(edit: boolean) {
+    const input = this.root.querySelector<HTMLInputElement>('[name="address"]')!;
+    this.root.querySelector<HTMLElement>('.files-crumbs')!.hidden = edit;
+    this.root.querySelector<HTMLElement>('[data-files="edit-address"]')!.hidden = edit;
+    this.root.querySelector<HTMLElement>('.files-path [type="submit"]')!.hidden = !edit;
+    input.hidden = !edit;
+    input.value = this.address;
+    if (edit) input.select();
+  }
+
   get location() { return this.navigation.onComputer ? null : this.catalog?.path ?? this.start; }
   private get catalog() { return this.navigation.directory; }
 
@@ -135,6 +214,7 @@ export class FolderView {
       const list = this.root.querySelector<HTMLElement>('.files-list')!;
       this.selection = new FileSelection(list, () => this.catalog?.entries ?? [], () => this.updateSelection());
       list.addEventListener('scroll', () => {
+        if (list.scrollTop === this.scrollTop) return;
         this.menu.dismiss();
         if (list.isConnected) this.scrollTop = list.scrollTop;
       });
@@ -182,11 +262,25 @@ export class FolderView {
     if (!opened && this.preferred && start && this.navigation.revision === revision + 1) await this.go(COMPUTER);
   }
 
-  private async go(target: DirectoryTarget, reload = false) {
+  private async go(target: DirectoryTarget, reload = false, direction?: 'back' | 'forward') {
+    const current = this.catalog?.path ?? (this.navigation.onComputer ? COMPUTER : undefined);
+    const previous = { filter: this.filter, scrollTop: this.scrollTop };
     const opened = await this.navigation.open(target, reload);
     if (opened) {
       this.address = this.catalog?.path ?? '';
-      if (!reload) { this.filter = ''; this.scrollTop = 0; this.selection?.clear(); }
+      this.editAddress(false);
+      if (!reload) {
+        const restored = direction ? this[direction].pop() : undefined;
+        if (current !== undefined && current !== (this.catalog?.path ?? COMPUTER)) {
+          const stack = direction === 'back' ? this.forward : this.back;
+          stack.push({ ...previous, target: current });
+          if (stack.length > 100) stack.shift();
+          if (!direction) this.forward = [];
+        }
+        this.filter = restored?.filter ?? '';
+        this.scrollTop = restored?.scrollTop ?? 0;
+        this.selection?.clear();
+      }
       this.onLocation();
       this.update();
     }
@@ -203,10 +297,15 @@ export class FolderView {
     address.value = this.address;
     address.placeholder = t(onComputer ? '此电脑' : '输入绝对路径');
     this.root.querySelector<HTMLInputElement>('[name="filter"]')!.value = this.filter;
-    this.root.querySelector<HTMLElement>('.files-heading h1')!.textContent = t(onComputer ? '此电脑' : '文件管理');
-    this.root.querySelector('[data-files="computer"]')!.setAttribute('aria-pressed', String(onComputer));
+    const crumbs = this.root.querySelector<HTMLElement>('.files-crumbs')!;
+    crumbs.innerHTML = `<div class="files-trail">${breadcrumbs(directory?.path ?? '')}</div>`;
+    crumbs.scrollLeft = 0;
+    this.root.querySelector<HTMLButtonElement>('[data-files="back"]')!.disabled = !this.back.length;
+    this.root.querySelector<HTMLButtonElement>('[data-files="forward"]')!.disabled = !this.forward.length;
     this.root.querySelector<HTMLButtonElement>('[data-files="up"]')!.disabled = !directory;
-    for (const action of ['create', 'system', 'toggle-selection']) {
+    this.root.querySelector<HTMLElement>('.files-commands')!.hidden = !directory;
+    this.root.querySelector<HTMLElement>('.files-summary')!.hidden = !directory;
+    for (const action of ['create', 'create-file', 'system']) {
       const button = this.root.querySelector<HTMLButtonElement>(`[data-files="${action}"]`)!;
       button.hidden = !directory;
       button.disabled = this.navigation.loading;
@@ -214,7 +313,10 @@ export class FolderView {
     this.favorites.renderToggle(this.root, directory?.path);
     this.updateDriveSelect(directory?.path);
     this.updatePaste();
-    this.renderEntries();
+    if (this.navigation.loading) {
+      this.menu.dismiss();
+      this.updateSelection();
+    } else this.renderEntries();
   }
 
   private updateDriveSelect(path?: string) {
@@ -242,14 +344,26 @@ export class FolderView {
   }
 
   private updateSelection() {
-    this.root.querySelector('.files-directory')?.classList.toggle('show-selection', this.showChecks);
-    this.root.querySelector('[data-files="toggle-selection"]')?.setAttribute('aria-pressed', String(this.showChecks));
-    const controls = this.root.querySelector<HTMLElement>('.files-selection-controls');
-    if (!controls) return;
-    const count = this.selection?.items.length ?? 0;
-    controls.hidden = !count;
-    controls.querySelector('span')!.textContent = t('已选 {0} 项', [count]);
-    controls.querySelector<HTMLButtonElement>('[data-files="delete"]')!.hidden = !supportsRecycle();
+    this.root.querySelector('[data-files="toggle-selection"]')!.setAttribute('aria-pressed', String(this.showChecks));
+    this.root.querySelector('.files-list')!.classList.toggle('show-selection', this.showChecks);
+    const selected = this.selection?.items ?? [];
+    const count = selected.length;
+    for (const action of ['copy-entry', 'cut-entry', 'rename-selection', 'delete']) {
+      const button = this.root.querySelector<HTMLButtonElement>(`[data-files="${action}"]`)!;
+      button.disabled = !count || this.navigation.loading;
+      button.hidden = action === 'delete' && !supportsRecycle();
+    }
+    const total = this.catalog?.entries.length ?? 0;
+    const visible = this.root.querySelectorAll('tr[data-file-index]').length;
+    const info = [visible === total ? t('共 {0} 项', [total]) : t('{0} / {1} 个项目', [visible, total])];
+    if (count) {
+      info.push(t('已选 {0} 项', [count]));
+      if (selected.every(item => !item.directory && item.size !== null)) {
+        info.push(fileSize(selected.reduce((sum, item) => sum + item.size!, 0), new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 })));
+      }
+    }
+    this.root.querySelector<HTMLElement>('.files-summary span')!.textContent = info.join('  ·  ');
+    this.root.querySelector<HTMLButtonElement>('[data-files="clear-selection"]')!.hidden = !count;
   }
 
   private async renameSelected(directory: string, entries: FileEntry[]) {
@@ -267,6 +381,14 @@ export class FolderView {
     const volume = this.navigation.onComputer ? this.navigation.locations?.volumes[index] : undefined;
     const folderPath = volume?.path ?? (entry?.directory ? entry.path : undefined);
     switch (button.dataset.files) {
+      case 'edit-address': this.editAddress(true); break;
+      case 'crumb': if (button.dataset.path) await this.go(button.dataset.path); break;
+      case 'back':
+      case 'forward': {
+        const visit = this[button.dataset.files].at(-1);
+        if (visit) await this.go(visit.target, false, button.dataset.files);
+        break;
+      }
       case 'favorite': if (directory) this.toggleFavorite(directory.path); break;
       case 'computer': await this.go(COMPUTER, this.navigation.onComputer); break;
       case 'home': await this.go(null); break;
@@ -295,14 +417,8 @@ export class FolderView {
         this.showChecks = !this.showChecks;
         this.updateSelection();
         break;
-      case 'copy-path':
-        if (entry) {
-          await navigator.clipboard.writeText(entry.path);
-          this.notify(t('已复制路径'));
-        }
-        break;
+      case 'create-file': if (directory) this.editName(directory.path, undefined, 'file'); break;
       case 'create': if (directory) this.editName(directory.path); break;
-      case 'rename': if (directory && entry) this.editName(directory.path, entry); break;
     }
   }
 
@@ -334,7 +450,14 @@ export class FolderView {
         else if (kind === 'file') await createFile(directory, name);
         else await createFolder(directory, name);
         dialog.close();
-        if (this.catalog?.path === directory && !this.navigation.loading) await this.go(directory, true);
+        if (this.catalog?.path === directory && !this.navigation.loading && await this.go(directory, true)) {
+          if (!this.selection?.reveal(name) && this.filter) {
+            this.filter = '';
+            this.root.querySelector<HTMLInputElement>('[name="filter"]')!.value = '';
+            this.renderEntries();
+            this.selection?.reveal(name);
+          }
+        }
       } catch (error) {
         dialog.querySelector<HTMLElement>('.files-name-error')!.textContent = t(String(error));
       } finally {
@@ -345,6 +468,8 @@ export class FolderView {
     });
     document.body.append(dialog);
     dialog.showModal();
-    input.select();
+    const dot = entry?.name.lastIndexOf('.') ?? -1;
+    if (entry && !entry.directory && dot > 0) input.setSelectionRange(0, dot);
+    else input.select();
   }
 }

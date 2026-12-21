@@ -1,7 +1,7 @@
 {
   "name": "my-assistant",
   "private": true,
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "scripts": {
     "predev": "node scripts/prepare-ocr.mjs",
@@ -10,7 +10,7 @@
     "dev:desktop": "node scripts/dev-desktop.mjs",
     "build": "tsc --noEmit && vite build",
     "icons": "tauri icon src-tauri/icons/app-icon.svg",
-    "test": "node --test scripts/app-dialog.test.mjs scripts/calculator.test.mjs scripts/color-picker.test.mjs scripts/drawing.test.mjs scripts/feature-visibility.test.mjs scripts/release-assets.test.mjs scripts/capture-shortcuts.test.mjs scripts/capture-translation.test.mjs scripts/native-capture.test.mjs scripts/ai.test.mjs scripts/ai-workspace.test.mjs scripts/terminal.test.mjs scripts/i18n.test.mjs scripts/todo.test.mjs scripts/about.test.mjs scripts/disk-cleanup.test.mjs scripts/recycle-bin.test.mjs scripts/folder-favorites.test.mjs scripts/workspace-tabs.test.mjs scripts/sidebar-metrics.test.mjs scripts/browser.test.mjs",
+    "test": "node --test scripts/app-dialog.test.mjs scripts/calculator.test.mjs scripts/color-picker.test.mjs scripts/drawing.test.mjs scripts/feature-visibility.test.mjs scripts/release-assets.test.mjs scripts/capture-shortcuts.test.mjs scripts/capture-translation.test.mjs scripts/native-capture.test.mjs scripts/ai.test.mjs scripts/ai-workspace.test.mjs scripts/terminal.test.mjs scripts/project-git.test.mjs scripts/i18n.test.mjs scripts/todo.test.mjs scripts/about.test.mjs scripts/disk-cleanup.test.mjs scripts/recycle-bin.test.mjs scripts/folder-favorites.test.mjs scripts/workspace-tabs.test.mjs scripts/sidebar-metrics.test.mjs scripts/browser.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

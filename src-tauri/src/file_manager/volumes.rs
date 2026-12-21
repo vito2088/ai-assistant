@@ -6,6 +6,13 @@ pub(crate) struct Volume {
     path: String,
     label: Option<String>,
     kind: &'static str,
+    space: Option<Space>,
+}
+
+#[derive(Serialize)]
+struct Space {
+    available: u64,
+    total: u64,
 }
 
 #[cfg(windows)]
@@ -45,9 +52,19 @@ pub(super) fn list() -> io::Result<Vec<Volume>> {
                 path: format!("{}:\\", char::from(letter)),
                 label,
                 kind,
+                space: if kind == "local" { space(root) } else { None },
             }
         })
         .collect())
+}
+
+#[cfg(windows)]
+fn space(root: windows::core::PCWSTR) -> Option<Space> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let (mut available, mut total) = (0, 0);
+    unsafe { GetDiskFreeSpaceExW(root, Some(&mut available), Some(&mut total), None) }.ok()?;
+    (total > 0 && available <= total).then_some(Space { available, total })
 }
 
 #[cfg(windows)]
@@ -79,5 +96,6 @@ pub(super) fn list() -> io::Result<Vec<Volume>> {
         path: "/".into(),
         label: None,
         kind: "filesystem",
+        space: None,
     }])
 }

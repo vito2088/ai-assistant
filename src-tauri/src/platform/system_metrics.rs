@@ -9,6 +9,7 @@ pub struct SystemMetrics {
     cpu_percent: Option<f32>,
     memory_used: Option<u64>,
     memory_total: Option<u64>,
+    disk_percent: Option<f64>,
     download_bps: Option<f64>,
     upload_bps: Option<f64>,
     cpu_temperature_c: Option<f32>,
@@ -19,6 +20,7 @@ struct Sampler {
     networks: Option<Networks>,
     previous: Option<Instant>,
     temperature: Option<(Instant, Option<f32>)>,
+    disk: Option<(Instant, Option<f64>)>,
 }
 
 impl Sampler {
@@ -28,6 +30,7 @@ impl Sampler {
             networks: Networks::new().ok(),
             previous: None,
             temperature: None,
+            disk: None,
         }
     }
 
@@ -72,7 +75,14 @@ impl Sampler {
         }) {
             self.temperature = Some((now, temperature()));
         }
+        if self.disk.is_none_or(|(at, _)| now.duration_since(at) >= Duration::from_secs(30)) {
+            let percent = system_space().and_then(|(total, free)| {
+                (total != 0 && free <= total).then(|| 100.0 * (total - free) as f64 / total as f64)
+            });
+            self.disk = Some((now, percent));
+        }
         SystemMetrics {
+            disk_percent: self.disk.and_then(|(_, value)| value),
             cpu_percent: interval.and(system).map(System::global_cpu_usage),
             memory_used: memory.map(System::used_memory),
             memory_total: memory.map(System::total_memory),
@@ -81,6 +91,20 @@ impl Sampler {
             cpu_temperature_c: self.temperature.and_then(|(_, value)| value),
         }
     }
+}
+
+#[cfg(windows)]
+use crate::disk_cleanup::system_drive_space as system_space;
+
+#[cfg(unix)]
+fn system_space() -> Option<(u64, u64)> {
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // statvfs initializes the structure on success. Only the block ratio is needed.
+    if unsafe { libc::statvfs(c"/".as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let stats = unsafe { stats.assume_init() };
+    Some((stats.f_blocks as u64, stats.f_bavail as u64))
 }
 
 fn select_cpu_temperature<'a>(sensors: impl Iterator<Item = (&'a str, f32)>) -> Option<f32> {
@@ -245,6 +269,7 @@ mod tests {
     fn counters_need_a_recent_sample() {
         let mut sampler = Sampler::new();
         let first = sampler.sample();
+        assert!(first.disk_percent.is_none_or(|value| (0.0..=100.0).contains(&value)));
         assert!(first.cpu_percent.is_none() && first.download_bps.is_none());
         sampler.previous = Some(Instant::now() - Duration::from_secs(10));
         let resumed = sampler.sample();

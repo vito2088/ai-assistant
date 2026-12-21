@@ -1,6 +1,6 @@
 [package]
 name = "my-assistant"
-version = "0.2.4"
+version = "0.2.5"
 description = "A lightweight desktop assistant"
 authors = ["my-assistant"]
 edition = "2021"
@@ -14,12 +14,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "protocol-asset", "unstable", "devtools"] }
+tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-dialog = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = "1"
+sha2 = "0.10"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system", "network"] }
 tempfile = "3"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

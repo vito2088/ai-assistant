@@ -1,12 +1,12 @@
-# 小助手 v0.2.4
+# 小助手 v0.2.5
 
 ## 本版更新
 
-- **桌面布局**改用可折叠的左侧导航，统一页面图标、边框和按钮间距。底部状态栏可显示 CPU、内存和网络读数。
-- **事项与笔记**支持粘贴事项图片、按标签筛选、拖动调整子事项层级，以及在卡片中查看和编辑笔记。鼠标悬停或键盘聚焦时显示事项操作。
-- **项目与文件**支持按电脑管理项目、打开代码编辑器、管理 Git 分支、收藏文件夹、批量改名和文件预览。内置浏览器增加书签和历史记录。
-- **AI 协作**增加本机 Codex 会话入口，可按项目查找和继续对话。协作联系人支持 Codex CLI 和 Claude Code。
-- **数据与维护**增加本地数据库备份、导出和恢复，以及磁盘清理和版本检查。升级前建议备份重要数据。
+- **桌面界面**换用机器人图标，AI 协作与 Codex 默认排在侧栏顶部。支持深浅色切换和 Ctrl+K 快速搜索。底栏增加系统盘占用，支持读取温度的设备还会显示 CPU 温度。
+- **项目管理**可固定最多三个常用项目。分支选择器支持多关键词搜索、键盘选择和获取远程更新，分组显示本地和远程跟踪分支，保留当前分支及同名分支并标注状态。
+- **Windows 终端**为 CMD 增加彩色提示符和 Git Tab 补全，执行命令后及时刷新分支和工作区状态。
+- **文件与截图**改进收藏夹操作、磁盘列表和 Windows 截图快捷键处理。
+- **应用更新**支持在「设置 → 关于」下载、校验和安装新版本。再次启动时会唤起已有窗口。
 
 ## 下载安装包
 
@@ -14,9 +14,9 @@
 
 | 系统 | 安装包 |
 | --- | --- |
-| Windows x64 | `my-assistant_0.2.4_windows_x64-setup.exe`（推荐）或 `my-assistant_0.2.4_windows_x64.msi` |
-| macOS Apple Silicon | `my-assistant_0.2.4_macos_aarch64.dmg` |
-| macOS Intel | `my-assistant_0.2.4_macos_x64.dmg` |
-| Linux x64 | `my-assistant_0.2.4_linux_x86_64.AppImage` 或 `my-assistant_0.2.4_linux_amd64.deb` |
+| Windows x64 | `my-assistant_0.2.5_windows_x64-setup.exe`（推荐）或 `my-assistant_0.2.5_windows_x64.msi` |
+| macOS Apple Silicon | `my-assistant_0.2.5_macos_aarch64.dmg` |
+| macOS Intel | `my-assistant_0.2.5_macos_x64.dmg` |
+| Linux x64 | `my-assistant_0.2.5_linux_x86_64.AppImage` 或 `my-assistant_0.2.5_linux_amd64.deb` |
 
 Windows 安装包尚未配置代码签名。macOS 使用 ad-hoc 签名，尚未公证。

@@ -3,6 +3,7 @@ import { pickOpen, pickSave } from '../file-manager/file-picker';
 import { tasks } from '../tasks/task-center';
 import type {Terminal as XTerminal} from '@xterm/xterm';
 import type {FitAddon} from '@xterm/addon-fit';
+import {cmdLine,CmdGitCompletion} from './cmd-completion';
 import {confirm} from '../../shared/app-dialog';
 import {h,t,getLocale} from '../../shared/i18n';
 import {newTerminalProfile,terminalPreferences,defaultTerminalPreferences,terminalInputChunks,terminalLoadError,remoteJoin,remoteParent,formatBytes,type TerminalProfile,type TerminalPreferences,type RemoteEntry} from './terminal-model';
@@ -15,11 +16,16 @@ const icons:Record<string,string>={terminal:'<path d="m5 6 5 6-5 6m8 0h6"/>',ser
 const icon=(name:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]??icons.terminal}</svg>`;
 const button=(action:string,label:string,svg:string,extra='')=>`<button type="button" class="term-icon" data-term-action="${action}" title="${esc(t(label))}" aria-label="${esc(t(label))}" ${extra}>${icon(svg)}</button>`;
 Object.assign(icons,{
+  directory:'<path d="M3 17V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  link:'<path d="M3 7h18v10H3zM7 20h10M8 11h.01M12 11h4"/>',
+  sync:'<path d="M20 5v6h-6M4 19v-6h6M4 9a8.5 8.5 0 0 1 15.5-1L20 11M4 13l.5 3A8.5 8.5 0 0 0 20 15"/>',
+  clear:'<path d="m4 14 10-10a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 9H8l-4-4a1.5 1.5 0 0 1 0-2ZM9 9l8 7M12 20h9"/>',
+  branch:'<path d="M6 7.5v9M6 15c0-5 12-1 12-7.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/>',
   more:'<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   edit:'<path d="m15.5 4.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/>',
   trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
-  key:'<circle cx="8" cy="8" r="4.5"/><path d="m11.5 11.5 9 9M16 16l3-3M18.5 18.5l3-3"/>',
+  key:'<path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/>',
 });
 type Approval={id:string;title:string;detail:{target:string;environment:string;cwd:string;content:string}};
 type AiTask={id:string;prompt:string;answer:string;error:string;busy:boolean;approvals:Approval[];tools:{callId:string;title:string;state:string;result?:unknown}[]};
@@ -49,6 +55,8 @@ export class TerminalWorkspace {
   private error='';
   private current='';
   private query='';
+  private navView:'sessions'|'profiles'='sessions';
+  private closing=new Set<string>();
   private navOpen=true;
   private aiVisible=true;
   private panel:'files'|'ai'|null=null;
@@ -110,7 +118,9 @@ export class TerminalWorkspace {
   async initialize(){
     if(this.loading)return this.loading;
     this.attempted=true;
-    this.loading=(async()=>{try{const data=await invoke<{profiles:TerminalProfile[];preferences:TerminalPreferences;shells:string[]}>('terminal_load');this.profiles=data.profiles;this.preferences=terminalPreferences(data.preferences);this.shells=data.shells;this.ready=true;this.error='';}catch(e){this.error=t(terminalLoadError(errorText(e)));}finally{this.loading=null;this.render();this.settingsChanged();}})();return this.loading;
+    this.loading=(async()=>{try{const data=await invoke<{profiles:TerminalProfile[];preferences:TerminalPreferences;shells:string[]}>('terminal_load');this.profiles=data.profiles;this.preferences=terminalPreferences(data.preferences);this.shells=data.shells;this.ready=true;this.error='';
+      if(!this.sessions.length&&this.profiles.length)this.navView='profiles';
+    }catch(e){this.error=t(terminalLoadError(errorText(e)));}finally{this.loading=null;this.render();this.settingsChanged();}})();return this.loading;
   }
   async openProject(project:{id:number;name:string;target:string}){
     if(!this.ready)await this.initialize();
@@ -120,54 +130,151 @@ export class TerminalWorkspace {
     await this.createLive(profile,{projectId:project.id});
   }
   private status(s:LiveSession){return t(s.status==='opening'?'连接中…':s.status==='connected'?'已连接':s.status==='error'?'连接失败':'已结束');}
-  private sessionView(s:LiveSession){
-    const selected=s.id===this.current;
-    return `<div class="term-session-row ${selected?'selected':''}"><button type="button" data-term-action="select" data-id="${s.id}" ${selected?'aria-current="page"':''}><i class="term-status ${s.status}"></i><span>${esc(s.name)}<small>${esc(this.status(s))}</small></span></button>${button('close-session','关闭会话','close',`data-id="${s.id}"`)}</div>`;
-  }
-  private profileView(p:TerminalProfile){
-    const live=this.sessions.filter(s=>s.profile.id===p.id);
+  private connectionRow(p:TerminalProfile, session?:LiveSession){
+    const selected=session?.id===this.current;
     const shellNames:Record<string,string>={powershell:'PowerShell',pwsh:'PowerShell 7',cmd:'CMD',default:t('系统 Shell')};
-    const detail=p.kind==='ssh'?`${p.username}@${p.host}`:(shellNames[p.shell]??p.shell);
-    const menuItem=(action:string,label:string,glyph:string,id=p.id)=>`<button type="button" data-term-action="${action}" data-id="${esc(id)}" ${action==='delete-profile'?'class="term-menu-danger"':''}>${icon(glyph)}<span>${h(label)}</span></button>`;
-    return `<div class="term-profile ${live.length?'has-sessions':''}"><div class="term-profile-row"><button type="button" class="term-profile-name" data-term-action="open" data-id="${esc(p.id)}" title="${esc(p.kind==='ssh'?`${p.username}@${p.host}:${p.port}`:p.cwd||detail)}"><span class="term-profile-glyph">${icon(p.kind==='ssh'?'server':'terminal')}</span><span class="term-profile-copy"><strong>${esc(p.name)}</strong><small>${esc(detail)}${p.group?` · ${esc(p.group)}`:''}</small></span></button><details class="term-menu term-profile-menu"><summary title="${h('更多操作')}" aria-label="${h('更多操作')}">${icon('more')}</summary><div>${menuItem('new-session','新建会话','add')}${menuItem('edit-profile','编辑连接','edit')}${p.kind==='ssh'?menuItem('forget-secret','清除保存的凭据','key'):''}${menuItem('delete-profile','删除连接','trash')}</div></details></div>${live.length?`<div class="term-session-list">${live.map(s=>this.sessionView(s)).join('')}</div>`:''}</div>`;
+    const source=session?.profile??p;
+    const remote=source.kind==='ssh';
+    const detail=remote?`${source.username}@${source.host}`:(shellNames[source.shell]??source.shell);
+    const info=[detail,p.group,session&&this.status(session)].filter(Boolean).join(' · ');
+    const name=session?.name??p.name;
+    const path=remote?`${detail}:${source.port}`:session?.cwd||p.cwd;
+    const title=[name,info,path].filter(Boolean).join('\n');
+    const menuItem=(action:string,label:string,glyph:string)=>`<button type="button" data-term-action="${action}" data-id="${esc(p.id)}" ${action==='delete-profile'?'class="term-menu-danger"':''}>${icon(glyph)}<span>${h(label)}</span></button>`;
+    return `<div class="term-profile-row${session?' term-session-row':''}${selected?' selected':''}">
+      <button type="button" class="term-profile-name" data-term-action="${session?'select':'open'}" data-id="${esc(session?.id??p.id)}" title="${esc(title)}" ${selected?'aria-current="page"':''}>
+        <span class="term-profile-glyph">${icon(remote?'server':'terminal')}${session?`<i class="term-status ${session.status}"></i>`:''}</span>
+        <span class="term-profile-copy"><strong>${esc(name)}</strong><small>${esc(info)}</small></span>
+      </button>
+      ${session?button('close-session','关闭会话','close',`data-id="${esc(session.id)}" ${this.closing.has(session.id)?'disabled':''}`):`<details class="term-menu term-profile-menu">
+        <summary title="${h('更多操作')}" aria-label="${h('更多操作')}">${icon('more')}</summary>
+        <div>${menuItem('new-session','新建会话','add')}${menuItem('edit-profile','编辑连接','edit')}${remote?menuItem('forget-secret','清除保存的凭据','key'):''}${menuItem('delete-profile','删除连接','trash')}</div>
+      </details>`}
+    </div>`;
   }
+
   private connectionGroups(){
-    const query=this.query.toLowerCase();
-    const profiles=this.profiles.filter(p=>`${p.name} ${p.group} ${p.host} ${p.cwd}`.toLowerCase().includes(query));
-    const savedIds=new Set(this.profiles.map(profile=>profile.id));
-    const standalone=this.sessions.filter(s=>!savedIds.has(s.profile.id)&&`${s.name} ${s.cwd} ${s.profile.host}`.toLowerCase().includes(query));
-    return (['local','ssh'] as const).map(kind=>{
-      const connections=profiles.filter(p=>p.kind===kind);
-      const sessions=standalone.filter(s=>s.profile.kind===kind);
-      return `<section data-term-kind="${kind}"><div class="term-group-label">${h(kind==='local'?'本地':'远程')}<span>${connections.length+sessions.length}</span></div>${connections.map(p=>this.profileView(p)).join('')}${sessions.map(s=>this.sessionView(s)).join('')}</section>`;
+    const query=this.query.trim().toLowerCase();
+    const groups={local:[] as string[],ssh:[] as string[]};
+    const add=(p:TerminalProfile,session?:LiveSession)=>{
+      const fields=[p.name,p.group,p.host,p.username,p.cwd,p.shell,session?.name,session?.cwd];
+      if(query&&!fields.join(' ').toLowerCase().includes(query))return;
+      groups[p.kind].push(this.connectionRow(p,session));
+    };
+    if(this.navView==='profiles')this.profiles.forEach(p=>add(p));
+    else this.sessions.forEach(s=>add(s.profile,s));
+    const sections=(['local','ssh'] as const).map(kind=>{
+      const rows=groups[kind];
+      if(!rows.length)return '';
+      return `<section data-term-kind="${kind}"><div class="term-group-label">${h(kind==='local'?'本地':'远程')}<span>${rows.length}</span></div>${rows.join('')}</section>`;
     }).join('');
+    if(sections||!this.ready)return sections;
+    if(!query&&this.navView==='sessions'&&this.profiles.length){
+      return `<div class="term-nav-empty">${h('还没有会话')}<button type="button" data-term-action="show-profiles">${h('打开已存连接')}</button></div>`;
+    }
+    return `<p class="term-nav-empty">${query?h('没有匹配的会话或连接'):h('点击加号创建第一个终端')}</p>`;
   }
+
+  private navigation(){
+    const sessions=this.navView==='sessions';
+    const placeholder=sessions?h('搜索会话'):h('搜索已存连接');
+    const active=this.active();
+    const duplicate=active&&(active.projectId!==undefined||this.profiles.some(p=>p.id===active.profile.id));
+    return `<aside class="term-nav">
+      <header>${button('toggle-nav','展开或收起会话列表','collapse')}
+        <div class="term-list-switch">
+          <button type="button" data-term-action="show-sessions" aria-pressed="${sessions}">${h('会话')}<span>${this.sessions.length}</span></button>
+          <button type="button" data-term-action="show-profiles" aria-pressed="${!sessions}">${h('已存连接')}</button>
+        </div>
+        <details class="term-menu term-new-menu"><summary title="${h('新建终端')}" aria-label="${h('新建终端')}">${icon('add')}</summary>
+          <div>${duplicate?`<button type="button" data-term-action="duplicate-session">${icon('add')}${h('用当前连接新建会话')}</button>`:''}
+          <button type="button" data-term-action="new-local">${icon('terminal')}${h('本地终端')}</button>
+          <button type="button" data-term-action="new-ssh">${icon('server')}${h('SSH 连接')}</button></div>
+        </details>
+      </header>
+      <div class="term-search">${icon('search')}<input id="term-search" type="search" value="${esc(this.query)}" placeholder="${placeholder}" aria-label="${placeholder}"></div>
+      <div class="term-profile-list">${this.connectionGroups()}</div>
+      <footer class="term-nav-footer"><button type="button" class="term-nav-settings" data-term-action="settings">${icon('settings')}${h('终端设置')}</button></footer>
+    </aside>`;
+  }
+
+  private header(s?:LiveSession){
+    const environment=s?.profile.environment;
+    return `<header class="term-header">
+      ${button('toggle-nav','展开或收起会话列表','collapse',`aria-expanded="${this.navOpen}"`)}
+      <div class="term-title">
+        <strong title="${esc(s?.name??t('终端'))}">${s?esc(s.name):h('终端')}</strong>
+        ${s?`<small><i class="term-status ${s.status}"></i>${esc(this.status(s))}</small>`:''}
+        ${environment?`<span class="term-environment ${environment}">${h({development:'开发环境',test:'测试环境',production:'生产环境'}[environment])}</span>`:''}
+      </div>
+      ${s?`<div class="term-toolbar">
+        ${s.status==='closed'||s.status==='error'?button('reconnect','重新连接','refresh'):''}
+        ${button('clear','清空终端显示','clear')}
+        ${s.profile.kind==='ssh'?button('files','远程文件','folder',`aria-pressed="${this.panel==='files'}"`):''}
+        ${button('ai','AI 助手','ai',`aria-pressed="${this.panel==='ai'}"`)}
+        ${!this.navOpen||this.navView==='profiles'?button('close-session','关闭会话','close',`data-id="${esc(s.id)}"`):''}
+      </div>`:''}
+    </header>`;
+  }
+
+  private welcome(){
+    return `<div class="term-welcome">
+      <span class="term-welcome-mark">${icon('terminal')}</span>
+      <strong>${h('从这里连接你的工作环境')}</strong>
+      <p>${h('创建本地终端，或通过 SSH 连接服务器。')}</p>
+      <div><button type="button" class="term-primary" data-term-action="new-local">${icon('terminal')}${h('本地终端')}</button>
+      <button type="button" data-term-action="new-ssh">${icon('server')}${h('SSH 连接')}</button></div>
+      ${this.error?`<p class="term-error">${esc(this.error)}</p><button type="button" data-term-action="retry">${h('重新加载')}</button>`:!this.ready?`<p>${h('加载中…')}</p>`:''}
+    </div>`;
+  }
+
+  private footer(s?:LiveSession){
+    const connected=this.sessions.filter(item=>item.status==='connected').length;
+    return `<footer class="term-footer">
+      <span class="term-directory">${s?icon('directory'):icon('key')}<span data-term-cwd title="${esc(s?.cwd)}">${s?esc(s.cwd||'~'):h('认证凭据保存在本机，不进入 AI 对话')}</span></span>
+      ${s?.error?`<span class="term-error" title="${esc(s.error)}">${esc(s.error)}</span>`:''}
+      <div class="term-git-region">${this.gitView(s)}</div>
+      ${s?`<span class="term-count">${icon('link')}${s.profile.kind==='ssh'?'SSH':'PTY'} · ${connected} ${h('个连接')}</span>`:''}
+    </footer>`;
+  }
+
   private render(){
     this.closeMenu();
     this.renderedLocale=getLocale();
-    const s=this.active();const active=document.activeElement;const input=active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement?{id:active.id,start:active.selectionStart,end:active.selectionEnd}:null;
+    const s=this.active();
+    if(!s||(this.panel==='files'&&s.profile.kind!=='ssh'))this.panel=null;
+    const active=document.activeElement;const input=active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement?{id:active.id,start:active.selectionStart,end:active.selectionEnd}:null;
     const focusTerminal=!!active?.closest('.xterm');
     const bodyScroll=this.root.querySelector('.term-ai-history')?.scrollTop??0;
     const oldNav=this.root.querySelector('.term-profile-list')?.scrollTop??0;
     this.root.className=`terminal-workspace ${this.navOpen?'':'term-nav-collapsed'} ${this.panel?'term-has-panel':''}`;
-    this.root.innerHTML=`<aside class="term-nav"><header><strong>${h('会话')}</strong><details class="term-menu term-new-menu"><summary title="${h('新建终端')}" aria-label="${h('新建终端')}">${icon('add')}</summary><div><button type="button" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div></details></header><input id="term-search" type="search" value="${esc(this.query)}" placeholder="${h('搜索会话或连接')}" aria-label="${h('搜索会话或连接')}"><div class="term-profile-list">${this.connectionGroups()}${this.ready&&!this.profiles.length&&!this.sessions.length?`<p class="term-nav-empty">${h('点击加号创建第一个终端')}</p>`:''}</div><button type="button" class="term-nav-settings" data-term-action="settings">${icon('settings')}<span>${h('终端设置')}</span></button></aside>
-      <div class="term-main"><header class="term-header">${button('toggle-nav','展开或收起会话列表','collapse')}<div class="term-title">${s?`<strong>${esc(s.name)}</strong><small><i class="term-status ${s.status}"></i>${esc(this.status(s))}${s.profile.environment?` · ${h({development:'开发环境',test:'测试环境',production:'生产环境'}[s.profile.environment])}`:''}</small>`:`<strong>${h('终端')}</strong><small>${h('本地与远程工作空间')}</small>`}</div><div class="term-toolbar">${s?`${s.status!=='connected'?button('reconnect','重新连接','refresh'):''}${s.profile.kind==='ssh'?button('files','远程文件','folder',`aria-pressed="${this.panel==='files'}"`):''}${button('ai','AI 助手','ai',`aria-pressed="${this.panel==='ai'}"`)}${button('clear','清空终端显示','refresh')}`:''}</div></header>
-      <div class="term-content"><div class="term-console ${this.preferences.theme}"><div class="term-git-region">${this.gitView(s)}</div><div class="term-surface-mount"></div>${!s?`<div class="term-welcome">${icon('terminal')}<strong>${h('从这里连接你的工作环境')}</strong><p>${h('创建本地终端，或通过 SSH 连接服务器。')}</p><div><button type="button" class="term-primary" data-term-action="new-local">${h('本地终端')}</button><button type="button" data-term-action="new-ssh">${h('SSH 连接')}</button></div>${this.error?`<p class="term-error">${esc(this.error)}</p><button type="button" data-term-action="retry">${h('重新加载')}</button>`:!this.ready?`<p>${h('加载中…')}</p>`:''}</div>`:''}</div>${s&&this.panel?`<aside class="term-panel"><header><strong>${h(this.panel==='files'?'远程文件':'AI 助手')}</strong>${button('hide-panel','关闭面板','close')}</header>${this.panel==='files'?this.fileView(s):this.aiView(s)}</aside>`:''}</div>
-      <footer class="term-footer"><span data-term-cwd title="${esc(s?.cwd??'')}">${s?`${s.profile.kind==='ssh'?'SSH':'PTY'} · ${esc(s.cwd||'~')}`:h('认证凭据保存在本机，不进入 AI 对话')}</span>${s?.error?`<span class="term-error" title="${esc(s.error)}">${esc(s.error)}</span>`:''}<span>${this.sessions.filter(s=>s.status==='connected').length} ${h('个连接')}</span></footer></div>`;
-    const search=this.root.querySelector<HTMLInputElement>('#term-search')!;
-    const searchBox=document.createElement('div');searchBox.className='term-search';search.before(searchBox);searchBox.innerHTML=icon('search');searchBox.append(search);
-    const settings=this.root.querySelector<HTMLButtonElement>('.term-nav-settings')!;
-    const navFooter=document.createElement('footer');navFooter.className='term-nav-footer';settings.before(navFooter);navFooter.append(settings);
-    this.root.querySelectorAll<HTMLButtonElement>('.term-new-menu button').forEach(item=>{item.insertAdjacentHTML('afterbegin',icon(item.dataset.termAction==='new-local'?'terminal':'server'));});
+    this.root.innerHTML=`${this.navigation()}
+      <div class="term-main ${this.preferences.theme}">
+        ${this.header(s)}
+        <div class="term-content">
+          <div class="term-console"><div class="term-surface-mount"></div>${s?'':this.welcome()}</div>
+          ${s&&this.panel?`<aside class="term-panel"><header><strong>${h(this.panel==='files'?'远程文件':'AI 助手')}</strong>${button('hide-panel','关闭面板','close')}</header>${this.panel==='files'?this.fileView(s):this.aiView(s)}</aside>`:''}
+        </div>
+        ${this.footer(s)}
+      </div>`;
     this.root.querySelectorAll<HTMLElement>('.term-menu > summary').forEach(summary=>{summary.setAttribute('aria-haspopup','menu');summary.setAttribute('aria-expanded','false');});
     this.root.querySelectorAll<HTMLButtonElement>('[data-term-action=new-local],[data-term-action=new-ssh]').forEach(button=>{button.disabled=!this.ready;});
     this.root.querySelector('.term-new-menu')?.toggleAttribute('inert',!this.ready);
     if(s){this.root.querySelector('.term-surface-mount')!.append(s.host);}
     const history=this.root.querySelector('.term-ai-history');if(history)history.scrollTop=bodyScroll;
     const nav=this.root.querySelector('.term-profile-list');if(nav)nav.scrollTop=oldNav;
-    if(input&&this.root.isConnected){const next=this.root.querySelector<HTMLInputElement|HTMLTextAreaElement>(`#${input.id}`);if(next){next.focus({preventScroll:true});if(input.start!==null&&next.type!=='number')try{next.setSelectionRange(input.start,input.end);}catch{}}}
+    if(input?.id&&this.root.isConnected){const next=this.root.querySelector<HTMLInputElement|HTMLTextAreaElement>(`#${input.id}`);if(next){next.focus({preventScroll:true});if(input.start!==null&&next.type!=='number')try{next.setSelectionRange(input.start,input.end);}catch{}}}
     else if(focusTerminal&&this.root.isConnected)s?.term?.focus();
     requestAnimationFrame(()=>this.fitActive());
+  }
+  private revealSession(){
+    this.navView='sessions';
+    this.query='';
+    if(this.root.clientWidth>0&&this.root.clientWidth<=540)this.navOpen=false;
+    this.render();
+    this.root.querySelector('.term-session-row.selected')?.scrollIntoView?.({block:'nearest'});
+    this.active()?.term?.focus();
+    this.scheduleGitRefresh();
   }
   private fitActive(){const s=this.active();if(!s?.term||!s.fit||!s.host.isConnected||s.host.clientWidth<40||s.host.clientHeight<40)return;try{s.fit.fit();}catch{/* Font measurement is retried on the next resize. */}}
   private gitView(s:LiveSession|undefined){
@@ -180,7 +287,7 @@ export class TerminalWorkspace {
       git.untracked?h('未跟踪 {0}',[git.untracked]):'',
       git.conflicts?h('冲突 {0}',[git.conflicts]):'',
     ].filter(Boolean);
-    return `<div class="term-git-strip" aria-label="${h('Git 状态')}"><strong title="${esc(branch)}">Git · ${esc(branch)}</strong><span>${counts.join(' · ')||h('工作区干净')}</span>${button('git-refresh','刷新状态','refresh')}</div>`;
+    return `<div class="term-git-strip" aria-label="${h('Git 状态')}"><strong title="${esc(branch)}">${icon('branch')}${esc(branch)}</strong><span>${counts.join(' · ')||h('工作区干净')}</span>${button('git-refresh','刷新状态','sync')}</div>`;
   }
   private updateGitView(s:LiveSession){
     if(this.active()!==s||!this.root.isConnected)return;
@@ -190,16 +297,16 @@ export class TerminalWorkspace {
       if(region.innerHTML!==view)region.innerHTML=view;
     }
     const cwd=this.root.querySelector<HTMLElement>('[data-term-cwd]');
-    if(cwd){cwd.title=s.cwd;cwd.textContent=`PTY · ${s.cwd||'~'}`;}
+    if(cwd){cwd.title=s.cwd;cwd.textContent=s.cwd||'~';}
     this.fitActive();
   }
-  private scheduleGitRefresh(s=this.active()){
+  private scheduleGitRefresh(s=this.active(),delay=65){
     if(!s||s.profile.kind!=='local'||s.status!=='connected'||s!==this.active()||!this.root.isConnected)return;
     clearTimeout(this.gitTimer);
     if(!s.cwd)return;
     this.gitTimer=setTimeout(()=>{
       if(this.root.isConnected&&this.active()===s&&s.status==='connected')void this.refreshGit(s);
-    },200);
+    },delay);
   }
   private async refreshGit(s:LiveSession){
     if(s.gitLoading){s.gitDirty=true;return;}
@@ -212,45 +319,87 @@ export class TerminalWorkspace {
       if(s.cwd===cwd){s.git=null;this.updateGitView(s);}
     }finally{
       s.gitLoading=false;
-      if(s.gitDirty){s.gitDirty=false;this.scheduleGitRefresh(s);}
+      if(s.gitDirty){s.gitDirty=false;this.scheduleGitRefresh(s,0);}
     }
   }
   private async createLive(p:TerminalProfile,{secret,remember=false,projectId}:{secret?:string;remember?:boolean;projectId?:number}={}){
-    const id=crypto.randomUUID();const count=this.sessions.filter(s=>s.profile.id===p.id).length+1;
-    const s:LiveSession={id,profile:{...p},projectId,name:count>1?`${p.name} · ${count}`:p.name,status:'opening',cwd:p.cwd,error:'',host:document.createElement('div'),writeQueue:Promise.resolve(),path:p.cwd||'.',entries:[],fileBusy:false,fileError:'',truncated:false,aiDraft:'',contactId:'',tasks:[]};
-    s.host.className='term-surface';this.sessions.push(s);this.current=id;this.render();
+    const id=crypto.randomUUID();
+    const names=new Set(this.sessions.filter(s=>s.profile.id===p.id).map(s=>s.name));
+    let name=p.name;
+    for(let index=2;names.has(name);index++)name=`${p.name} · ${index}`;
+    const s:LiveSession={id,profile:{...p},projectId,name,status:'opening',cwd:p.cwd,error:'',host:document.createElement('div'),writeQueue:Promise.resolve(),path:p.cwd||'.',entries:[],fileBusy:false,fileError:'',truncated:false,aiDraft:'',contactId:'',tasks:[]};
+    s.host.className='term-surface';this.sessions.push(s);this.current=id;this.revealSession();
     try{
       const [{Terminal},{FitAddon}]=await Promise.all([import('@xterm/xterm'),import('@xterm/addon-fit'),import('@xterm/xterm/css/xterm.css')]);
       if(!this.sessions.includes(s))return;
-      const term=new Terminal({fontFamily:'Cascadia Code, Consolas, Menlo, monospace',fontSize:this.preferences.fontSize,scrollback:this.preferences.scrollback,cursorBlink:true,allowProposedApi:false,allowTransparency:false,theme:this.theme(),convertEol:false});
+      const term=new Terminal({fontFamily:'Cascadia Code, Consolas, Menlo, monospace',fontSize:this.preferences.fontSize,scrollback:this.preferences.scrollback,cursorBlink:true,lineHeight:1.22,allowProposedApi:false,allowTransparency:false,theme:this.theme(),convertEol:false});
       const fit=new FitAddon();term.loadAddon(fit);s.term=term;s.fit=fit;term.open(s.host);this.fitActive();
+      const write=(data:string)=>{
+        for(const piece of terminalInputChunks(data)){
+          s.writeQueue=s.writeQueue.then(()=>invoke('terminal_write',{id:s.id,data:piece})).catch(e=>{
+            if(s.status==='connected')this.toast(errorText(e));
+          });
+        }
+      };
+      const completion=s.profile.kind==='local'&&s.profile.shell==='cmd'
+        ? new CmdGitCompletion(term,cwd=>invoke('terminal_git_branches',{id:s.id,cwd}),data=>{
+            if(s.status==='connected'&&this.active()===s&&s.host.isConnected)write(data);
+          })
+        : undefined;
+      term.attachCustomKeyEventHandler(event=>{
+        if(event.type==='keydown'&&event.key==='Tab'&&!event.isComposing&&
+          !event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
+          this.active()===s&&s.status==='connected'&&completion?.tab()){
+          event.preventDefault();
+          return false;
+        }
+        // Keep Ctrl+W available to shells for deleting a word.
+        const modifier=event.metaKey?!event.ctrlKey&&!event.shiftKey:event.ctrlKey&&event.shiftKey;
+        const key=event.key.toLowerCase();
+        if(!modifier||event.altKey||!['w','t'].includes(key))return true;
+        event.preventDefault();
+        if(event.type==='keydown'&&!event.repeat&&this.active()===s){
+          const request=key==='w'?this.closeSession(s):this.duplicateSession(s);
+          void request.catch(error=>this.toast(errorText(error)));
+        }
+        return false;
+      });
       let cwdReported=false;
       let awaitingCommandOutput=false;
       let commandOutputReceived=false;
-      if(s.profile.kind==='local')term.parser?.registerOscHandler(7,data=>{
-        const cwd=promptDirectory(data);
-        if(cwd===null)return true;
+      let submitTimer:number|undefined;
+      const reportPrompt=(cwd:string)=>{
         cwdReported=true;
         awaitingCommandOutput=false;
+        clearTimeout(submitTimer);
+        submitTimer=undefined;
+        completion?.reset();
         if(s.cwd!==cwd){s.cwd=cwd;s.git=null;this.updateGitView(s);}
-        this.scheduleGitRefresh(s);
+        this.scheduleGitRefresh(s,0);
+      };
+      if(s.profile.kind==='local')term.parser?.registerOscHandler(7,data=>{
+        const cwd=promptDirectory(data);
+        if(cwd!==null)reportPrompt(cwd);
         return true;
       });
       term.onData(data=>{
         if(s.status!=='connected'&&s.status!=='opening')return;
+        completion?.reset();
+        write(data);
         if(s.profile.kind==='local'){
           // A pasted command in bracketed-paste mode still needs Enter.
           if(!data.startsWith('\x1b[200~')&&/[\r\n\x03]/.test(data)){
             awaitingCommandOutput=true;
             commandOutputReceived=false;
+            // Bound the first check even for silent commands and continuous output.
+            clearTimeout(submitTimer);
+            submitTimer=setTimeout(()=>{
+              submitTimer=undefined;
+              this.scheduleGitRefresh(s,0);
+            },100);
           }else if(commandOutputReceived&&!data.startsWith('\x1b')){
             awaitingCommandOutput=false;
           }
-        }
-        for(const piece of terminalInputChunks(data)){
-          s.writeQueue=s.writeQueue.then(()=>invoke('terminal_write',{id:s.id,data:piece})).catch(e=>{
-            if(s.status==='connected')this.toast(errorText(e));
-          });
         }
       });
       term.onResize(({cols,rows})=>{if(s.status==='connected')void invoke('terminal_resize',{id:s.id,cols,rows}).catch(()=>{});});
@@ -265,7 +414,9 @@ export class TerminalWorkspace {
               ack();
               if(awaitingCommandOutput){
                 commandOutputReceived=true;
-                this.scheduleGitRefresh(s);
+                const prompt=completion&&cmdLine(term);
+                if(prompt&&!prompt.input)reportPrompt(prompt.cwd);
+                else if(submitTimer===undefined)this.scheduleGitRefresh(s);
               }
             });
           }else ack();
@@ -278,7 +429,15 @@ export class TerminalWorkspace {
       if(s.status==='opening')s.status='connected';if(!cwdReported)s.cwd=result.cwd;this.render();if(this.active()===s&&this.root.isConnected)term.focus();this.fitActive();this.scheduleGitRefresh(s);
     }catch(e){s.status='error';s.error=errorText(e);this.render();this.toast(s.error);}
   }
-  private theme(){return this.preferences.theme==='light'?{background:'#fbfaf8',foreground:'#30364b',cursor:'#7361b8',selectionBackground:'#cfc5ef'}:{background:'#202131',foreground:'#e4e1ee',cursor:'#c6b5ff',selectionBackground:'#65558499'};}
+  private theme(){
+    return this.preferences.theme==='light'
+      ? {background:'#ffffff',foreground:'#283347',cursor:'#126acc',selectionBackground:'#cce2ff',
+          black:'#283347',red:'#b5233d',green:'#13734b',yellow:'#975700',blue:'#245ab9',magenta:'#8444aa',cyan:'#006c84',white:'#596b84',
+          brightBlack:'#67768b',brightRed:'#ce3147',brightGreen:'#008457',brightYellow:'#a35e00',brightBlue:'#1465cf',brightMagenta:'#8942cf',brightCyan:'#00738c',brightWhite:'#394b65'}
+      : {background:'#151b2c',foreground:'#e2e9f5',cursor:'#91c4ff',selectionBackground:'#354e71',
+          black:'#364154',red:'#ff8e94',green:'#80d7ac',yellow:'#f5cc80',blue:'#80b4ff',magenta:'#c9a3ff',cyan:'#75d6de',white:'#e2e9f5',
+          brightBlack:'#8292aa',brightRed:'#ff9ca4',brightGreen:'#77e4b3',brightYellow:'#ffda91',brightBlue:'#9ac5ff',brightMagenta:'#c6a6ff',brightCyan:'#79def0',brightWhite:'#f5f8ff'};
+  }
   private async connect(p:TerminalProfile){
     if(p.kind==='local'){await this.createLive(p);return;}
     this.toast(t('正在核对服务器指纹…'));
@@ -307,12 +466,51 @@ export class TerminalWorkspace {
     d.addEventListener('input',collect);d.addEventListener('change',e=>{collect();if((e.target as HTMLInputElement).name==='auth')draw();});
     d.addEventListener('click',e=>{const action=(e.target as HTMLElement).closest<HTMLElement>('[data-term-action]')?.dataset.termAction;if(action==='cancel'&&!busy)this.closeDialog(d);if(action==='pick-directory'||action==='pick-key')void (async()=>{const path=await pickOpen({purpose:'terminal-'+action,directory:action==='pick-directory'});if(typeof path==='string'){collect();if(action==='pick-directory')value.cwd=path;else value.keyPath=path;draw();}})().catch(e=>this.toast(errorText(e)));});
     d.addEventListener('cancel',e=>{e.preventDefault();if(!busy)this.closeDialog(d);});
-    d.addEventListener('submit',e=>{e.preventDefault();if(busy)return;busy=true;collect();d.querySelector<HTMLButtonElement>('[type=submit]')!.disabled=true;void (async()=>{try{const saved=await invoke<TerminalProfile>('terminal_save_profile',{value});this.profiles=[...this.profiles.filter(p=>p.id!==saved.id),saved];this.closeDialog(d);this.render();this.toast(t('已保存'));if(!p.id&&saved.kind==='local')await this.connect(saved);}catch(e){const error=d.querySelector('.term-form-error');if(d.isConnected&&error)error.textContent=errorText(e);else this.toast(errorText(e));}finally{busy=false;const submit=d.querySelector<HTMLButtonElement>('[type=submit]');if(submit)submit.disabled=false;}})();});
+    d.addEventListener('submit',e=>{e.preventDefault();if(busy)return;busy=true;collect();d.querySelector<HTMLButtonElement>('[type=submit]')!.disabled=true;void (async()=>{try{const saved=await invoke<TerminalProfile>('terminal_save_profile',{value});this.saveProfile(saved);this.closeDialog(d);this.render();this.toast(t('已保存'));if(!p.id&&saved.kind==='local')await this.connect(saved);}catch(e){const error=d.querySelector('.term-form-error');if(d.isConnected&&error)error.textContent=errorText(e);else this.toast(errorText(e));}finally{busy=false;const submit=d.querySelector<HTMLButtonElement>('[type=submit]');if(submit)submit.disabled=false;}})();});
     d.showModal();d.querySelector<HTMLInputElement>('[name=name]')!.focus();
   }
+  private saveProfile(saved:TerminalProfile){
+    const index=this.profiles.findIndex(p=>p.id===saved.id);
+    if(index<0){this.profiles.push(saved);this.navView='profiles';this.query='';return;}
+    const previous=this.profiles[index];
+    this.profiles[index]=saved;
+    for(const s of this.sessions){
+      if(s.profile.id===saved.id)s.name=saved.name+s.name.slice(previous.name.length);
+    }
+  }
+  private async duplicateSession(s:LiveSession){
+    if(s.projectId!==undefined)return this.createLive(s.profile,{projectId:s.projectId});
+    const profile=this.profiles.find(p=>p.id===s.profile.id);
+    if(profile)return this.connect(profile);
+    this.navView='profiles';
+    this.navOpen=true;
+    this.render();
+  }
   private async closeSession(s:LiveSession){
-    if((s.status==='connected'||s.status==='opening')&&!await confirm(t(s.profile.kind==='ssh'?'关闭此 SSH 会话？远端任务可能仍在运行。':'关闭此终端及其中运行的本地程序？'),{title:t('关闭会话'),kind:'warning'}))return;
-    await invoke('terminal_close',{id:s.id});this.sessions=this.sessions.filter(item=>item!==s);s.observer?.disconnect();s.term?.dispose();if(this.current===s.id)this.current=this.sessions.at(-1)?.id??'';this.render();
+    if(this.closing.has(s.id)||!this.sessions.includes(s))return;
+    this.closing.add(s.id);
+    let focusNext=false;
+    try{
+      if((s.status==='connected'||s.status==='opening')&&!await confirm(
+        t(s.profile.kind==='ssh'?'关闭此 SSH 会话？远端任务可能仍在运行。':'关闭此终端及其中运行的本地程序？'),
+        {title:t('关闭会话')+' · '+s.name,kind:'warning',okLabel:t('关闭会话')}
+      ))return;
+      this.render();
+      await invoke('terminal_close',{id:s.id});
+      const order=['local','ssh'].flatMap(kind=>this.sessions.filter(item=>item.profile.kind===kind));
+      const index=order.indexOf(s);
+      const wasActive=this.current===s.id;
+      this.sessions=this.sessions.filter(item=>item!==s);
+      if(wasActive)this.current=(order[index+1]??order[index-1])?.id??'';
+      s.observer?.disconnect();
+      s.term?.dispose();
+      if(!this.sessions.length){this.query='';this.navView='sessions';}
+      focusNext=wasActive&&!!this.current;
+    }finally{
+      this.closing.delete(s.id);
+      if(focusNext)this.revealSession();
+      else this.render();
+    }
   }
   private async action(action:string,el:HTMLElement){
     this.closeMenu();
@@ -320,19 +518,25 @@ export class TerminalWorkspace {
     const p=this.profiles.find(p=>p.id===el.dataset.id);const s=this.active();
     this.root.querySelectorAll<HTMLDetailsElement>('.term-menu[open]').forEach(d=>d.open=false);
     switch(action){
+      case 'show-sessions':
+      case 'show-profiles':
+        this.navView=action==='show-sessions'?'sessions':'profiles';
+        this.query='';
+        this.render();
+        break;
       case 'new-local':this.editProfile(newTerminalProfile('local',this.shells[0]??'powershell'));break;
       case 'new-ssh':this.editProfile(newTerminalProfile('ssh'));break;
       case 'edit-profile':if(p)this.editProfile(p);break;
       case 'delete-profile':if(p&&await confirm(t('删除连接配置及保存的凭据？已打开的会话可继续使用。'),{destructive:true,title:t('删除连接')})){await invoke('terminal_delete_profile',{id:p.id});this.profiles=this.profiles.filter(item=>item!==p);this.render();}break;
       case 'forget-secret':if(p&&await confirm(t('清除这条连接保存的密码或私钥口令？'),{title:t('清除保存的凭据')})){await invoke('terminal_forget_secret',{id:p.id});this.toast(t('已清除保存的凭据'));}break;
-      case 'open':if(p){const live=this.sessions.find(s=>s.profile.id===p.id&&s.status==='connected');if(live){this.current=live.id;this.render();}else await this.connect(p);}break;
+      case 'open':if(p)await this.connect(p);break;
       case 'new-session':if(p)await this.connect(p);break;
-      case 'select':this.current=el.dataset.id??'';this.render();this.active()?.term?.focus();this.scheduleGitRefresh();break;
-      case 'git-refresh':this.scheduleGitRefresh();break;
+      case 'select':this.current=el.dataset.id??'';this.revealSession();break;
+      case 'git-refresh':this.scheduleGitRefresh(this.active(),0);break;
       case 'close-session':{const target=this.sessions.find(s=>s.id===el.dataset.id);if(target)await this.closeSession(target);break;}
+      case 'duplicate-session':
       case 'reconnect':
-        if(s?.projectId!==undefined)await this.createLive(s.profile,{projectId:s.projectId});
-        else if(s)await this.connect(this.profiles.find(p=>p.id===s.profile.id)??s.profile);
+        if(s)await this.duplicateSession(s);
         break;
       case 'settings':this.goSettings();break;
       case 'ai-settings':this.goAiSettings();break;

@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n';
 
 export type CaptureKind = 'screenshot' | 'recording';
 export const captureKinds: CaptureKind[] = ['screenshot', 'recording'];
-export const defaultShortcuts = { screenshot: 'Ctrl+Alt+KeyA', recording: 'Ctrl+Alt+KeyR' };
+export const defaultShortcuts = { screenshot: 'Alt+KeyZ', recording: 'Ctrl+Alt+KeyR' };
 type Bindings = Record<CaptureKind, string>;
 type Backend = {
   reset(): Promise<void>;
@@ -14,7 +14,7 @@ type Backend = {
 export function validShortcut(value: string): boolean {
   if (value === '') return true;
   return /^(Ctrl\+)?(Alt\+)?(Shift\+)?(Super\+)?(Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Enter|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete|Backspace)$/.test(value)
-    && /(?:Ctrl|Alt|Super)\+/.test(value);
+    && /(?:Ctrl|Alt|Shift|Super)\+/.test(value);
 }
 
 export function shortcutFromEvent(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>): string | null {
@@ -66,7 +66,7 @@ export class CaptureShortcuts {
 
   async update(kind: CaptureKind, key: string) {
     if (this.busy) throw new Error(t('正在保存快捷键，请稍候'));
-    if (!validShortcut(key)) throw new Error(t('请使用 Ctrl、Alt 或 Win/⌘ 搭配字母、数字、功能键等组合'));
+    if (!validShortcut(key)) throw new Error(t('请使用 Ctrl、Alt、Shift 或 Win/⌘ 搭配字母、数字、功能键等组合'));
     const other = kind === 'screenshot' ? 'recording' : 'screenshot';
     if (key && key === this.values[other]) throw new Error(t('截图与录屏快捷键不能相同'));
     this.busy = true;

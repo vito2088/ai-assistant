@@ -1,5 +1,6 @@
 import { escapeHtml as esc, getLocale, h, t } from '../../shared/i18n';
 import { svgIcon } from '../../shared/icons';
+import { fileSize } from './file-view';
 import type { FileLocations, Volume } from './file-api';
 
 const kinds: Record<Volume['kind'], string> = {
@@ -19,6 +20,7 @@ export function locationOptions(locations: FileLocations | null, includeDownload
 
 export function volumesView(volumes: readonly Volume[], filter: string) {
   const locale = getLocale();
+  const sizes = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const query = filter.trim().toLocaleLowerCase(locale);
   const matches = volumes.map((volume, index) => {
     const kind = t(kinds[volume.kind]);
@@ -31,7 +33,10 @@ export function volumesView(volumes: readonly Volume[], filter: string) {
     <li class="files-volume" data-file-index="${index}">
       <button type="button" class="files-volume-open" data-files="open" title="${esc(volume.path)}" aria-label="${h('打开{0} {1}', [kind, name])}">
         <span class="files-volume-icon">${svgIcon('drive')}</span><span class="files-volume-label"><strong>${esc(name)}</strong>
-        ${label ? `<small>${esc(kind)}</small>` : ''}</span>
+        ${volume.space ? `<progress aria-hidden="true" class="${volume.space.available < volume.space.total / 10 ? 'low' : ''}"
+          value="${volume.space.total - volume.space.available}" max="${volume.space.total}"></progress>
+          <small>${h('{0} 可用，共 {1}', [fileSize(volume.space.available, sizes), fileSize(volume.space.total, sizes)])}</small>`
+          : label ? `<small>${esc(kind)}</small>` : ''}</span>
       </button>
       <button type="button" data-files="open-tab" title="${h('在新标签中打开')}" aria-label="${h('在新标签中打开')}">${svgIcon('expand')}</button>
     </li>`).join('')}</ul>`;

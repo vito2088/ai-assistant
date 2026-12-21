@@ -49,7 +49,7 @@ use windows::{
             },
             Input::KeyboardAndMouse::{
                 GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
-                TRACKMOUSEEVENT, VK_CONTROL, VK_SHIFT,
+                TRACKMOUSEEVENT, VK_CONTROL, VK_MENU, VK_SHIFT,
             },
             Shell::{
                 Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, IShellItem,
@@ -322,12 +322,13 @@ struct Renderer {
     white: ID2D1SolidColorBrush,
 }
 impl Renderer {
-    unsafe fn new(hwnd: HWND, frame: &DesktopFrame, scale: f32) -> Result<Self, String> {
+    unsafe fn new(hwnd: HWND, frame: &DesktopFrame, scale: f32, software: bool) -> Result<Self, String> {
         let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
             .map_err(|e| e.to_string())?;
         let target = factory
             .CreateHwndRenderTarget(
                 &D2D1_RENDER_TARGET_PROPERTIES {
+                    r#type: if software { D2D1_RENDER_TARGET_TYPE_SOFTWARE } else { D2D1_RENDER_TARGET_TYPE_DEFAULT },
                     pixelFormat: D2D1_PIXEL_FORMAT {
                         format: DXGI_FORMAT_B8G8R8A8_UNORM,
                         alphaMode: D2D1_ALPHA_MODE_IGNORE,
@@ -763,8 +764,18 @@ impl Renderer {
                 self.target.FillRoundedRectangle(&rounded, &self.paper);
                 self.target
                     .DrawRoundedRectangle(&rounded, &self.border, s.scale, None);
-                for (a, r) in s.buttons() {
-                    self.button(s, a, r);
+                for (a, button) in s.buttons() {
+                    if s.options.kind == Kind::Screenshot && button.left > r.left
+                        && matches!(a, Action::Color | Action::Select | Action::Pin | Action::Cancel)
+                    {
+                        let x = button.left - 2.0 * s.scale;
+                        self.target.DrawLine(
+                            point(x, button.top + 8.0 * s.scale),
+                            point(x, button.bottom - 8.0 * s.scale),
+                            &self.border, s.scale, None,
+                        );
+                    }
+                    self.button(s, a, button);
                 }
                 if s.style_open {
                     let rect = D2D1_ROUNDED_RECT {
@@ -780,17 +791,23 @@ impl Renderer {
                     }
                 }
             }
-            let hint_w = (900.0 * s.scale).min(w - 16.0);
-            let hint = area((w - hint_w) / 2.0, 14.0 * s.scale, hint_w, 34.0 * s.scale);
-            let hint_card = D2D1_ROUNDED_RECT {
-                rect: hint,
-                radiusX: 10.0 * s.scale,
-                radiusY: 10.0 * s.scale,
-            };
-            self.target.FillRoundedRectangle(&hint_card, &self.paper);
-            self.target
-                .DrawRoundedRectangle(&hint_card, &self.border, s.scale, None);
-            self.label(&s.hint(), hint);
+            if s.options.kind == Kind::Recording || s.selection.is_none() || s.notice.is_some() || s.hover.is_some() {
+                let hint_w = (900.0 * s.scale).min(w - 16.0);
+                let mut top = 14.0 * s.scale;
+                if s.toolbar_rect().top < 54.0 * s.scale {
+                    top = h - 48.0 * s.scale;
+                }
+                let hint = area((w - hint_w) / 2.0, top, hint_w, 34.0 * s.scale);
+                let hint_card = D2D1_ROUNDED_RECT {
+                    rect: hint,
+                    radiusX: 10.0 * s.scale,
+                    radiusY: 10.0 * s.scale,
+                };
+                self.target.FillRoundedRectangle(&hint_card, &self.paper);
+                self.target
+                    .DrawRoundedRectangle(&hint_card, &self.border, s.scale, None);
+                self.label(&s.hint(), hint);
+            }
             if s.panel_open {
                 let r = s.panel_rect();
                 let rounded = D2D1_ROUNDED_RECT {
@@ -896,6 +913,7 @@ struct CaptureUi {
     notice: Option<String>,
     hover: Option<Action>,
     pressed: Option<Action>,
+    right_pressed: bool,
     style_open: bool,
     counting: Option<u32>,
     toolbar: bool,
@@ -913,6 +931,30 @@ struct CaptureUi {
     closing: bool,
     fatal: Option<String>,
 }
+fn screenshot_bar(selection: Option<Selection>, screen: (f32, f32), size: (f32, f32), scale: f32) -> D2D_RECT_F {
+    let (w, h) = screen;
+    let (width, height) = size;
+    let gap = 10.0 * scale;
+    let bottom = (h - height - gap).max(gap);
+    let (x, y) = match selection {
+        None => ((w - width) / 2.0, bottom - gap),
+        Some(r) => {
+            let right = (r.x + r.width) as f32;
+            let edge = (r.y + r.height) as f32;
+            let above = r.y as f32 - height - gap;
+            let y = if edge + gap <= bottom {
+                edge + gap
+            } else if above >= gap {
+                above
+            } else {
+                edge - height - gap
+            };
+            (right - width, y)
+        }
+    };
+    area(x.clamp(gap, (w - width - gap).max(gap)), y.clamp(gap, bottom), width, height)
+}
+
 impl CaptureUi {
     fn enabled(&self, a: Action) -> bool {
         if self.stopping {
@@ -942,20 +984,20 @@ impl CaptureUi {
             return vec![Action::Full, Action::Last, Action::Cancel, Action::Done];
         }
         let mut v = vec![
-            Action::Full,
-            Action::Last,
-            Action::Select,
-            Action::Pen,
-            Action::Arrow,
             Action::Rectangle,
             Action::Ellipse,
-            Action::Text,
+            Action::Arrow,
+            Action::Pen,
             Action::Mosaic,
+            Action::Text,
             Action::Step,
             Action::Color,
             Action::Width,
             Action::Undo,
             Action::Redo,
+            Action::Select,
+            Action::Full,
+            Action::Last,
             Action::Pin,
             Action::Ocr,
         ];
@@ -968,11 +1010,14 @@ impl CaptureUi {
     fn toolbar_rect(&self) -> D2D_RECT_F {
         let count = self.actions().len();
         let step = 38.0 * self.scale;
-        let cols = ((self.frame.width as f32 - 24.0) / step).floor().max(4.0) as usize;
+        let cols = ((self.frame.width as f32 - 24.0 * self.scale) / step).floor().max(1.0) as usize;
         let cols = cols.min(count);
         let rows = count.div_ceil(cols);
         let width = cols as f32 * step;
         let height = rows as f32 * step;
+        if self.options.kind == Kind::Screenshot {
+            return screenshot_bar(self.selection, (self.frame.width as f32, self.frame.height as f32), (width, height), self.scale);
+        }
         let left = self
             .selection
             .map_or((self.frame.width as f32 - width) / 2.0, |r| r.x as f32)
@@ -2094,7 +2139,17 @@ unsafe extern "system" fn procedure(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             BeginPaint(hwnd, &mut ps);
-            let outcome = s.renderer.as_ref().map(|r| r.draw(&s));
+            let mut outcome = s.renderer.as_ref().map(|r| r.draw(&s));
+            // EndDraw can fail if the display driver invalidates the render target
+            // as the overlay becomes visible. Keep the snapshot and all edits.
+            if matches!(outcome, Some(Err(_))) && !s.toolbar && !s.frame.bgra.is_empty() {
+                s.renderer = None;
+                outcome = Some(Renderer::new(hwnd, &s.frame, s.scale, true).and_then(|renderer| {
+                    renderer.draw(&s)?;
+                    s.renderer = Some(renderer);
+                    Ok(())
+                }));
+            }
             let _ = EndPaint(hwnd, &ps);
             if let Some(Err(e)) = outcome {
                 s.fatal = Some(e);
@@ -2192,6 +2247,10 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
+        // The hotkey went down in another window. Its Alt release must not
+        // activate the system menu on the new editor.
+        WM_SYSKEYUP if wparam.0 == VK_MENU.0 as usize => LRESULT(0),
+        WM_SYSCOMMAND if wparam.0 & 0xfff0 == SC_KEYMENU as usize => LRESULT(0),
         WM_KEYDOWN => {
             let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
             let shift = (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
@@ -2268,7 +2327,14 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
+        WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => {
+            s.right_pressed = true;
+            LRESULT(0)
+        }
         WM_RBUTTONUP => {
+            if !std::mem::take(&mut s.right_pressed) {
+                return LRESULT(0);
+            }
             if s.drag.is_some() || s.draft.is_some() || s.pressed.is_some() {
                 s.cancel_gesture(hwnd);
             } else if s.style_open || s.tool != Tool::Select {
@@ -2377,7 +2443,7 @@ impl Drop for Dpi {
     }
 }
 
-pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResult, String> {
+pub fn run_editor(app: AppHandle, options: Options, helper_hidden: bool) -> Result<NativeCaptureResult, String> {
     ACTIVE
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "请先完成当前截图或录屏".to_string())?;
@@ -2392,11 +2458,7 @@ pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResul
             DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         ));
         let previous = GetForegroundWindow();
-        // An early window-creation/render error can leave WM_QUIT on a reused
-        // Tokio worker. Never let that cancel the next capture.
-        let mut pending = MSG::default();
-        while PeekMessageW(&mut pending, None, WM_QUIT, WM_QUIT, PM_REMOVE).as_bool() {}
-        let frame = desktop_snapshot::capture(options.display_id)?;
+        let frame = desktop_snapshot::capture_display(options.display_id, helper_hidden)?;
         let capture_ms = started.elapsed().as_millis() as u64;
         let instance = HINSTANCE(GetModuleHandleW(None).map_err(|e| e.to_string())?.0);
         CLASS
@@ -2448,6 +2510,7 @@ pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResul
             notice: None,
             hover: None,
             pressed: None,
+            right_pressed: false,
             style_open: false,
             counting: None,
             toolbar: false,
@@ -2501,10 +2564,17 @@ pub fn run_editor(app: AppHandle, options: Options) -> Result<NativeCaptureResul
         service::attach(&app, &options, window.0);
         let scale = (GetDpiForWindow(window.0) as f32 / 96.0).max(1.0);
         state.get_mut().scale = scale;
-        state.get_mut().renderer = Some(Renderer::new(window.0, &state.get_mut().frame, scale)?);
+        let frame = &state.get_mut().frame;
+        let renderer = Renderer::new(window.0, frame, scale, false)
+            .or_else(|_| Renderer::new(window.0, frame, scale, true))?;
+        state.get_mut().renderer = Some(renderer);
         state.get_mut().prepare_ms = started.elapsed().as_millis() as u64;
-        let _ = ShowWindow(window.0, SW_SHOWNORMAL);
+        // Show and activate together. A non-activating show followed by a late
+        // focus request can leave the previous app consuming the hotkey release.
+        SetWindowPos(window.0, Some(HWND_TOPMOST), 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW).map_err(|e| e.to_string())?;
         let _ = SetForegroundWindow(window.0);
+        let _ = SetFocus(Some(window.0));
         let _ = InvalidateRect(Some(window.0), None, false);
         let _ = UpdateWindow(window.0);
         let mut msg = MSG::default();
@@ -2802,6 +2872,17 @@ pub(super) unsafe fn copy_text(hwnd: HWND, text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn screenshot_bar_tracks_right_edge_and_fits_on_screen() {
+        let bar = |r| screenshot_bar(Some(r), (1200., 800.), (600., 40.), 1.);
+        let r = Selection { x: 400, y: 200, width: 500, height: 200 };
+        let below = bar(r);
+        assert_eq!((below.right, below.top), (900., 410.));
+        assert_eq!(bar(Selection { y: 600, ..r }).bottom, 590.);
+        assert_eq!(bar(Selection { x: 0, ..r }).left, 10.);
+        let full = bar(Selection { x: 0, y: 0, width: 1200, height: 800 });
+        assert_eq!((full.right, full.bottom), (1190., 790.));
+    }
     #[test]
     fn selection_edges_are_bounded_and_tiny_regions_choose_one_edge() {
         let r = Selection {

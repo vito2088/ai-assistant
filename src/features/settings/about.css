@@ -16,3 +16,5 @@
 .about-update p[role="status"]{margin:0;color:var(--ink-muted)}
 .about-update p[role="status"]:empty{display:none}
 .about-update button:disabled{opacity:.6;cursor:default}
+.about-update-progress{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--ink-muted);font-variant-numeric:tabular-nums;font-size:var(--text-control)}
+.about-update-progress progress{flex:1 1 140px;min-width:0;height:8px;accent-color:var(--accent)}

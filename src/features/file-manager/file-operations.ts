@@ -87,7 +87,12 @@ export class FileOperations {
           });
         }, true);
     } else if (action === 'delete' && entries.length && supportsRecycle()) {
-      if (!await confirm(t('将选中的 {0} 项移入回收站？', [entries.length]), { destructive: true, focusCancel: true })) return;
+      const names = entries.slice(0, 6).map(entry => entry.name);
+      if (entries.length > names.length) names.push(t('另有 {0} 项', [entries.length - names.length]));
+      if (!await confirm([directory, ...names].join('\n'), {
+        title: t('将选中的 {0} 项移入回收站？', [entries.length]),
+        okLabel: t('移入回收站'), destructive: true, focusCancel: true,
+      })) return;
       await this.batch(t('移入回收站'), directory, entries, async entry => { await recycleEntry(entry.path); });
     }
   }

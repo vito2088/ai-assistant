@@ -1,6 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use tauri::AppHandle;
@@ -152,7 +152,7 @@ fn git_head(directory: &Path) -> Result<GitHead, String> {
     })
 }
 
-fn git_branches(directory: &Path) -> Result<Vec<GitBranch>, String> {
+pub(super) fn git_branches(directory: &Path) -> Result<Vec<GitBranch>, String> {
     let refs = git_output(git(
         directory,
         &[
@@ -163,10 +163,6 @@ fn git_branches(directory: &Path) -> Result<Vec<GitBranch>, String> {
             "refs/remotes",
         ],
     )?)?;
-    let local_names: HashSet<_> = refs
-        .lines()
-        .filter_map(|line| line.split_once('\0')?.0.strip_prefix("refs/heads/"))
-        .collect();
     Ok(refs
         .lines()
         .filter_map(|line| {
@@ -178,10 +174,8 @@ fn git_branches(directory: &Path) -> Result<Vec<GitBranch>, String> {
                 (name, false)
             } else {
                 let name = reference.strip_prefix("refs/remotes/")?;
-                let (_, branch) = name.split_once('/')?;
-                if local_names.contains(branch) {
-                    return None;
-                }
+                // A local branch and its tracking ref are separate entries.
+                name.split_once('/')?;
                 (name, true)
             };
             Some(GitBranch {
@@ -270,27 +264,58 @@ pub(crate) struct TerminalGitStatus {
 }
 
 pub(super) fn terminal_git_summary(directory: &Path) -> Result<Option<TerminalGitStatus>, String> {
-    let Ok(head) = git_head(directory) else {
+    // Read HEAD and changes in one process and avoid taking the index lock while a command runs.
+    let status = git(
+        directory,
+        &[
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--no-ahead-behind",
+            "--untracked-files=all",
+        ],
+    )?;
+    if !status.status.success() {
         return Ok(None);
-    };
+    }
+    let output = String::from_utf8_lossy(&status.stdout);
+    Ok(parse_terminal_status(&output))
+}
+
+fn parse_terminal_status(output: &str) -> Option<TerminalGitStatus> {
+    let mut entries = output.split_terminator('\0');
+    let oid = entries.next()?.strip_prefix("# branch.oid ")?;
+    let branch = entries.next()?.strip_prefix("# branch.head ")?;
+    let detached = branch == "(detached)";
     let mut summary = TerminalGitStatus {
-        head,
+        head: GitHead {
+            name: if detached { oid.get(..8)? } else { branch }.into(),
+            detached,
+        },
         staged: 0,
         unstaged: 0,
         untracked: 0,
         conflicts: 0,
     };
-    for change in git_changes(directory)? {
-        match (change.index, change.worktree) {
-            ('?', '?') => summary.untracked += 1,
-            ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => summary.conflicts += 1,
-            (index, worktree) => {
-                summary.staged += usize::from(index != ' ');
-                summary.unstaged += usize::from(worktree != ' ');
+    while let Some(entry) = entries.next() {
+        match entry.as_bytes() {
+            [b'?', ..] => summary.untracked += 1,
+            [b'u', ..] => summary.conflicts += 1,
+            [kind @ (b'1' | b'2'), b' ', index, worktree, ..] => {
+                summary.staged += usize::from(*index != b'.');
+                summary.unstaged += usize::from(*worktree != b'.');
+                if *kind == b'2' {
+                    entries.next(); // Original filename in a rename/copy record.
+                }
             }
+            _ => {}
         }
     }
-    Ok(Some(summary))
+    Some(summary)
 }
 
 fn project_status(directory: &Path) -> Result<GitStatus, String> {
@@ -569,6 +594,26 @@ mod tests {
     }
 
     #[test]
+    fn terminal_status_handles_detached_head_conflicts_and_rename_paths() {
+        let summary = parse_terminal_status(concat!(
+            "# branch.oid abcdef0123456789\0# branch.head (detached)\0",
+            "2 R. ... new\0? old\0u UU ... conflict\0? new file\0"
+        ))
+        .unwrap();
+        assert!(summary.head.detached);
+        assert_eq!(summary.head.name, "abcdef01");
+        assert_eq!(
+            (
+                summary.staged,
+                summary.unstaged,
+                summary.untracked,
+                summary.conflicts
+            ),
+            (1, 0, 1, 1)
+        );
+    }
+
+    #[test]
     fn terminal_counts_staged_unstaged_and_untracked_files_but_excludes_ignores() {
         let repo = tempfile::tempdir().unwrap();
         let directory = repo.path();
@@ -669,9 +714,15 @@ mod tests {
         assert!(branches
             .iter()
             .any(|branch| branch.name == "origin/release" && branch.remote));
-        assert!(!branches
+        assert!(branches
             .iter()
-            .any(|branch| matches!(branch.name.as_str(), "origin/HEAD" | "origin/feature")));
+            .any(|branch| branch.name == "feature" && !branch.remote));
+        assert!(branches
+            .iter()
+            .any(|branch| branch.name == "origin/feature" && branch.remote));
+        assert!(!branches.iter().any(|branch| branch.name == "origin/HEAD"));
+        assert!(switch_branch(directory, "refs/remotes/origin/feature").is_err());
+        assert_eq!(git_head(directory).unwrap().name, "main");
         switch_branch(directory, "refs/remotes/origin/release").unwrap();
         assert_eq!(git_head(directory).unwrap().name, "release");
         let upstream =

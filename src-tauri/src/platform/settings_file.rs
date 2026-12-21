@@ -17,7 +17,7 @@ fn defaults() -> Value {
         "feature_order": {"groups":[],"children":{}},
         "feature_visibility": {"aiChat":true,"codexChats":true,"todo":true,"note":true,"project":true,"terminalSessions":true,"localFiles":true,"webTabs":true,"codeWorkspace":true,"calculator":true,"screenshot":true,"recording":true,"reminder":true,"colorPicker":true,"screenOff":true,"drawing":true,"diskCleanup":true},
         "capture_preferences": {"screenshotDirectory":"","recordingDirectory":"","countdown":3,"fps":30,"cursor":true,"autoOcr":false,"autoTranslate":false},
-        "capture_shortcuts": {"screenshot":"Ctrl+Alt+KeyA","recording":"Ctrl+Alt+KeyR"},
+        "capture_shortcuts": {"screenshot":"Alt+KeyZ","recording":"Ctrl+Alt+KeyR"},
         "ai_config_v2": {"profiles":[],"activeId":""}
     })
 }
@@ -100,7 +100,7 @@ pub fn validate(value: &Value) -> Result<(), String> {
                 || code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n) && code == format!("F{n}"))
                 || ["Space","Enter","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown","Insert","Delete","Backspace"].contains(&code);
             check(supported, &keypath, "不支持的按键名称，请使用 KeyA、Digit1、F1 等格式")?;
-            check(text.split('+').any(|p| matches!(p, "Ctrl" | "Alt" | "Super")), &keypath, "必须包含 Ctrl、Alt 或 Super")?;
+            check(order > 0, &keypath, "必须包含 Ctrl、Alt、Shift 或 Super")?;
             text.parse::<tauri_plugin_global_shortcut::Shortcut>().map_err(|e| format!("{keypath}：{e}"))?;
         }
     }
@@ -271,6 +271,7 @@ mod tests {
             ("/capture_preferences/countdown", json!(-1), "countdown"),
             ("/feature_visibility/aiChat", json!(0), "aiChat"),
             ("/capture_shortcuts/screenshot", json!("Ctrl+A"), "screenshot"),
+            ("/capture_shortcuts/screenshot", json!("KeyA"), "screenshot"),
             ("/capture_shortcuts/screenshot", json!("Alt+Ctrl+KeyA"), "screenshot"),
             ("/ai_config_v2/activeId", json!("missing"), "activeId"),
         ] {
@@ -395,11 +396,19 @@ fn ensure(conn: &Connection, path: &Path) -> Result<(), String> {
     }
     atomic_write(path, &pretty(&value)?)
 }
+fn read_file(conn: &Connection, path: &Path) -> Result<Value, String> {
+    let _guard = LOCK.lock().map_err(|_| "设置文件暂时不可用")?;
+    ensure(conn, path)?;
+    Ok(fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| parse(&text)).unwrap_or_else(|_| defaults()))
+}
+#[cfg(windows)]
+pub(super) fn capture_settings(app: &AppHandle) -> Result<Value, String> {
+    let conn = super::db(app)?;
+    read_file(&conn, &path(&conn).ok_or("设置目录不存在")?)
+}
 pub fn read(conn: &Connection, key: &str) -> Result<Option<String>, String> {
     if let Some(path) = path(conn).filter(|_| is_file_setting(key)) {
-        let _guard = LOCK.lock().map_err(|_| "设置文件暂时不可用")?;
-        ensure(conn, &path)?;
-        let value = fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| parse(&text)).unwrap_or_else(|_| defaults());
+        let value = read_file(conn, &path)?;
         return Ok(match &value[key] { Value::Null => None, Value::String(s) => Some(s.clone()), other => Some(other.to_string()) });
     }
     conn.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional().map_err(|e| e.to_string())

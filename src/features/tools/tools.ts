@@ -65,7 +65,7 @@ export class Tools {
   private nativeStop: Promise<void> | null = null;
   private finishNativeStop: (() => void) | null = null;
   private nativeBridge = new NativeCaptureBridge({
-    started: event => { this.nativeSessionId = event.id; this.busy = !this.recording; this.error = ''; this.changed(); },
+    started: event => { this.nativeSessionId = event.id; this.busy = !this.recording; this.error = ''; if (event.kind === 'recording') this.changed(); },
     finished: event => { void this.nativeFinished(event).catch(error => this.report(error)); },
     error: text => this.report(text),
     shortcut: (kind, key) => {
@@ -76,6 +76,7 @@ export class Tools {
   private displays: Display[] = [];
   private displayId = 0;
   private hideHelper = true;
+  private hideScreenshot = false;
   private helperBeforeCapture: {visible:boolean;minimized:boolean;focused:boolean} | null = null;
   private busy = false;
   private screenOffPending = false;
@@ -103,7 +104,7 @@ export class Tools {
   private shortcutsReady = false;
   private shortcuts = new CaptureShortcuts({
     reset: () => this.native ? invoke('sync_native_capture_shortcuts') : unregisterAll(),
-    register: (key, handler, kind) => this.native ? invoke('register_native_capture_shortcut', {kind, key}) : register(key, event => { if (event.state === 'Released') handler(); }),
+    register: (key, handler, kind) => this.native ? invoke('register_native_capture_shortcut', {kind, key}) : register(key, event => { if (event.state === (kind === 'screenshot' ? 'Pressed' : 'Released')) handler(); }),
     unregister: key => this.native ? invoke('unregister_native_capture_shortcut', {key}) : unregister(key),
     save: values => invoke('set_setting', { key: 'capture_shortcuts', value: JSON.stringify(values) }),
   }, (kind, key) => {
@@ -152,9 +153,10 @@ export class Tools {
       this.displayId = displays[0]?.id ?? 0;
       this.setStatus(status);
       if (this.native) {
-        const runtime = await invoke<{displayId: number; hideHelper: boolean}>('native_capture_runtime');
+        const runtime = await invoke<{displayId: number; hideHelper: boolean; hideScreenshot: boolean}>('native_capture_runtime');
         if (displays.some(display => display.id === runtime.displayId)) this.displayId = runtime.displayId;
         this.hideHelper = runtime.hideHelper;
+        this.hideScreenshot = runtime.hideScreenshot;
         const active = await invoke<{active: boolean; id?: string}>('native_capture_status');
         this.nativeSessionId = active.id ?? null; await this.nativeBridge.adopt(this.nativeSessionId);
         this.busy = active.active && !this.recording;
@@ -180,7 +182,7 @@ export class Tools {
   }
 
   shortcutSettingsView() {
-    return `<div class="capture-settings"><strong>${h("截图与录屏快捷键")}</strong><p class="tool-hint">${h("应用运行时全局生效。录屏快捷键再次按下可停止录制。点击输入框并按组合键，再保存；Esc 撤销修改。")}</p>${captureKinds.map(kind => `<label class="tool-field">${h("{0}快捷键", [t(labels[kind])])}<div class="capture-directory"><input readonly data-shortcut-input="${kind}" data-shortcut="${esc(this.shortcuts.values[kind])}" aria-label="${h("{0}快捷键", [t(labels[kind])])}" value="${esc(shortcutLabel(this.shortcuts.values[kind]))}" placeholder="${h("未启用，点击后按组合键")}" ${!this.shortcutsReady || this.shortcuts.busy ? 'disabled' : ''}><button type="button" class="capture-icon-button" data-action="tool-shortcut-save" data-kind="${kind}" title="${h("保存快捷键")}" aria-label="${h("保存{0}快捷键", [t(labels[kind])])}" ${!this.shortcutsReady || this.shortcuts.busy ? 'disabled' : ''}>${captureIcon('save')}</button><button type="button" class="capture-icon-button" data-action="tool-shortcut-disable" data-kind="${kind}" title="${h("停用快捷键")}" aria-label="${h("停用{0}快捷键", [t(labels[kind])])}" ${!this.shortcutsReady || this.shortcuts.busy || !this.shortcuts.values[kind] ? 'disabled' : ''}>${captureIcon('clear')}</button></div>${this.shortcuts.errors[kind] ? `<span class="tool-error" role="alert">${esc(this.shortcuts.errors[kind]!)}</span>` : ''}</label>`).join('')}<p class="tool-hint">${h("组合键需包含 Ctrl、Alt 或 Win/⌘，可再加 Shift。支持字母、数字、F1–F24、方向键等。")}</p></div>`;
+    return `<div class="capture-settings"><strong>${h("截图与录屏快捷键")}</strong><p class="tool-hint">${h("应用运行时全局生效。录屏快捷键再次按下可停止录制。点击输入框并按组合键，再保存；Esc 撤销修改。")}</p>${captureKinds.map(kind => `<label class="tool-field">${h("{0}快捷键", [t(labels[kind])])}<div class="capture-directory"><input readonly data-shortcut-input="${kind}" data-shortcut="${esc(this.shortcuts.values[kind])}" aria-label="${h("{0}快捷键", [t(labels[kind])])}" value="${esc(shortcutLabel(this.shortcuts.values[kind]))}" placeholder="${h("未启用，点击后按组合键")}" ${!this.shortcutsReady || this.shortcuts.busy ? 'disabled' : ''}><button type="button" class="capture-icon-button" data-action="tool-shortcut-save" data-kind="${kind}" title="${h("保存快捷键")}" aria-label="${h("保存{0}快捷键", [t(labels[kind])])}" ${!this.shortcutsReady || this.shortcuts.busy ? 'disabled' : ''}>${captureIcon('save')}</button><button type="button" class="capture-icon-button" data-action="tool-shortcut-disable" data-kind="${kind}" title="${h("停用快捷键")}" aria-label="${h("停用{0}快捷键", [t(labels[kind])])}" ${!this.shortcutsReady || this.shortcuts.busy || !this.shortcuts.values[kind] ? 'disabled' : ''}>${captureIcon('clear')}</button></div>${this.shortcuts.errors[kind] ? `<span class="tool-error" role="alert">${esc(this.shortcuts.errors[kind]!)}</span>` : ''}</label>`).join('')}<p class="tool-hint">${h("组合键需包含 Ctrl、Alt、Shift 或 Win/⌘。支持字母、数字、F1–F24、方向键等。Shift + 字母会占用对应的大写输入。")}</p></div>`;
   }
 
   private setShortcutInput(input: HTMLInputElement, key: string) {
@@ -259,7 +261,7 @@ export class Tools {
     const select = this.native ? `<label class="tool-field">${h("显示器")}<select id="tool-display" ${disabled ? 'disabled' : ''}>${this.displays.map(d => `<option value="${d.id}" ${this.displayId === d.id ? 'selected' : ''}>${esc(d.name)} · ${d.width} × ${d.height}</option>`).join('')}</select></label>` : `<p class="tool-hint">${this.native === null ? t("正在读取屏幕信息…") : t("当前平台通过系统选择屏幕或窗口。区域录屏和桌面悬浮控制条暂限 Windows。")}</p>`;
     const launchLabel = this.busy ? t("正在捕获…") : screenshot ? t("开始截图") : t("选择录制区域");
     const settingsButton = `<button type="button" class="capture-icon-button capture-settings-button" data-action="capture-settings" data-kind="${screenshot ? 'screenshot' : 'recording'}" title="${screenshot ? h('截图设置') : h('录屏设置')}" aria-label="${screenshot ? h('截图设置') : h('录屏设置')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 3-.6 2.4-1.8 1-2.4-.6-2 3.4 1.8 1.8v2l-1.8 1.8 2 3.4 2.4-.6 1.8 1L10 21h4l.6-2.4 1.8-1 2.4.6 2-3.4-1.8-1.8v-2l1.8-1.8-2-3.4-2.4.6-1.8-1L14 3Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
-    const setup = `<section class="capture-setup"><p class="tool-description">${screenshot ? t("桌面框选 → 标注 → 完成后保存") : t("选择区域 → 倒计时 → 录制 → 完成后保存")}</p>${select}<label class="tool-checkbox"><input id="tool-hide-helper" type="checkbox" ${this.hideHelper ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${h("捕获时暂时隐藏小助手")}</label>${!screenshot ? `<div class="capture-meta"><span>${captureIcon('last')}${h("{0} 秒倒计时", [this.preferences.countdown])}</span><span>${this.preferences.fps} FPS</span><span>${h("无声录制")}</span></div>` : ''}<div class="capture-launch-row"><div class="capture-launch-controls"><button type="button" class="capture-launch" data-action="${screenshot ? 'tool-screenshot' : 'tool-start-recording'}" ${disabled ? 'disabled' : ''}>${captureIcon(screenshot ? 'full' : 'play')}<span>${launchLabel}</span></button>${settingsButton}</div>${key ? `<kbd>${esc(shortcutLabel(key))}</kbd>` : ''}</div></section>`;
+    const setup = `<section class="capture-setup"><p class="tool-description">${screenshot ? t("桌面框选 → 标注 → 完成后保存") : t("选择区域 → 倒计时 → 录制 → 完成后保存")}</p>${select}<label class="tool-checkbox"><input id="tool-hide-helper" type="checkbox" ${(screenshot ? this.hideScreenshot : this.hideHelper) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${h("捕获时暂时隐藏小助手")}</label>${!screenshot ? `<div class="capture-meta"><span>${captureIcon('last')}${h("{0} 秒倒计时", [this.preferences.countdown])}</span><span>${this.preferences.fps} FPS</span><span>${h("无声录制")}</span></div>` : ''}<div class="capture-launch-row"><div class="capture-launch-controls"><button type="button" class="capture-launch" data-action="${screenshot ? 'tool-screenshot' : 'tool-start-recording'}" ${disabled ? 'disabled' : ''}>${captureIcon(screenshot ? 'full' : 'play')}<span>${launchLabel}</span></button>${settingsButton}</div>${key ? `<kbd>${esc(shortcutLabel(key))}</kbd>` : ''}</div></section>`;
     const live = `<section class="capture-live ${this.status.paused ? 'is-paused' : ''}" aria-label="${h('正在录屏')}"><div class="capture-live-summary"><span class="capture-live-icon">${captureIcon(this.status.paused ? 'pause' : 'stop')}</span><div><span class="capture-live-state"><i class="recording-dot"></i>${this.status.paused ? t("已暂停") : t("正在录屏")}</span><time class="recording-time">${this.elapsed()}</time></div></div><div class="capture-live-actions"><button type="button" class="capture-secondary" data-action="tool-pause-recording" ${this.busy ? 'disabled' : ''}>${captureIcon(this.status.paused ? 'play' : 'pause')}<span>${this.status.paused ? t("继续录制") : t("暂停录制")}</span></button><button type="button" class="capture-danger" data-action="tool-stop-recording" title="${h('结束录制并预览')}" ${this.busy ? 'disabled' : ''}>${captureIcon('stop')}<span>${h('停止录制')}</span></button></div></section>`;
     return `<div class="capture-panel">${!screenshot && this.recording ? live : setup}<p class="tool-hint">${screenshot ? t("支持选区调整、画笔、箭头、形状、文字、马赛克、序号、撤销与复制。") : t("{0} 秒倒计时 · {1} FPS · 无声录制。可通过悬浮控制条或托盘结束。", [this.preferences.countdown, this.preferences.fps])}</p>${this.error ? `<p class="tool-error" role="alert">${esc(this.error)}</p>` : ''}${screenshot && this.screenshotUrl ? `<figure class="screenshot-preview"><img src="${this.screenshotUrl}" alt="${h("最近截图预览")}"></figure>` : ''}${saved ? `<div class="tool-output"><span>${h("已保存")}</span><p>${esc(saved)}</p><button class="capture-icon-button" title="${h("打开文件夹")}" aria-label="${h("打开文件夹")}" data-action="tool-reveal" data-kind="${screenshot ? 'screenshot' : 'recording'}">${captureIcon('folder')}</button></div>` : ''}${this.draftView(screenshot ? 'screenshot' : 'recording')}</div>`;
   }
@@ -354,9 +356,12 @@ export class Tools {
     }
     if (input.id === 'calculator-expression') { this.expression = input.value; this.calculationError = ''; document.querySelector('.calculator .tool-error')?.remove(); }
     if (input.id === 'tool-display') this.displayId = Number(input.value);
-    if (input.id === 'tool-hide-helper') this.hideHelper = input.checked;
+    if (input.id === 'tool-hide-helper') {
+      if (this.section === 'screenshot') this.hideScreenshot = input.checked;
+      else this.hideHelper = input.checked;
+    }
     if (this.native && ['tool-display', 'tool-hide-helper'].includes(input.id)) {
-      void invoke('configure_native_capture', {displayId: this.displayId, hideHelper: this.hideHelper}).catch(error => this.report(error));
+      void invoke('configure_native_capture', {displayId: this.displayId, hideHelper: this.hideHelper, hideScreenshot: this.hideScreenshot}).catch(error => this.report(error));
     }
   }
 
@@ -370,7 +375,7 @@ export class Tools {
       if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
       const key = shortcutFromEvent(event);
       if (key) this.setShortcutInput(input, key);
-      else this.toast(t("请按 Ctrl、Alt 或 Win/⌘ 加字母、数字等组合键"));
+      else this.toast(t("请按 Ctrl、Alt、Shift 或 Win/⌘ 加字母、数字等组合键"));
       return;
     }
     if ((event.target as HTMLElement).id !== 'calculator-expression') return;
@@ -430,13 +435,13 @@ export class Tools {
     return path && !/\.[^\\/.]+$/.test(path) ? `${path}.${extension}` : path;
   }
 
-  private async prepareHelper() {
+  private async prepareHelper(hide = this.hideHelper) {
     const window=getCurrentWindow();
     if (!this.helperBeforeCapture) {
       const [visible,minimized,focused]=await Promise.all([window.isVisible(),window.isMinimized(),window.isFocused()]);
       this.helperBeforeCapture={visible,minimized,focused};
     }
-    if(this.hideHelper && this.helperBeforeCapture.visible && !this.helperBeforeCapture.minimized) {
+    if(hide && this.helperBeforeCapture.visible && !this.helperBeforeCapture.minimized) {
       await window.hide();
       // Windows waits for the compositor in the native snapshot. Hidden
       // WebView timers can turn an 80 ms delay into a much longer pause.
@@ -514,9 +519,10 @@ export class Tools {
 
   private async startNative(kind: CaptureKind) {
     if (!this.native || this.busy || this.recording) return;
-    this.busy = true; this.error = ''; this.changed();
+    this.busy = true; this.error = '';
+    if (kind === 'recording') this.changed();
     try {
-      await invoke('configure_native_capture', {displayId: this.displayId, hideHelper: this.hideHelper});
+      await invoke('configure_native_capture', {displayId: this.displayId, hideHelper: this.hideHelper, hideScreenshot: this.hideScreenshot});
       await invoke('start_native_capture', {kind});
     } catch (error) { this.busy = false; this.error = this.captureError(error); this.changed(); }
   }
@@ -552,7 +558,7 @@ export class Tools {
     try {
       {
         stream = await this.displayStream();
-        await this.prepareHelper();
+        await this.prepareHelper(this.hideScreenshot);
         const video = document.createElement('video'); video.srcObject = stream; video.muted = true;
         await video.play();
         const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;

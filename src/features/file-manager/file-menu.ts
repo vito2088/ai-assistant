@@ -4,9 +4,13 @@ import type { FileEntry } from './file-api';
 import { supportsRecycle, type FileAction } from './file-operations';
 import { previewFormat } from './preview-formats';
 
-type ContextAction = FileAction | 'favorite' | 'unfavorite' | 'editor' | 'system' | 'rename' | 'preview' | 'create-file' | 'refresh';
+type ContextAction = FileAction | 'open' | 'open-tab' | 'copy-path' | 'create' | 'favorite' | 'unfavorite' | 'editor' | 'system' | 'rename' | 'preview' | 'create-file' | 'refresh';
 
 const actions = {
+  open: { label: '打开', icon: 'folder' },
+  'open-tab': { label: '在新标签中打开', icon: 'expand' },
+  'copy-path': { label: '复制路径', icon: 'path' },
+  create: { label: '新建文件夹', icon: 'folder' },
   'copy-entry': { label: '复制', icon: 'copy' },
   'cut-entry': { label: '剪切', icon: 'cut' },
   paste: { label: '粘贴', icon: 'paste' },
@@ -16,16 +20,24 @@ const actions = {
   system: { label: '用系统打开', icon: 'expand' },
   preview: { label: '预览', icon: 'file' },
   rename: { label: '重命名', icon: 'edit' },
-  delete: { label: '移入回收站', icon: 'close' },
+  delete: { label: '删除', icon: 'trash' },
   'create-file': { label: '新建文件', icon: 'add' },
   refresh: { label: '刷新', icon: 'refresh' },
   favorite: { label: '收藏文件夹', icon: 'bookmark' },
   unfavorite: { label: '取消收藏', icon: 'bookmark' },
 } as const;
 
-export function fileActionButton(action: FileAction) {
+const shortcuts: Partial<Record<ContextAction, string>> = {
+  'cut-entry': 'Ctrl+X', 'copy-entry': 'Ctrl+C', paste: 'Ctrl+V',
+  rename: 'F2', delete: 'Delete', refresh: 'F5', create: 'Ctrl+Shift+N',
+};
+
+function menuButton(action: ContextAction, disabled = false) {
   const { label, icon } = actions[action];
-  return `<button type="button" data-files="${action}" title="${h(label)}" aria-label="${h(label)}">${svgIcon(icon)}</button>`;
+  const shortcut = shortcuts[action];
+  const title = h(action === 'delete' ? '移入回收站' : label) + (shortcut ? ` (${shortcut})` : '');
+  return `<button role="menuitem" type="button" data-file-action="${action}" title="${title}" ${disabled ? 'disabled' : ''}>
+    ${svgIcon(icon)}<span>${h(label)}</span></button>`;
 }
 
 export class FileMenu {
@@ -38,12 +50,12 @@ export class FileMenu {
     this.element.setAttribute('aria-label', h('文件操作'));
     this.element.tabIndex = -1;
     this.element.addEventListener('keydown', event => {
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const items = Array.from(this.element.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
       if (!items.length) return;
       event.preventDefault();
       const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next = current < 0 ? 0 : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      const next = current < 0 ? 0 : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
       items[next].focus();
     });
   }
@@ -56,21 +68,35 @@ export class FileMenu {
 
   open(event: MouseEvent, entries: FileEntry[], directory: boolean, canPaste: boolean, favorite: boolean, run: (action: ContextAction) => void) {
     this.dismiss();
-    const options: ContextAction[] = directory ? ['paste'] : [];
+    const groups: string[] = [];
+    const addGroup = (actions: ContextAction[], quick = false) => {
+      if (!actions.length) return;
+      const buttons = actions.map(action => menuButton(action, action === 'paste' && !canPaste));
+      groups.push('<div role="group" class="' + (quick ? 'files-menu-quick' : 'files-menu-group') + '">' + buttons.join('') + '</div>');
+    };
     if (!entries.length) {
-      options.unshift('refresh');
-      if (directory) options.unshift('create-file');
+      if (directory) addGroup(['create', 'create-file', 'paste']);
+      addGroup(['refresh']);
+    } else {
+      const quick: ContextAction[] = ['cut-entry', 'copy-entry', 'rename'];
+      if (supportsRecycle()) quick.push('delete');
+      addGroup(quick, true);
+
+      if (entries.length === 1) {
+        const entry = entries[0];
+        const open: ContextAction[] = entry.directory ? ['open', 'open-tab'] : [];
+        if (!entry.directory && previewFormat(entry.name)) open.push('preview');
+        addGroup([...open, 'system', 'editor']);
+        const location: ContextAction[] = ['copy-path'];
+        if (entry.directory) location.push(favorite ? 'unfavorite' : 'favorite');
+        addGroup(location);
+      }
+      const archive: ContextAction[] = ['compress'];
+      if (entries.every(entry => !entry.directory && /\.zip$/i.test(entry.name))) archive.push('extract');
+      addGroup(archive);
+      if (canPaste) addGroup(['paste']);
     }
-    if (entries.length) options.unshift('copy-entry', 'cut-entry', 'rename', 'compress');
-    if (entries.length === 1) options.unshift('editor', 'system');
-    if (entries.length === 1 && entries[0].directory) options.push(favorite ? 'unfavorite' : 'favorite');
-    if (entries.length === 1 && !entries[0].directory && previewFormat(entries[0].name)) options.unshift('preview');
-    if (entries.length && entries.every(entry => !entry.directory && /\.zip$/i.test(entry.name))) options.push('extract');
-    if (entries.length && supportsRecycle()) options.push('delete');
-    this.element.innerHTML = options.map(action => {
-      const { label, icon } = actions[action];
-      return `<button role="menuitem" type="button" data-file-action="${action}" ${action === 'paste' && !canPaste ? 'disabled' : ''}>${svgIcon(icon)}${h(label)}</button>`;
-    }).join('');
+    this.element.innerHTML = groups.join('');
     this.element.onclick = event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('[data-file-action]');
       if (!button || button.disabled) return;
@@ -79,6 +105,7 @@ export class FileMenu {
     };
     if (this.element.parentElement !== this.root) this.root.append(this.element);
     this.element.showPopover();
+    this.element.scrollTop = 0;
     const anchor = (event.target as Element).getBoundingClientRect();
     const x = event.clientX || anchor.left;
     const y = event.clientY || anchor.bottom;

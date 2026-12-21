@@ -494,10 +494,8 @@ fn local_shell(s: &Session) -> Result<CommandBuilder, String> {
     #[cfg(windows)]
     if s.profile.shell == "cmd" {
         use std::path::{Component, Path, Prefix};
-        let prompt = std::env::var("PROMPT")
-            .ok()
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "$P$G".into());
+        let inherited = std::env::var("PROMPT").ok();
+        let prompt = cmd_prompt(inherited.as_deref());
         // OSC 7 reports the current directory without adding visible text to the prompt.
         cmd.env("PROMPT", format!(r"$E]7;$P$E\{prompt}"));
         if matches!(Path::new(&cwd).components().next(), Some(Component::Prefix(prefix))
@@ -531,6 +529,15 @@ fn local_shell(s: &Session) -> Result<CommandBuilder, String> {
         ]);
     }
     Ok(cmd)
+}
+
+#[cfg(windows)]
+fn cmd_prompt(inherited: Option<&str>) -> &str {
+    match inherited {
+        Some(value) if !value.is_empty() && !value.eq_ignore_ascii_case("$P$G") => value,
+        // Use palette colors so the prompt follows the active xterm theme.
+        _ => "$E[95mCMD$S$E[96m$P$S$E[92m$G$E[0m$S",
+    }
 }
 
 fn open_local(s: Arc<Session>, cols: u16, rows: u16, codex: Option<crate::ai_codex::Launch>) -> Result<(), String> {
@@ -730,14 +737,14 @@ fn project_profile(conn: &rusqlite::Connection, project_id: i64) -> Result<Profi
         environment: String::new(),
     })
 }
-#[tauri::command]
-pub async fn terminal_git_status(
-    window: WebviewWindow,
-    id: String,
+async fn with_git_directory<T: Send + 'static>(
+    window: &WebviewWindow,
+    id: &str,
     cwd: String,
-) -> Result<Option<crate::workbench_projects::TerminalGitStatus>, String> {
-    main_only(&window)?;
-    if session(&id)?.profile.kind != "local" || cwd.len() > 4096 || cwd.contains(['\0', '\r', '\n'])
+    read: impl FnOnce(&std::path::Path) -> Result<Option<T>, String> + Send + 'static,
+) -> Result<Option<T>, String> {
+    main_only(window)?;
+    if session(id)?.profile.kind != "local" || cwd.len() > 4096 || cwd.contains(['\0', '\r', '\n'])
     {
         return Ok(None);
     }
@@ -749,10 +756,30 @@ pub async fn terminal_git_status(
         if !directory.is_dir() {
             return Ok(None);
         }
-        crate::workbench_projects::terminal_git_summary(&directory)
+        read(&directory)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+#[tauri::command]
+pub async fn terminal_git_status(
+    window: WebviewWindow,
+    id: String,
+    cwd: String,
+) -> Result<Option<crate::workbench_projects::TerminalGitStatus>, String> {
+    with_git_directory(&window, &id, cwd, crate::workbench_projects::terminal_git_summary).await
+}
+#[tauri::command]
+pub async fn terminal_git_branches(
+    window: WebviewWindow,
+    id: String,
+    cwd: String,
+) -> Result<Vec<crate::workbench_projects::GitBranch>, String> {
+    with_git_directory(&window, &id, cwd, |dir| {
+        crate::workbench_projects::git_branches(dir).map(Some)
+    })
+    .await
+    .map(Option::unwrap_or_default)
 }
 #[tauri::command]
 pub async fn terminal_write(window: WebviewWindow, id: String, data: String) -> Result<(), String> {
@@ -895,6 +922,14 @@ pub async fn stop_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn cmd_colors_follow_terminal_palette_and_respect_custom_prompts() {
+        assert_eq!(cmd_prompt(Some("$p$g")), cmd_prompt(None));
+        assert!(cmd_prompt(None).contains("$E[96m$P"));
+        assert!(cmd_prompt(None).ends_with("$E[0m$S"));
+        assert_eq!(cmd_prompt(Some("custom$G")), "custom$G");
+    }
     fn local() -> Profile {
         Profile {
             id: "test".into(),
@@ -928,6 +963,34 @@ mod tests {
         p.kind = "ssh".into();
         p.host = "bad\nhost".into();
         assert!(validate_profile(&p).is_err());
+    }
+    #[tokio::test]
+    async fn closing_an_open_terminal_stops_the_shell_and_releases_the_backend() {
+        let mut profile = local();
+        if cfg!(windows) {
+            profile.shell = "powershell".into();
+        }
+        let session = Arc::new(Session {
+            id: "close-test".into(),
+            profile,
+            closed: AtomicBool::new(false),
+            pending: AtomicUsize::new(0),
+            event: Channel::new(|_| Ok(())),
+            backend: Mutex::new(None),
+            secrets: Mutex::new(vec![]),
+        });
+        open_local(session.clone(), 80, 24, None).unwrap();
+        let local = match session.backend.lock().unwrap().as_ref() {
+            Some(Backend::Local(local)) => local.clone(),
+            _ => panic!("missing local PTY"),
+        };
+        assert!(local.child.lock().unwrap().try_wait().unwrap().is_none());
+        tokio::time::timeout(Duration::from_secs(10), close(session.clone()))
+            .await
+            .expect("terminal close timed out");
+        assert!(session.closed.load(Ordering::Relaxed));
+        assert!(session.backend.lock().unwrap().is_none());
+        assert!(local.child.lock().unwrap().try_wait().unwrap().is_some());
     }
     #[test]
     fn local_pty_preserves_directory_and_reads_real_output() {

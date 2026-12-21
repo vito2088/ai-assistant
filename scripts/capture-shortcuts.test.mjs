@@ -32,7 +32,11 @@ test('records canonical combinations and rejects plain keys or modifier-only inp
   assert.equal(shortcutFromEvent(event), 'Ctrl+Alt+Shift+KeyS');
   assert.equal(shortcutFromEvent({ ...event, code: 'Digit5' }), 'Ctrl+Alt+Shift+Digit5');
   assert.equal(shortcutFromEvent({ ...event, code: 'ControlLeft' }), null);
-  assert.equal(shortcutFromEvent({ ...event, ctrlKey: false, altKey: false }), null);
+  const shiftOnly = { ...event, ctrlKey: false, altKey: false };
+  assert.equal(shortcutFromEvent(shiftOnly), 'Shift+KeyS');
+  assert.equal(defaultShortcuts.screenshot, 'Alt+KeyZ');
+  assert.equal(shortcutFromEvent({ ...event, ctrlKey: false, shiftKey: false, code: 'KeyZ' }), defaultShortcuts.screenshot);
+  assert.equal(shortcutFromEvent({ ...shiftOnly, shiftKey: false }), null);
   for (const value of ['Ctrl+KeyA', 'Alt+F12', 'Super+Shift+KeyA']) {
     assert.equal(validShortcut(value), value !== 'Super+Shift+KeyA');
   }
@@ -99,7 +103,7 @@ test('registration and release failures identify the key and operation', async (
   backend.occupied.add('Ctrl+KeyX');
   await assert.rejects(manager.update('screenshot', 'Ctrl+KeyX'), /Ctrl \+ X.*注册失败/);
   backend.unregister = async () => { throw new Error('release denied'); };
-  await assert.rejects(manager.update('screenshot', ''), /无法释放原快捷键 Ctrl \+ Alt \+ A.*release denied/);
+  await assert.rejects(manager.update('screenshot', ''), /无法释放原快捷键 Alt \+ Z.*release denied/);
   assert.doesNotMatch(manager.errors.screenshot, /占用|其他程序/);
   assert.equal(manager.active.screenshot, defaultShortcuts.screenshot);
 });

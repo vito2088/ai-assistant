@@ -47,7 +47,7 @@ test('all static UI messages have both translations and preserve interpolation a
       assert.deepEqual(params(entry[language]), params(key), `${key}: ${language}`);
     }
   }
-  const moduleSources = ['features/ai/codex-panel', 'features/ai/codex-chat', 'app/sidebar-metrics', 'features/browser/browser', 'features/browser/browser-view', 'features/browser/bookmarks', 'features/browser/history', 'features/file-manager/file-manager',
+  const moduleSources = ['features/ai/codex-panel', 'features/ai/codex-chat', 'app/sidebar-metrics', 'app/quick-access', 'features/browser/browser', 'features/browser/browser-view', 'features/browser/bookmarks', 'features/browser/history', 'features/file-manager/file-manager',
     'features/file-manager/folder-view', 'features/file-manager/folder-favorites', 'features/file-manager/file-view', 'features/file-manager/volume-view',
     'features/file-manager/location-picker', 'features/file-manager/file-menu', 'features/file-manager/file-operations',
     'features/file-manager/file-preview', 'features/file-manager/preview-pdf', 'features/file-manager/preview-table',

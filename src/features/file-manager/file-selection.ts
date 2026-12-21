@@ -14,10 +14,19 @@ export class FileSelection {
     host.addEventListener('pointerup', () => this.finishDrag());
     host.addEventListener('pointercancel', () => this.finishDrag());
     host.addEventListener('keydown', event => {
-      if (event.ctrlKey && event.key.toLowerCase() === 'a' && this.rows().length) {
+      if (!event.altKey && !event.ctrlKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        const rows = this.rows();
+        if (!rows.length) return;
         event.preventDefault();
-        this.chosen = new Set(this.rows().map(({ entry }) => entry.path));
-        this.render();
+        const index = rows.findIndex(({ entry }) => this.has(entry));
+        const next = event.key === 'ArrowDown' ? Math.min(index + 1, rows.length - 1)
+          : index < 0 ? rows.length - 1 : Math.max(0, index - 1);
+        this.host.focus({ preventScroll: true });
+        this.select(rows[next].entry);
+        rows[next].row.scrollIntoView({ block: 'nearest' });
+      } else if (event.ctrlKey && event.key.toLowerCase() === 'a' && this.rows().length) {
+        event.preventDefault();
+        this.selectAll();
       } else if (event.key === 'Escape' && this.chosen.size) this.clear();
     });
   }
@@ -26,6 +35,18 @@ export class FileSelection {
   get dragging() { return !!(this.drag?.box || this.drag?.touch); }
   has(entry: FileEntry) { return this.chosen.has(entry.path); }
 
+  select(entry: FileEntry) {
+    this.chosen = new Set([entry.path]);
+    this.anchor = entry.path;
+    this.render();
+  }
+
+  private selectAll() {
+    this.chosen = new Set(this.rows().map(({ entry }) => entry.path));
+    this.anchor = undefined;
+    this.render();
+  }
+
   clear() {
     this.chosen.clear();
     this.anchor = undefined;
@@ -33,13 +54,31 @@ export class FileSelection {
   }
 
   render() {
-    for (const { row, entry } of this.rows()) {
+    const rows = this.rows();
+    // A filter or refresh must never leave hidden paths in a later batch operation.
+    const visible = new Set(rows.map(({ entry }) => entry.path));
+    for (const path of this.chosen) if (!visible.has(path)) this.chosen.delete(path);
+    if (this.anchor && !visible.has(this.anchor)) this.anchor = undefined;
+    const all = this.host.querySelector<HTMLInputElement>('[data-file-all]');
+    if (all) {
+      all.checked = rows.length > 0 && this.chosen.size === rows.length;
+      all.indeterminate = this.chosen.size > 0 && !all.checked;
+    }
+    for (const { row, entry } of rows) {
       const selected = this.has(entry);
       row.classList.toggle('files-selected', selected);
       const input = row.querySelector<HTMLInputElement>('input[data-file-select]');
       if (input) input.checked = selected;
     }
     this.change();
+  }
+
+  reveal(name: string) {
+    const match = this.rows().find(({ entry }) => entry.name === name);
+    if (!match) return false;
+    this.select(match.entry);
+    match.row.scrollIntoView({ block: 'nearest' });
+    return true;
   }
 
   private rows() {
@@ -58,6 +97,11 @@ export class FileSelection {
       return;
     }
     const target = event.target as Element;
+    if (target.matches('[data-file-all]')) {
+      if ((target as HTMLInputElement).checked) this.selectAll();
+      else this.clear();
+      return;
+    }
     const row = target.closest<HTMLElement>('tr[data-file-index]');
     const entry = this.entries()[Number(row?.dataset.fileIndex)];
     if (!entry) {
@@ -65,7 +109,8 @@ export class FileSelection {
       return;
     }
     const checkbox = target.matches('[data-file-select]');
-    if (!checkbox && !event.ctrlKey && !event.shiftKey && target.closest('button, input')) return;
+    if (target.closest('button')) return;
+    if (!checkbox) this.host.focus({ preventScroll: true });
     event.stopPropagation();
     if (!checkbox) event.preventDefault();
     if (event.shiftKey && this.anchor) {

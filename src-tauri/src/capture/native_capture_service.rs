@@ -44,12 +44,14 @@ impl Kind {
 pub struct RuntimeOptions {
     pub display_id: usize,
     pub hide_helper: bool,
+    pub hide_screenshot: bool,
 }
 impl Default for RuntimeOptions {
     fn default() -> Self {
         Self {
             display_id: 1,
             hide_helper: true,
+            hide_screenshot: false,
         }
     }
 }
@@ -142,13 +144,7 @@ fn setting(app: &AppHandle, key: &str) -> serde_json::Value {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
-fn language(app: &AppHandle) -> String {
-    super::get_setting(app.clone(), "ui_language".into())
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "zh-CN".into())
-}
-pub fn configure(app: &AppHandle, display_id: usize, hide_helper: bool) -> Result<(), String> {
+pub fn configure(app: &AppHandle, display_id: usize, hide_helper: bool, hide_screenshot: bool) -> Result<(), String> {
     if display_id < 1 {
         return Err("无效显示器".into());
     }
@@ -158,6 +154,7 @@ pub fn configure(app: &AppHandle, display_id: usize, hide_helper: bool) -> Resul
         .map_err(|e| e.to_string())? = RuntimeOptions {
         display_id,
         hide_helper,
+        hide_screenshot,
     };
     Ok(())
 }
@@ -294,10 +291,14 @@ pub fn start(app: &AppHandle, kind: Kind) -> Result<(), String> {
         .map_err(|_| "请先完成当前截图或录屏".to_string())?;
     let id=uuid::Uuid::new_v4().to_string();
     *service.current.lock().unwrap_or_else(|e|e.into_inner())=Some(Context::new(id.clone(),kind));
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    // Each Win32 editor owns an STA and a message queue. Never reuse a worker
+    // that may still be receiving input or WM_QUIT from another native window.
+    let owner = app.clone();
+    std::thread::Builder::new().name("capture-editor".into()).spawn(move || {
+        let app = owner;
         let outcome = (|| {
-            let visibility = setting(&app, "feature_visibility");
+            let settings = super::settings_file::capture_settings(&app)?;
+            let visibility = &settings["feature_visibility"];
             if visibility[kind.key()] == false {
                 return Err("请先在设置中显示此功能".into());
             }
@@ -305,12 +306,12 @@ pub fn start(app: &AppHandle, kind: Kind) -> Result<(), String> {
                 return Err("请先结束录屏".into());
             }
             let runtime = runtime(&app)?;
-            let p = setting(&app, "capture_preferences");
+            let p = &settings["capture_preferences"];
             let options = Options {
                 id: id.clone(),
                 kind,
                 display_id: runtime.display_id,
-                language: language(&app),
+                language: settings["ui_language"].as_str().unwrap_or("zh-CN").into(),
                 screenshot_directory: p["screenshotDirectory"].as_str().unwrap_or("").into(),
                 countdown: p["countdown"].as_u64().unwrap_or(3).min(10) as u32,
                 fps: p["fps"].as_u64().unwrap_or(30).clamp(15, 60) as u32,
@@ -320,19 +321,23 @@ pub fn start(app: &AppHandle, kind: Kind) -> Result<(), String> {
                 ai_enabled: visibility["aiChat"] != false,
             };
             let main = app.get_webview_window("main").ok_or("主窗口不可用")?;
-            let visible = main.is_visible().map_err(|e| e.to_string())?;
-            let minimized = main.is_minimized().map_err(|e| e.to_string())?;
-            let focused = main.is_focused().unwrap_or(false);
-            if runtime.hide_helper && visible && !minimized {
+            let hide = match kind {
+                Kind::Screenshot => runtime.hide_screenshot,
+                Kind::Recording => runtime.hide_helper,
+            };
+            let hidden = hide && main.is_visible().map_err(|e| e.to_string())?
+                && !main.is_minimized().map_err(|e| e.to_string())?;
+            let focused = hidden && main.is_focused().unwrap_or(false);
+            if hidden {
                 main.hide().map_err(|e| e.to_string())?;
             }
             let _ = app.emit(
                 "native-capture-started",
                 serde_json::json!({"kind":kind,"id":id}),
             );
-            let result = super::native_capture::run_editor(app.clone(), options);
+            let result = super::native_capture::run_editor(app.clone(), options, hidden);
             let force = kind == Kind::Recording || result.is_err();
-            if force || (runtime.hide_helper && visible && !minimized) {
+            if force || hidden {
                 let _ = main.show();
                 let _ = main.unminimize();
                 if force || focused {
@@ -357,16 +362,20 @@ pub fn start(app: &AppHandle, kind: Kind) -> Result<(), String> {
                 );
             }
         }
-    });
+    }).map_err(|error| {
+        detach(app);
+        service.busy.store(false, Ordering::Release);
+        error.to_string()
+    })?;
     Ok(())
 }
 
 fn parsed(key: &str) -> Result<Shortcut, String> {
     if !key
         .split('+')
-        .any(|p| matches!(p, "Ctrl" | "Alt" | "Super"))
+        .any(|p| matches!(p, "Ctrl" | "Alt" | "Shift" | "Super"))
     {
-        return Err("快捷键必须包含 Ctrl、Alt 或 Win/⌘".into());
+        return Err("快捷键必须包含 Ctrl、Alt、Shift 或 Win/⌘".into());
     }
     Shortcut::from_str(key).map_err(|e| e.to_string())
 }
@@ -415,7 +424,7 @@ pub fn sync_shortcuts(app: &AppHandle) -> Result<(), String> {
         let key = saved[kind.key()]
             .as_str()
             .unwrap_or(if kind == Kind::Screenshot {
-                "Ctrl+Alt+KeyA"
+                "Alt+KeyZ"
             } else {
                 "Ctrl+Alt+KeyR"
             });
@@ -449,9 +458,6 @@ pub fn edit_shortcut(app: &AppHandle, kind: Option<Kind>) {
         .unwrap_or_else(|e| e.into_inner()) = kind;
 }
 pub fn shortcut(app: &AppHandle, key: &Shortcut, event: ShortcutEvent) {
-    if event.state != ShortcutState::Released {
-        return;
-    }
     let state = app.state::<Service>();
     let binding = state
         .shortcuts
@@ -459,6 +465,11 @@ pub fn shortcut(app: &AppHandle, key: &Shortcut, event: ShortcutEvent) {
         .ok()
         .and_then(|m| m.get(&key.id()).cloned());
     if let Some((kind, value)) = binding {
+        // Start the snapshot on key down instead of waiting for the user to let go.
+        let trigger = if kind == Kind::Screenshot { ShortcutState::Pressed } else { ShortcutState::Released };
+        if event.state != trigger {
+            return;
+        }
         if let Some(edit) = state.editing.lock().ok().and_then(|e| *e) {
             let _ = app.emit(
                 "native-shortcut-edit",
@@ -480,6 +491,56 @@ pub fn shortcut(app: &AppHandle, key: &Shortcut, event: ShortcutEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Run explicitly on a Windows desktop. The test owns its editor windows,
+    // does not register system hotkeys and never writes an image or clipboard.
+    #[test]
+    #[ignore = "opens a native overlay twice on the interactive desktop"]
+    fn desktop_editor_survives_shortcut_release_and_reopen() {
+        use std::{sync::mpsc, time::Duration};
+        use tauri::Listener;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, IsWindowVisible, WM_KEYDOWN, WM_SYSKEYUP, WM_RBUTTONUP,
+        };
+        let mut context = tauri::generate_context!();
+        context.config_mut().app.windows.clear();
+        let app = tauri::Builder::default().any_thread().manage(Service::default())
+            .build(context).unwrap();
+        let handle = app.handle();
+        let (ready, events) = mpsc::channel();
+        handle.listen("native-capture-ready", move |_| { let _ = ready.send(()); });
+        for index in 0..2 {
+            let options = Options {
+                id: format!("desktop-test-{index}"), kind: Kind::Screenshot, display_id: 1,
+                language: "zh-CN".into(), screenshot_directory: String::new(), countdown: 3,
+                fps: 30, cursor: true, auto_ocr: false, auto_translate: false, ai_enabled: false,
+            };
+            let editor = handle.clone();
+            let worker = std::thread::spawn(move || {
+                super::super::native_capture::run_editor(editor, options, false)
+            });
+            events.recv_timeout(Duration::from_secs(12)).expect("first visible frame");
+            let raw = handle.state::<Service>().current.lock().unwrap().as_ref().unwrap().hwnd;
+            let hwnd = HWND(raw as *mut _);
+            unsafe {
+                for key in [0x5a, 0x12] {
+                    PostMessageW(Some(hwnd), WM_SYSKEYUP, WPARAM(key), LPARAM(0)).unwrap();
+                }
+                PostMessageW(Some(hwnd), WM_RBUTTONUP, WPARAM(0), LPARAM(0)).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(1200));
+            let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+            let focused = unsafe { GetForegroundWindow() == hwnd };
+            eprintln!("session {index} after 1200ms: visible={visible}, foreground={focused}");
+            if !worker.is_finished() {
+                unsafe { PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(27), LPARAM(0)).unwrap(); }
+            }
+            let result = worker.join().unwrap().unwrap();
+            detach(handle);
+            assert!(visible, "overlay vanished before Escape");
+            assert_eq!(result.action, "cancelled");
+        }
+    }
+
     #[test]
     fn automatic_translation_requires_ocr_and_never_starts_for_recording() {
         for auto_ocr in [false,true] {
@@ -504,7 +565,10 @@ mod tests {
             Shortcut::from_str("Ctrl+Alt+KeyA").unwrap().id()
         );
         assert!(parsed("KeyA").is_err());
-        assert!(parsed("Shift+KeyA").is_err());
+        assert!(parsed("Alt+KeyZ").is_ok());
+        assert!(parsed("Shift+KeyA").is_ok());
+        assert!(!RuntimeOptions::default().hide_screenshot);
+        assert!(RuntimeOptions::default().hide_helper);
         assert!(parsed("Super+KeyA").is_ok());
     }
 }

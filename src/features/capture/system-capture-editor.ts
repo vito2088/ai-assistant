@@ -43,7 +43,11 @@ let ocrModule: typeof import('./capture-ocr') | undefined;
 const hint = document.createElement('div'); hint.className = 'capture-hint';
 const textInput = document.createElement('textarea'); textInput.className = 'annotation-text'; textInput.placeholder = t("输入文字，Ctrl+Enter 确认"); textInput.hidden = true;
 let textPoint: Point | null = null;
-const names: [Kind, string, string][] = [['select', '选区 (V)', '⌖'], ['pen', '画笔 (P)', '✎'], ['arrow', '箭头 (A)', '↗'], ['rectangle', '矩形 (R)', '□'], ['ellipse', '椭圆 (O)', '○'], ['text', '文字 (T)', 'T'], ['mosaic', '马赛克 (M)', '▦'], ['step', '序号 (N)', '①']];
+const names: [Kind, string, string][] = [
+  ['rectangle', '矩形 (R)', '□'], ['ellipse', '椭圆 (O)', '○'], ['arrow', '箭头 (A)', '↗'],
+  ['pen', '画笔 (P)', '✎'], ['mosaic', '马赛克 (M)', '▦'], ['text', '文字 (T)', 'T'],
+  ['step', '序号 (N)', '①'], ['select', '选区 (V)', '⌖'],
+];
 function button(action: string, label: string, text = label, extra = '') {
   const attrs = extra.includes('class="') ? extra.replace('class="', 'class="capture-icon-button ') : `class="capture-icon-button" ${extra}`;
   const icon = action === 'done' && recording ? 'play' : action === 'pause' && text === t("继续") ? 'play' : action;
@@ -51,7 +55,8 @@ function button(action: string, label: string, text = label, extra = '') {
 }
 function renderBar() {
   if (toolbar) return;
-  bar.innerHTML = `${button('full', t("全屏"), t("全屏"))}${button('last', t("上次选区"), t("上次"))}${recording ? '' : names.map(([kind, label, icon]) => button(kind, label, icon, `class="${tool === kind ? 'active' : ''}"`)).join('')}${recording ? '' : `<span class="separator"></span><input id="color" type="color" aria-label="${h("标注颜色")}" value="` + color + `"><select id="width" aria-label="${h("线条粗细")}"><option value="2">${h("细")}</option><option value="4">${h("中")}</option><option value="8">${h("粗")}</option></select>` + button('undo', t("撤销 Ctrl+Z"), '↶', marks.length ? '' : 'disabled') + button('redo', t("重做 Ctrl+Shift+Z"), '↷', redo.length ? '' : 'disabled') + button('pin', t("固定到桌面"), t("固定"), region ? '' : 'disabled')}${button('cancel', t("取消 Esc"), t("取消"))}${button('done', recording ? t("倒计时后开始录制") : t("复制并完成 Enter"), recording ? t("开始录制") : t("完成"), `class="primary" ${region ? '' : 'disabled'}`)}`;
+  const regions = button('full', t("全屏")) + button('last', t("上次选区"));
+  bar.innerHTML = `${recording ? regions : ''}${recording ? '' : names.map(([kind, label, icon]) => button(kind, label, icon, `class="${tool === kind ? 'active' : ''}"`)).join('')}${recording ? '' : `<span class="separator"></span><input id="color" type="color" aria-label="${h("标注颜色")}" value="` + color + `"><select id="width" aria-label="${h("线条粗细")}"><option value="2">${h("细")}</option><option value="4">${h("中")}</option><option value="8">${h("粗")}</option></select>` + button('undo', t("撤销 Ctrl+Z"), '↶', marks.length ? '' : 'disabled') + button('redo', t("重做 Ctrl+Shift+Z"), '↷', redo.length ? '' : 'disabled') + regions + button('pin', t("固定到桌面"), t("固定"), region ? '' : 'disabled')}${button('cancel', t("取消 Esc"), t("取消"))}${button('done', recording ? t("倒计时后开始录制") : t("复制并完成 Enter"), recording ? t("开始录制") : t("完成"), `class="primary" ${region ? '' : 'disabled'}`)}`;
   if (!recording) bar.querySelector('[data-do="cancel"]')!.insertAdjacentHTML('beforebegin', button('save', t('另存为本地图片 Ctrl+S'), '', region ? '' : 'disabled'));
   if (!recording) bar.querySelector('[data-do="save"]')!.insertAdjacentHTML('beforebegin', button('ocr', t('识别文字'), '', `aria-controls="capture-ocr-result" aria-expanded="${ocrOpen && sourceVisible}" class="${ocrOpen && sourceVisible ? 'active' : ''}" ${region ? '' : 'disabled'}`));
   if (!recording) bar.querySelector('[data-do="save"]')!.insertAdjacentHTML('beforebegin', button('translate', t('翻译文字（AI）'), '', `aria-controls="capture-ocr-result" aria-expanded="${ocrOpen && translateRequested}" class="capture-translate-button ${ocrOpen && translateRequested ? 'active' : ''}" ${region && aiEnabled ? '' : 'disabled'}`));
@@ -82,11 +87,18 @@ function endpoint(kind: Kind, a: Point, p: Point, r: Rect, shift: boolean): Poin
 function positionBar() {
   const container = recording ? bar : dock;
   const s = scale();
-  const left = region ? region.x / s.x : (innerWidth - container.offsetWidth) / 2;
-  const bottom = region ? (region.y + region.height) / s.y : 70;
-  container.style.left = `${Math.max(8, Math.min(innerWidth - container.offsetWidth - 8, left))}px`;
-  const top = bottom + container.offsetHeight + 16 < innerHeight ? bottom + 10 : (region ? region.y / s.y - container.offsetHeight - 10 : 70);
-  container.style.top = `${Math.max(8, Math.min(innerHeight - container.offsetHeight - 8, top))}px`;
+  const { offsetWidth: width, offsetHeight: height } = container;
+  let left = (innerWidth - width) / 2;
+  let top = recording ? 80 : innerHeight - height - 20;
+  if (region) {
+    left = recording ? region.x / s.x : (region.x + region.width) / s.x - width;
+    const bottom = (region.y + region.height) / s.y;
+    const above = region.y / s.y - height - 10;
+    top = bottom + height + 20 <= innerHeight ? bottom + 10
+      : above >= 10 || recording ? above : bottom - height - 10;
+  }
+  container.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, left))}px`;
+  container.style.top = `${Math.max(8, Math.min(innerHeight - height - 8, top))}px`;
 }
 function renderOcr() {
   ocrPanel.hidden = recording || !ocrOpen;

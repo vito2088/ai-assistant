@@ -106,7 +106,7 @@ export function compactTodoRows(todos: readonly Todo[], datePrefix: ReturnType<t
 function todoList(todos: readonly Todo[], todoDateDisplay: TodoDateDisplay, todoGrouping: TodoGrouping, tags: readonly TodoTag[], filtered: boolean, allTodos: readonly Todo[]) {
   const { roots, row } = todoTree(todos, todoDatePrefix(todoDateDisplay), tags, allTodos);
   if (todoGrouping === 'none' || !todos.length) {
-    return `<div class="list scroll-area" data-scroll-key="todo-list">${roots.length ? roots.map(row).join('') : `<div class="empty"><div class="empty-icon">${svgIcon('check')}</div><strong>${h(filtered ? '没有符合标签筛选的事项' : '还没有事项')}</strong>${filtered ? '' : `<span>${h('在下方输入框写下第一件事')}</span>`}</div>`}</div>`;
+    return `<div class="list scroll-area" data-scroll-key="todo-list">${roots.length ? roots.map(row).join('') : `<div class="empty"><div class="empty-icon">${svgIcon('check')}</div><strong>${h(filtered ? '没有符合标签筛选的事项' : '还没有事项')}</strong>${filtered ? '' : `<span>${h('在上方输入框写下第一件事')}</span>`}</div>`}</div>`;
   }
   const groups = groupTodos(roots, todoGrouping, getLocale());
   const caption = (label: string | null) => label === null ? h('日期未知') : esc(label);
@@ -123,6 +123,7 @@ export function todoPage(todos: readonly Todo[], composer: TodoComposer, todoDat
   const filtered = filter !== 'all';
   const compactLabel = h('紧凑列表');
   return `<section class="page-body">
+    ${todoForm(composer)}
     <div class="summary todo-summary">
       <span class="todo-count"><i aria-hidden="true" style="--progress:${percent}%"></i>${remaining} ${h("项待完成")}</span>
       <div class="todo-list-controls">
@@ -133,6 +134,5 @@ export function todoPage(todos: readonly Todo[], composer: TodoComposer, todoDat
       ${todoRootDrop()}
     </div>
     ${todoList(visibleTodos, todoDateDisplay, todoGrouping, composer.todoTags, filtered, todos)}
-    ${todoForm(composer)}
   </section>`;
 }

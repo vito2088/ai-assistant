@@ -5,9 +5,11 @@ import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
 import ts from 'typescript';
 import {parseHTML} from 'linkedom';
+import xterm from '@xterm/xterm';
 
 function module(source,bindings={}){const exports={};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,...bindings});return exports;}
 const model=module(await readFile(new URL('../src/features/terminal/terminal-model.ts',import.meta.url),'utf8'));
+const completion=module(await readFile(new URL('../src/features/terminal/cmd-completion.ts',import.meta.url),'utf8'));
 const source=await readFile(new URL('../src/features/terminal/terminal.ts',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function fixture(handler=async()=>undefined,accept=false){
@@ -28,6 +30,7 @@ function fixture(handler=async()=>undefined,accept=false){
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const {TerminalWorkspace}=module(source,{document,window,URL,atob,HTMLInputElement:window.HTMLInputElement,HTMLTextAreaElement:window.HTMLTextAreaElement,requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{},ResizeObserver:class {observe(){}disconnect(){}},crypto:webcrypto,setTimeout,clearTimeout,require:name=>{
     if(name==='./terminal-model')return model;
+    if(name==='./cmd-completion')return completion;
     if(name==='@xterm/xterm')return {Terminal};
     if(name==='@xterm/addon-fit')return {FitAddon:class {fit(){}}};
     if(name==='@tauri-apps/api/core')return {invoke,Channel:class {onmessage=()=>{};}};
@@ -169,7 +172,7 @@ test('remote filenames cannot traverse and preferences repair invalid persisted 
   const unicode='a'.repeat(8191)+'😀中'.repeat(9000);const chunks=[...model.terminalInputChunks(unicode)];assert.equal(chunks.join(''),unicode);for(const chunk of chunks){assert.ok(Buffer.byteLength(chunk)<=65536);assert.equal(Buffer.from(chunk).toString(),chunk);}
 });
 
-test('one submit opens the first visible child session and repeated submit while pending never duplicates it',async()=>{
+test('one submit replaces the saved connection with a single active row and repeated submit while pending never duplicates it',async()=>{
   let complete;const f=fixture(async(name,args)=>{if(name==='terminal_save_profile')return new Promise(resolve=>{complete=()=>resolve({...args.value,id:'saved-profile'});});});
   await f.workspace.initialize();f.workspace.afterRender();
   f.document.querySelector('[data-term-action=new-local]').click();
@@ -178,8 +181,11 @@ test('one submit opens the first visible child session and repeated submit while
   assert.equal(f.calls.filter(c=>c.name==='terminal_save_profile').length,1);assert.equal(f.calls.at(-1).args.value.name,'本地测试');
   complete();await tick();assert.equal(f.document.querySelector('dialog'),null);assert.match(f.document.querySelector('.term-profile-list').textContent,/本地测试/);
   const opened=f.calls.filter(c=>c.name==='terminal_open');assert.equal(opened.length,1);assert.equal(opened[0].args.profileId,'saved-profile');assert.equal(f.workspace.current,opened[0].args.id);assert.equal(f.workspace.sessions[0].status,'connected');assert.ok(f.terminals[0].focusCalls>0);
-  assert.equal(f.document.querySelector('.term-profile-name').dataset.termAction,'open');assert.equal(f.document.querySelectorAll('.term-session-list .term-session-row').length,1);
-  const selected=f.document.querySelector('.term-session-list .term-session-row.selected');assert.equal(selected.querySelector('button').dataset.id,opened[0].args.id);assert.equal(selected.querySelector('button').getAttribute('aria-current'),'page');assert.match(selected.textContent,/已连接/);
+  assert.equal(f.document.querySelector('.term-profile-name').dataset.termAction,'select');
+  assert.equal(f.document.querySelectorAll('.term-profile-row').length,1);
+  assert.equal(f.document.querySelector('.term-session-list'),null);
+  assert.equal(f.document.querySelector('[data-term-action=edit-profile]'),null);
+  const selected=f.document.querySelector('[data-term-kind=local] > .term-session-row.selected');assert.equal(selected.querySelector('button').dataset.id,opened[0].args.id);assert.equal(selected.querySelector('button').getAttribute('aria-current'),'page');assert.match(selected.textContent,/已连接/);
 });
 
 test('the project shortcut opens a temporary CMD session in the in-app terminal',async()=>{
@@ -200,8 +206,8 @@ test('the project shortcut opens a temporary CMD session in the in-app terminal'
   assert.equal(f.workspace.sessions[0].profile.shell,'cmd');
   assert.equal(f.workspace.current,opened[0].args.id);
   assert.match(f.document.querySelector('[data-term-kind=local] .term-session-row.selected').textContent,/项目调试/);
-  assert.match(f.document.querySelector('[data-term-kind=local] .term-profile-name').textContent,/PowerShell/);
-  assert.equal(f.document.querySelector('[data-term-kind=local] .term-group-label span').textContent,'2');
+  assert.doesNotMatch(f.document.querySelector('.term-profile-list').textContent,/PowerShell/);
+  assert.equal(f.document.querySelector('[data-term-kind=local] .term-group-label span').textContent,'1');
   assert.equal(f.document.querySelector('[data-term-kind=ssh] .term-session-row'),null);
   assert.match(f.document.querySelector('.term-footer').textContent,/D:\/work\/project with spaces/);
   assert.ok(f.terminals[0].focusCalls>0);
@@ -229,7 +235,7 @@ test('the terminal Git summary follows the shell directory without remounting it
   assert.equal(f.document.querySelector('.xterm'),terminal.element);
 });
 
-test('command output refreshes Git even when the shell sends no directory event',async()=>{
+test('any command refreshes Git without output, then rechecks delayed output even without OSC',async()=>{
   let events,staged=1;
   const f=fixture(async(name,args)=>{
     if(name==='terminal_open'){events=args.onEvent;return {cwd:'D:/work/project'};}
@@ -242,23 +248,163 @@ test('command output refreshes Git even when the shell sends no directory event'
   await f.workspace.openProject({id:7,name:'项目',target:'D:/work/project'});
   await delay();
   const terminal=f.terminals[0];
-  terminal.input('git add file.txt');
-  output('git add file.txt');
+  terminal.input('build.cmd');
+  output('build.cmd');
+  assert.equal(gitCalls(),1);
   terminal.input('\r');
   await delay();
-  assert.equal(gitCalls(),1);
+  assert.equal(gitCalls(),2);
 
   staged=2;
   output('\r\n');
   output('D:\\work\\project>');
   await delay();
-  assert.equal(gitCalls(),2);
+  assert.equal(gitCalls(),3);
   assert.match(f.document.querySelector('.term-git-strip').textContent,/updated/);
 
   terminal.input('g');
   output('g');
   await delay();
-  assert.equal(gitCalls(),2);
+  assert.equal(gitCalls(),3);
+});
+
+test('a returned prompt refreshes Git immediately and coalesces changes while the previous read runs',async()=>{
+  let reads=0,finish;
+  const summary=name=>({head:{name,detached:false},staged:0,unstaged:0,untracked:0,conflicts:0});
+  const f=fixture(async name=>{
+    if(name==='terminal_git_status'){
+      if(++reads===1)return new Promise(resolve=>finish=resolve);
+      return summary('after');
+    }
+  });
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目',target:'D:/work'});
+  const term=f.terminals[0];
+  term.osc.get(7)('D:/work');
+  await tick();
+  assert.equal(reads,1);
+  term.input('build.cmd\r');
+  term.osc.get(7)('D:/work');
+  term.osc.get(7)('D:/work');
+  await tick();
+  assert.equal(reads,1);
+  finish(summary('before'));
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(reads,2);
+  assert.match(f.document.querySelector('.term-git-strip').textContent,/after/);
+});
+
+function showPrompt(terminal,text,cursor=text.length){
+  const lines=text.split('\n');
+  terminal.buffer={active:{type:'normal',baseY:0,cursorY:lines.length-1,cursorX:cursor-text.lastIndexOf('\n')-1,
+    getLine:y=>({isWrapped:y>0,translateToString:(trim,start,end)=>lines[y].slice(start,end)})}};
+}
+function pressTab(terminal,modifiers={}){
+  return terminal.keyHandler({type:'keydown',key:'Tab',preventDefault(){},...modifiers});
+}
+
+test('xterm reads Git completion from a wrapped colored CMD prompt with a Chinese directory',async()=>{
+  const terminal=new xterm.Terminal({cols:32,rows:8});
+  try{
+    const edits=[];
+    const git=new completion.CmdGitCompletion(terminal,async cwd=>{
+      assert.equal(cwd,'D:\\project\\前端');
+      return [{name:'origin/feature/docs',remote:true},{name:'feature/local',remote:false}];
+    },data=>edits.push(data));
+    await new Promise(resolve=>terminal.write('\x1b[95mCMD \x1b[96mD:\\project\\前端 \x1b[92m> \x1b[mgit pull origin feat',resolve));
+    assert.equal(git.tab(),true);
+    await tick();
+    assert.deepEqual(edits,['ure/docs ']);
+    await new Promise(resolve=>terminal.write('\x1b[?1049h',resolve));
+    assert.equal(git.tab(),false);
+  }finally{terminal.dispose();}
+});
+
+test('CMD Git Tab cycles commands and branch names without running the command or capturing path completion',async()=>{
+  const f=fixture(async(name,args)=>{
+    if(name==='terminal_git_branches'){
+      assert.equal(args.cwd,'D:\\work space');
+      return [{name:'dev&echo',remote:false},{name:'dev',remote:false},{name:'origin/develop',remote:true}];
+    }
+  });
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目',target:'D:/work space'});
+  const term=f.terminals[0],prompt='CMD D:\\work space > ';
+  const writes=()=>f.calls.filter(c=>c.name==='terminal_write').map(c=>c.args.data);
+  showPrompt(term,prompt+'git st');
+  assert.equal(pressTab(term,{shiftKey:true}),true);
+  assert.equal(pressTab(term),false);
+  await tick();
+  assert.deepEqual(writes(),['atus']);
+  showPrompt(term,prompt+'git status');
+  pressTab(term);
+  await tick();
+  assert.equal(writes().at(-1),'\x7f\x7f\x7fsh');
+  showPrompt(term,prompt+'git swit\nch de');
+  assert.equal(pressTab(term),false);
+  await tick();
+  assert.equal(writes().at(-1),'v');
+  showPrompt(term,prompt+'git switch dev');
+  pressTab(term);
+  await tick();
+  assert.equal(writes().at(-1),'elop');
+  assert.equal(f.calls.filter(c=>c.name==='terminal_git_branches').length,1);
+  for(const input of ['dir ','git add src','git checkout -- src','echo git sw','git switch -c t','git commit -m "git st']){
+    showPrompt(term,prompt+input);
+    assert.equal(pressTab(term),true);
+  }
+  showPrompt(term,prompt+'git status',prompt.length+6);
+  assert.equal(pressTab(term),true);
+  showPrompt(term,'git st');
+  assert.equal(pressTab(term),true);
+  assert.equal(writes().length,4);
+});
+
+test('a late branch response cannot overwrite typing, and a visible CMD prompt updates the directory without OSC',async()=>{
+  let events,finish;
+  const f=fixture(async(name,args)=>{
+    if(name==='terminal_open')events=args.onEvent;
+    if(name==='terminal_git_branches')return new Promise(resolve=>finish=resolve);
+  });
+  f.workspace.afterRender();
+  await f.workspace.openProject({id:7,name:'项目',target:'D:/work'});
+  const term=f.terminals[0];
+  showPrompt(term,'CMD D:\\work > git checkout de');
+  pressTab(term);
+  term.input('v');
+  finish([{name:'develop',remote:false}]);
+  await tick();
+  assert.deepEqual(f.calls.filter(c=>c.name==='terminal_write').map(c=>c.args.data),['v']);
+  term.input('\r');
+  showPrompt(term,'CMD D:\\other > ');
+  events.onmessage({type:'data',data:Buffer.from('output').toString('base64')});
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(f.calls.filter(c=>c.name==='terminal_git_status').at(-1).args.cwd,'D:\\other');
+});
+
+test('flat session list filters individual names, preserves live sessions when a profile is deleted',async()=>{
+  const f=fixture(undefined,true);await f.workspace.initialize();f.workspace.afterRender();
+  const profile={...model.newTerminalProfile('local','powershell'),id:'dev',name:'Dev'};
+  f.workspace.profiles=[profile];await f.workspace.createLive(profile);await f.workspace.createLive(profile);
+  const rows=()=>[...f.document.querySelectorAll('[data-term-kind=local] > .term-profile-row strong')].map(el=>el.textContent);
+  assert.deepEqual(rows(),['Dev','Dev · 2']);
+  assert.equal(f.document.querySelector('.term-group-label span').textContent,'2');
+  f.document.querySelector('.term-profile-name').click();await tick();
+  assert.equal(f.calls.filter(c=>c.name==='terminal_open').length,2);
+  const filter=value=>{
+    const input=f.document.querySelector('#term-search');
+    input.value=value;input.dispatchEvent(new f.window.Event('input',{bubbles:true}));
+  };
+  filter('· 2');assert.deepEqual(rows(),['Dev · 2']);
+  filter('no-match');assert.match(f.document.querySelector('.term-nav-empty').textContent,/没有匹配/);
+  filter('');await f.workspace.closeSession(f.workspace.sessions[0]);await f.workspace.createLive(profile);
+  assert.deepEqual(rows(),['Dev · 2','Dev']);
+  f.document.querySelector('[data-term-action=show-profiles]').click();
+  f.document.querySelector('[data-term-action=delete-profile]').click();await tick();
+  f.document.querySelector('[data-term-action=show-sessions]').click();
+  assert.deepEqual(rows(),['Dev · 2','Dev']);
+  assert.equal(f.document.querySelector('.term-profile-menu'),null);
+  assert.equal(f.document.querySelectorAll('[data-term-action=close-session]').length,2);
 });
 
 test('editing a saved profile does not create an extra session and multiple sessions remain individually selectable',async()=>{
@@ -267,9 +413,66 @@ test('editing a saved profile does not create an extra session and multiple sess
   f.workspace.editProfile(p);const input=f.document.querySelector('dialog input[name=name]');input.value='已改名';input.dispatchEvent(new f.window.Event('input',{bubbles:true}));f.document.querySelector('dialog form').dispatchEvent(new f.window.Event('submit',{bubbles:true,cancelable:true}));await tick();
   assert.equal(f.document.querySelector('dialog'),null);assert.equal(f.calls.filter(c=>c.name==='terminal_open').length,0);
   const saved=f.workspace.profiles[0];await f.workspace.createLive(saved);await f.workspace.createLive(saved);
-  assert.equal(f.document.querySelectorAll('.term-session-list .term-session-row').length,2);const first=f.workspace.sessions[0];f.document.querySelector(`[data-term-action=select][data-id="${first.id}"]`).click();await tick();assert.equal(f.workspace.current,first.id);assert.ok(first.term.focusCalls>1);
-  await f.workspace.closeSession(f.workspace.sessions[1]);assert.equal(f.document.querySelectorAll('.term-session-list .term-session-row').length,1);assert.equal(f.document.querySelector('.term-session-row.selected button').dataset.id,first.id);
-  await f.workspace.closeSession(first);assert.equal(f.document.querySelector('.term-session-list'),null);assert.equal(f.document.querySelector('.term-profile-name').dataset.id,saved.id);
+  assert.equal(f.document.querySelectorAll('[data-term-kind=local] > .term-session-row').length,2);const first=f.workspace.sessions[0];f.document.querySelector(`[data-term-action=select][data-id="${first.id}"]`).click();await tick();assert.equal(f.workspace.current,first.id);assert.ok(first.term.focusCalls>1);
+  await f.workspace.closeSession(f.workspace.sessions[1]);assert.equal(f.document.querySelectorAll('[data-term-kind=local] > .term-session-row').length,1);assert.equal(f.document.querySelector('.term-session-row.selected button').dataset.id,first.id);
+  await f.workspace.closeSession(first);assert.equal(f.document.querySelector('.term-profile-row'),null);
+  f.document.querySelector('[data-term-action=show-profiles]').click();
+  assert.equal(f.document.querySelector('.term-profile-name').dataset.id,saved.id);
+});
+
+test('clicking X removes the session, keeps the saved connection and opens a fresh shell on demand',async()=>{
+  const f=fixture(undefined,true);await f.workspace.initialize();f.workspace.afterRender();
+  const profile={...model.newTerminalProfile('local'),id:'d',name:'d'};
+  f.workspace.profiles=[profile];await f.workspace.createLive(profile);
+  const id=f.workspace.current;
+  const close=f.document.querySelector('.term-session-row [data-term-action=close-session]');
+  close.querySelector('svg').dispatchEvent(new f.window.Event('click',{bubbles:true}));
+  close.click();await tick();
+  assert.deepEqual(f.calls.filter(c=>c.name==='terminal_close').map(c=>c.args.id),[id]);
+  assert.equal(f.calls.some(c=>c.name==='terminal_delete_profile'),false);
+  assert.equal(f.document.querySelector('.term-profile-row'),null);
+  assert.equal(f.workspace.current,'');
+  assert.ok(f.document.querySelector('.term-welcome'));
+  f.document.querySelector('[data-term-action=show-profiles]').click();
+  assert.equal(f.document.querySelector('.term-profile-name').dataset.id,profile.id);
+  f.document.querySelector('.term-profile-name').click();await tick();
+  assert.notEqual(f.workspace.current,id);
+  assert.equal(f.document.querySelectorAll('.term-session-row').length,1);
+});
+
+test('cancelled and failed close keep the session, and the terminal shortcut leaves Ctrl+W to the shell',async()=>{
+  for(const accepted of [false,true]){
+    let failures=0;
+    const f=fixture(async name=>{if(name==='terminal_close'&&!failures++)throw 'close failed';},accepted);
+    await f.workspace.initialize();f.workspace.afterRender();
+    await f.workspace.createLive({...model.newTerminalProfile('local'),id:'p',name:'dev'});
+    const id=f.workspace.current;
+    const key={type:'keydown',key:'w',ctrlKey:true,preventDefault(){}};
+    assert.equal(f.terminals[0].keyHandler(key),true);
+    assert.equal(f.terminals[0].keyHandler({...key,shiftKey:true}),false);await tick();
+    assert.equal(f.calls.filter(c=>c.name==='terminal_close').length,Number(accepted));
+    assert.equal(f.workspace.current,id);
+    assert.equal(f.document.querySelector('.term-session-row [data-term-action=close-session]').disabled,false);
+    if(accepted){
+      assert.deepEqual(f.messages,['close failed']);
+      f.document.querySelector('.term-session-row [data-term-action=close-session]').click();await tick();
+      assert.equal(f.document.querySelector('.term-session-row'),null);
+    }
+  }
+});
+
+test('closing the active middle session focuses the next tab; duplicate opens a distinct shell',async()=>{
+  const f=fixture(undefined,true);await f.workspace.initialize();f.workspace.afterRender();
+  const profile={...model.newTerminalProfile('local'),id:'dev',name:'dev'};
+  f.workspace.profiles=[profile];await f.workspace.createLive(profile);
+  await f.workspace.duplicateSession(f.workspace.active());
+  f.terminals[1].keyHandler({type:'keydown',ctrlKey:true,shiftKey:true,key:'T',preventDefault(){}});await tick();
+  const [first,middle,last]=f.workspace.sessions;
+  f.document.querySelector(`[data-term-action=select][data-id="${middle.id}"]`).click();
+  f.document.querySelector('.selected [data-term-action=close-session]').click();await tick();
+  assert.equal(f.workspace.current,last.id);
+  assert.equal(f.workspace.sessions[0],first);
+  assert.equal(f.workspace.sessions.length,2);
 });
 
 test('a failed save preserves the form without starting a terminal',async()=>{
@@ -280,6 +483,7 @@ test('a failed save preserves the form without starting a terminal',async()=>{
 
 test('connection menus float outside the scrolling list, stay in the viewport, and edit the selected connection',async()=>{
   const f=fixture();await f.workspace.initialize();f.workspace.profiles=[{...model.newTerminalProfile('local'),id:'first',name:'第一条连接'},{...model.newTerminalProfile('local'),id:'second',name:'第二条连接'}];f.workspace.render();f.workspace.afterRender();
+  f.document.querySelector('[data-term-action=show-profiles]').click();
   const trigger=f.document.querySelectorAll('.term-profile-menu > summary')[1];trigger.getBoundingClientRect=()=>({left:181,right:206,top:540,bottom:567,width:25,height:27});trigger.click();
   const popup=f.document.querySelector('.term-menu-popup');assert.equal(popup.parentElement,f.document.body);assert.equal(f.document.querySelector('.term-profile-list').contains(popup),false);assert.equal(trigger.getAttribute('aria-expanded'),'true');assert.equal(popup.getAttribute('role'),'menu');
   assert.ok(Number.parseFloat(popup.style.left)>=8);assert.ok(Number.parseFloat(popup.style.left)+174<=872);assert.ok(Number.parseFloat(popup.style.top)+144<=612);assert.ok(Number.parseFloat(popup.style.top)<540,'a menu near the bottom opens above its trigger');
@@ -288,6 +492,7 @@ test('connection menus float outside the scrolling list, stay in the viewport, a
 
 test('menus close on outside input, Escape and page changes without leaving a detached popup',async()=>{
   const f=fixture();await f.workspace.initialize();f.workspace.profiles=[{...model.newTerminalProfile('local'),id:'profile',name:'终端'}];f.workspace.render();f.workspace.afterRender();
+  f.document.querySelector('[data-term-action=show-profiles]').click();
   const trigger=f.document.querySelector('.term-profile-menu > summary');trigger.getBoundingClientRect=()=>({left:0,right:20,top:40,bottom:67,width:20,height:27});trigger.click();assert.equal(f.document.querySelector('.term-menu-popup').style.left,'8px');
   f.document.body.dispatchEvent(new f.window.Event('pointerdown',{bubbles:true}));assert.equal(f.document.querySelector('.term-menu-popup'),null);
   let restored=false;trigger.focus=()=>{restored=true;};trigger.click();const escape=new f.window.Event('keydown',{bubbles:true,cancelable:true});escape.key='Escape';f.document.dispatchEvent(escape);assert.equal(f.document.querySelector('.term-menu-popup'),null);assert.equal(restored,true);

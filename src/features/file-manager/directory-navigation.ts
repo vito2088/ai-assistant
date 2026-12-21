@@ -3,13 +3,31 @@ import { listDirectory, listLocations, type Directory, type FileEntry, type File
 
 export const COMPUTER = Symbol('computer');
 export type DirectoryTarget = string | null | typeof COMPUTER;
-export type FileSort = { column: 'name' | 'size' | 'modified'; direction: 'ascending' | 'descending' };
+export type FileSort = { column: 'name' | 'type' | 'size' | 'modified'; direction: 'ascending' | 'descending' };
 export const defaultFileSort: FileSort = { column: 'name', direction: 'ascending' };
 
 export function addressTarget(address: string) {
   const value = address.trim();
   const drive = /^([a-z])(?::[\\/]?)?$/i.exec(value);
   return drive && navigator.userAgent.includes('Windows') ? `${drive[1].toUpperCase()}:\\` : value;
+}
+
+// Keep drive roots and UNC shares intact. Each crumb points to a complete absolute path.
+export function pathSegments(path: string) {
+  const root = /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+\\?|\/)/i.exec(path)?.[0];
+  if (!root) return path ? [{ label: path, path }] : [];
+  const segments = [{ label: root.replace(/\\$/, ''), path: root }];
+  const parts = root === '/' ? /[^/]+/g : /[^\\/]+/g;
+  for (const match of path.slice(root.length).matchAll(parts)) {
+    segments.push({ label: match[0], path: path.slice(0, root.length + match.index! + match[0].length) });
+  }
+  return segments;
+}
+
+export function fileType(entry: FileEntry) {
+  if (entry.directory) return t('文件夹');
+  const dot = entry.name.lastIndexOf('.');
+  return dot > 0 && dot < entry.name.length - 1 ? entry.name.slice(dot + 1).toUpperCase() : t('文件');
 }
 
 export function visibleEntries(entries: FileEntry[], filter: string, sort = defaultFileSort) {
@@ -23,6 +41,7 @@ export function visibleEntries(entries: FileEntry[], filter: string, sort = defa
       const byName = collator.compare(a.name, b.name);
       const direction = sort.direction === 'ascending' ? 1 : -1;
       if (sort.column === 'name') return direction * byName;
+      if (sort.column === 'type') return direction * collator.compare(fileType(a), fileType(b)) || byName;
       const left = a[sort.column];
       const right = b[sort.column];
       if (left === null || right === null) return Number(left === null) - Number(right === null) || byName;

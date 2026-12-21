@@ -1,6 +1,26 @@
 // UI messages. Chinese source strings are stable keys; interpolation uses {0}, {1}, …
 export const translations: Record<string, { en: string; es: string }> = {
+  "管理常用项目": { en: "Manage favorites", es: "Gestionar favoritos" },
+  "最多选择 3 个项目，按勾选顺序显示": { en: "Choose up to 3 projects, in display order.", es: "Selecciona hasta 3 proyectos en el orden deseado." },
+  "跟随最近打开": { en: "Use recent projects", es: "Usar proyectos recientes" },
+  "快速打开": { en: "Quick open", es: "Apertura rápida" },
+  "切换外观": { en: "Switch theme", es: "Cambiar tema" },
+  "搜索项目、工具或页面": { en: "Search projects, tools or pages", es: "Buscar proyectos, herramientas o páginas" },
+  "已有同名本地分支": { en: "Local branch already exists", es: "Ya existe una rama local con este nombre" },
+  "当前分支": { en: "Current branch", es: "Rama actual" },
+  "获取远程更新失败：{0}": { en: "Fetch failed: {0}", es: "Error al obtener cambios: {0}" },
+  "刚刚": { en: "Just now", es: "Ahora" },
+  "{0} 分钟前": { en: "{0} min ago", es: "Hace {0} min" },
+  "{0} 小时前": { en: "{0} h ago", es: "Hace {0} h" },
+  "项目名称": { en: "Project name", es: "Nombre del proyecto" },
+  "最近打开": { en: "Last opened", es: "Última apertura" },
+  "管理": { en: "Manage", es: "Gestionar" },
+  "快捷操作": { en: "Actions", es: "Acciones" },
+  "全部项目": { en: "All projects", es: "Todos los proyectos" },
+  "常用项目": { en: "Favorites", es: "Favoritos" },
   "系统状态": { en: "System status", es: "Estado del sistema" },
+  "磁盘": { en: "Disk", es: "Disco" },
+  "系统盘占用": { en: "System drive usage", es: "Uso del disco del sistema" },
   "文件夹收藏": { en: "Favorite folders", es: "Carpetas favoritas" },
   "收藏当前文件夹": { en: "Favorite current folder", es: "Añadir carpeta actual a favoritos" },
   "收藏文件夹": { en: "Favorite folder", es: "Añadir carpeta a favoritos" },
@@ -32,7 +52,7 @@ export const translations: Record<string, { en: string; es: string }> = {
   "清空全部浏览历史？新标签页和地址栏中的历史推荐也会移除，书签会保留。": { en: "Clear all browsing history? This also removes suggestions on new tabs and in the address bar. Bookmarks will be kept.", es: "¿Borrar todo el historial? También se quitarán las sugerencias de las pestañas nuevas y la barra de direcciones. Se conservarán los marcadores." },
   "无法保存历史记录的更改": { en: "Could not save changes to browsing history", es: "No se pudieron guardar los cambios del historial" },
   "显示系统状态栏": { en: "Show system status bar", es: "Mostrar barra de estado" },
-  "在窗口底部显示 CPU、内存和网速。关闭后停止采样。": { en: "Show CPU, memory and network speeds below the workspace. Turn off to stop sampling.", es: "Muestra CPU, memoria y red al pie de la ventana. Al desactivarlo, se detiene el muestreo." },
+  "在窗口底部显示 CPU、内存、系统盘占用、可用的温度数据和网速。关闭后停止采样。": { en: "Show CPU, memory, system drive usage, available temperature readings and network speeds below the workspace. Turn off to stop sampling.", es: "Muestra CPU, memoria, uso del disco del sistema, temperatura disponible y velocidad de red al pie de la ventana. Al desactivarlo, se detiene el muestreo." },
   "内存": { en: "RAM", es: "RAM" },
   "CPU 占用": { en: "CPU usage", es: "Uso de CPU" },
   "内存占用": { en: "Memory usage", es: "Uso de memoria" },
@@ -123,6 +143,12 @@ export const translations: Record<string, { en: string; es: string }> = {
   "磁盘上的文件已更改。当前草稿已保留": { en: "The file changed on disk. Your draft was kept", es: "El archivo cambió en el disco. Se conservó tu borrador" },
   "文件为只读": { en: "The file is read-only", es: "El archivo es de solo lectura" },
   "文件管理": { en: "Files", es: "Archivos" },
+  "编辑路径": { en: "Edit path", es: "Editar ruta" },
+  "{0} 可用，共 {1}": { en: "{0} free of {1}", es: "{0} disponibles de {1}" },
+  "全选": { en: "Select all", es: "Seleccionar todo" },
+  "共 {0} 项": { en: "{0} items", es: "{0} elementos" },
+  "另有 {0} 项": { en: "and {0} more", es: "y {0} más" },
+  "双击打开，右键查看更多操作": { en: "Double-click to open, right-click for more", es: "Doble clic para abrir, clic derecho para más opciones" },
   "本机文件": { en: "Local files", es: "Archivos locales" },
   "浏览器": { en: "Browser", es: "Navegador" },
   "网页标签": { en: "Web tabs", es: "Pestañas web" },
@@ -242,6 +268,24 @@ export const translations: Record<string, { en: string; es: string }> = {
   "请输入 1 到 100 个字符的文件夹名称": { en: "Enter a folder name with 1 to 100 characters", es: "Introduce un nombre de carpeta de entre 1 y 100 caracteres" },
   "书签文件夹不存在": { en: "Bookmark folder not found", es: "No se encontró la carpeta de marcadores" },
   "检查更新": { "en": "Check for updates", "es": "Buscar actualizaciones" },
+  "下载更新": { en: "Download update", es: "Descargar actualización" },
+  "重新下载": { en: "Download again", es: "Volver a descargar" },
+  "下载进度": { en: "Download progress", es: "Progreso de la descarga" },
+  "正在下载 v{0}…": { en: "Downloading v{0}…", es: "Descargando v{0}…" },
+  "已下载并校验 v{0}": { en: "Downloaded and verified v{0}", es: "Se descargó y verificó la versión {0}" },
+  "立即安装": { en: "Install now", es: "Instalar ahora" },
+  "稍后安装": { en: "Install later", es: "Instalar más tarde" },
+  "小助手将退出并安装更新，完成后自动重启。请先保存工作。": { en: "The app will close, install the update and restart automatically. Save your work first.", es: "La aplicación se cerrará, instalará la actualización y se reiniciará automáticamente. Guarda tu trabajo primero." },
+  "小助手将退出并打开安装包。请先保存工作，按系统提示完成安装后重新打开小助手。": { en: "The app will close and open the installer. Save your work first, follow the system prompts, then reopen the app.", es: "La aplicación se cerrará y abrirá el instalador. Guarda tu trabajo, sigue las instrucciones del sistema y vuelve a abrir la aplicación." },
+  "请打开发布页手动下载。": { en: "Open the release page to download manually.", es: "Abre la página de versiones para descargar manualmente." },
+  "下载失败，请检查网络后重试。": { en: "Download failed. Check your connection and try again.", es: "Error de descarga. Comprueba la conexión y vuelve a intentarlo." },
+  "更新包校验失败，请重新下载。": { en: "Update verification failed. Download it again.", es: "No se pudo verificar la actualización. Vuelve a descargarla." },
+  "无法读写更新包，请检查磁盘空间和权限。": { en: "Cannot read or write the update. Check disk space and permissions.", es: "No se puede leer o escribir la actualización. Comprueba el espacio en disco y los permisos." },
+  "更新信息已失效，请重新检查更新。": { en: "Update information expired. Check again.", es: "La información de la actualización caducó. Vuelve a buscar actualizaciones." },
+  "暂时无法退出，请保存工作后重试。": { en: "Cannot quit right now. Save your work and try again.", es: "No se puede salir ahora. Guarda tu trabajo y vuelve a intentarlo." },
+  "无法启动安装程序，请重试或打开发布页手动安装。": { en: "Could not start the installer. Try again or install manually from the release page.", es: "No se pudo iniciar el instalador. Vuelve a intentarlo o instala manualmente desde la página de versiones." },
+  "已成功更新至 v{0}": { en: "Successfully updated to v{0}", es: "Se actualizó a la versión {0} correctamente" },
+  "更新未完成，请重新检查更新。": { en: "Update did not finish. Check for updates again.", es: "La actualización no se completó. Vuelve a buscar actualizaciones." },
   "正在检查更新…": { "en": "Checking for updates…", "es": "Buscando actualizaciones…" },
   "发现新版本 v{0}": { "en": "Version v{0} is available", "es": "La versión v{0} está disponible" },
   "当前版本无需更新。": { "en": "No update is needed for this version.", "es": "Esta versión no requiere actualización." },
@@ -280,6 +324,12 @@ export const translations: Record<string, { en: string; es: string }> = {
   "连接失败": {"en":"Connection failed","es":"Error de conexión"},
   "已结束": {"en":"Ended","es":"Finalizado"},
   "新建会话": {"en":"New session","es":"Nueva sesión"},
+  "已存连接": { en: "Profiles", es: "Perfiles" },
+  "打开已存连接": { en: "Open a profile", es: "Abrir un perfil" },
+  "搜索会话": { en: "Search sessions", es: "Buscar sesiones" },
+  "搜索已存连接": { en: "Search profiles", es: "Buscar perfiles" },
+  "用当前连接新建会话": { en: "New session with current profile", es: "Nueva sesión con el perfil actual" },
+  "没有匹配的会话或连接": { en: "No matching sessions or connections", es: "No hay sesiones ni conexiones coincidentes" },
   "编辑连接": {"en":"Edit connection","es":"Editar conexión"},
   "清除保存的凭据": {"en":"Forget saved credentials","es":"Borrar credenciales guardadas"},
   "删除连接": {"en":"Delete connection","es":"Eliminar conexión"},
@@ -529,9 +579,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "No items yet",
     "es": "Aún no hay asuntos"
   },
-  "在下方输入框写下第一件事": {
-    "en": "Write your first task below",
-    "es": "Escribe tu primera tarea abajo"
+  "在上方输入框写下第一件事": {
+    "en": "Write your first task above",
+    "es": "Escribe tu primera tarea arriba"
   },
   "随手记下想法、线索或临时信息…": {
     "en": "Jot down an idea or a quick note…",
@@ -1013,9 +1063,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Global while the app is running. Press the recording shortcut again to stop. Click a field, press a key combination, then save. Esc cancels edits.",
     "es": "Funcionan mientras la app está abierta. Pulsa de nuevo el atajo de grabación para detenerla. Haz clic en un campo, pulsa una combinación y guarda. Esc cancela."
   },
-  "组合键需包含 Ctrl、Alt 或 Win/⌘，可再加 Shift。支持字母、数字、F1–F24、方向键等。": {
-    "en": "Use Ctrl, Alt or Win/⌘, optionally with Shift. Letters, numbers, F1–F24 and arrows are supported.",
-    "es": "Usa Ctrl, Alt o Win/⌘, con Shift opcional. Admite letras, números, F1–F24 y flechas."
+  "组合键需包含 Ctrl、Alt、Shift 或 Win/⌘。支持字母、数字、F1–F24、方向键等。Shift + 字母会占用对应的大写输入。": {
+    "en": "Use Ctrl, Alt, Shift or Win/⌘. Letters, numbers, F1–F24 and arrows are supported. Shift + a letter overrides typing that uppercase letter.",
+    "es": "Usa Ctrl, Alt, Shift o Win/⌘. Admite letras, números, F1–F24 y flechas. Shift + letra impide escribir esa mayúscula con Shift."
   },
   "快捷键": {
     "en": " shortcut",
@@ -1271,9 +1321,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Delete this unsaved capture or recording? This cannot be undone.",
     "es": "¿Eliminar esta captura o grabación sin guardar? No se puede deshacer."
   },
-  "请按 Ctrl、Alt 或 Win/⌘ 加字母、数字等组合键": {
-    "en": "Press Ctrl, Alt or Win/⌘ with a letter, number or other key",
-    "es": "Pulsa Ctrl, Alt o Win/⌘ junto con una letra, número u otra tecla"
+  "请按 Ctrl、Alt、Shift 或 Win/⌘ 加字母、数字等组合键": {
+    "en": "Press Ctrl, Alt, Shift or Win/⌘ with a letter, number or other key",
+    "es": "Pulsa Ctrl, Alt, Shift o Win/⌘ junto con una letra, número u otra tecla"
   },
   "保存{0}": {
     "en": "Save {0}",
@@ -2300,9 +2350,9 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Saving shortcuts, please wait",
     "es": "Guardando atajos, espera un momento"
   },
-  "请使用 Ctrl、Alt 或 Win/⌘ 搭配字母、数字、功能键等组合": {
-    "en": "Combine Ctrl, Alt or Win/⌘ with a letter, number or function key",
-    "es": "Combina Ctrl, Alt o Win/⌘ con una letra, un número o una tecla de función"
+  "请使用 Ctrl、Alt、Shift 或 Win/⌘ 搭配字母、数字、功能键等组合": {
+    "en": "Combine Ctrl, Alt, Shift or Win/⌘ with a letter, number or function key",
+    "es": "Combina Ctrl, Alt, Shift o Win/⌘ con una letra, un número o una tecla de función"
   },
   "截图后自动显示识别文字": { "en": "Show recognized text after capture", "es": "Mostrar texto reconocido tras capturar" },
   "截图后自动显示译文": { "en": "Translate and show results after capture", "es": "Traducir y mostrar resultados tras capturar" },
@@ -2802,6 +2852,10 @@ export const translations: Record<string, { en: string; es: string }> = {
   "本地分支": {"en":"Local branches","es":"Ramas locales"},
   "远程跟踪分支": {"en":"Remote-tracking branches","es":"Ramas de seguimiento remoto"},
   "选择分支": {"en":"Choose a branch","es":"Elige una rama"},
+  "搜索分支": {"en":"Search branches","es":"Buscar ramas"},
+  "搜索分支，空格分隔关键词": {"en":"Search branches using space-separated terms","es":"Busca ramas con términos separados por espacios"},
+  "没有匹配的分支": {"en":"No matching branches","es":"No hay ramas que coincidan"},
+  "↑ ↓ 选择，回车切换": {"en":"↑ ↓ to select, Enter to switch","es":"↑ ↓ para elegir, Intro para cambiar"},
   "没有其他可切换的分支": {"en":"No other branches to switch to","es":"No hay otras ramas a las que cambiar"},
   "读取分支失败：{0}": {"en":"Could not load branches: {0}","es":"No se pudieron cargar las ramas: {0}"},
   "切换分支失败：{0}": {"en":"Could not switch branches: {0}","es":"No se pudo cambiar de rama: {0}"},

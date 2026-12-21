@@ -1,0 +1,109 @@
+/* Desktop palette. Capture windows and the terminal renderer keep their own colors. */
+:root {
+  --ink:#202943; --ink-muted:#586782; --ink-subtle:#70809b;
+  --canvas:#f6f8fc; --surface-hover:#f5f7fb; --surface-muted:#eef1f8;
+  --line:#e4e9f3; --line-soft:#edf0f7; --line-strong:#ccd5e7;
+  --accent:#535de0; --accent-strong:#434ecc; --accent-light:#f3f5ff;
+  --accent-selected:#e9edff; --accent-border:#c8cffb; --focus:#6975ef;
+  --cta:#5864e4; --cta-hover:#454fc7; --success:#078664;
+  --nav-bg:#f1f5fd; --nav-text:#485772; --nav-muted:#68748e;
+  --nav-hover:#e6edfc; --nav-selected:#dde4ff; --nav-line:var(--line);
+}
+.primary{background:linear-gradient(#6875f1,var(--cta));box-shadow:0 2px 4px #374bc32b,inset 0 0 0 1px #4450ca33}
+.primary:hover{background:var(--cta-hover)}
+.brand-group .brand{font-size:19px;font-weight:700;white-space:nowrap}
+.brand-group .brand-mark,.brand-group .robot-mark{width:36px;height:36px}
+.about-brand .brand-mark{background:none}
+.mini-orb .robot-mark{width:42px;height:42px}
+.compact-brand .robot-mark{width:22px;height:22px}
+.topbar .window-actions{flex:none;gap:3px}
+.topbar .window-actions svg{width:17px;height:17px}
+.topbar .window-actions :is([data-action=minimize],[data-action=window-maximize],[data-action=hide-to-tray]) svg{width:15px;height:15px}
+.host-picker,.quick-trigger,.favorites-title button,.project-head button,.branch-fetch{
+  display:flex;align-items:center;gap:7px;border:0;background:none;color:var(--ink-muted);border-radius:7px;font-size:13px
+}
+.host-picker{padding:6px;max-width:35%}
+.host-picker:hover,.favorites-title button:hover,.project-head button:hover,.branch-fetch:hover{color:var(--accent);background:var(--accent-light)}
+.host-picker span,.quick-trigger span,.quick-list small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.host-picker svg,.quick-trigger svg,.branch-fetch svg{flex:none}
+.host-picker svg:last-child{width:14px}
+.quick-trigger{margin-inline:auto;width:min(290px,30vw);min-width:0;height:32px;background:var(--canvas);border:1px solid var(--line);padding:0 9px;color:var(--ink-subtle)}
+.quick-trigger svg{height:16px;width:16px}
+.quick-trigger kbd{font:11px/18px "Segoe UI",sans-serif;padding:0 5px;background:var(--surface);border-radius:5px;border:1px solid var(--line);margin-left:auto;white-space:nowrap}
+.quick-content{padding:15px}
+.quick-content .search-field input{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:0 12px 0 36px;width:100%;height:38px}
+.quick-list{max-height:50vh;overflow:auto;scrollbar-width:thin}
+.quick-content .search-field+.quick-list{margin-top:12px}
+.quick-list :is(button,label){display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;background:none;color:inherit;cursor:pointer;border-radius:8px;text-align:left}
+.quick-list :is(button,label):hover,.quick-list .active{background:var(--accent-selected);color:var(--accent-strong)}
+.quick-list small{margin-left:auto;color:var(--ink-subtle);max-width:50%}
+.quick-list span{overflow-wrap:anywhere}
+.quick-list svg{flex:none}
+.quick-content p{color:var(--ink-muted);margin:0 0 10px}
+.branch-context{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.branch-fetch{padding:5px;flex:none;color:var(--accent)}
+.branch-fetch[aria-busy] svg{animation:fetch-spin 1s linear infinite}
+@keyframes fetch-spin{to{transform:rotate(360deg)}}
+.branch-results [role=option][aria-disabled=true]{opacity:1;color:var(--ink-subtle);pointer-events:auto;cursor:default;background:none}
+.branch-results [role=option] small{flex:none;font-size:11px;color:var(--ink-muted);background:var(--surface-muted);padding:2px 6px;border-radius:5px}
+.branch-results bdi{min-width:0}
+.project-branch-dialog .entry-form input{background:var(--surface);color:var(--ink)}
+.main-content .document-cover{height:auto;min-height:42px;margin:20px var(--gutter) 0;padding:0;background:none;border:0;flex-direction:row;align-items:center;justify-content:space-between}
+.document-cover h1,.project-title h1{font-size:24px;margin:0;line-height:36px}
+.document-calendar{margin-right:auto;margin-left:10px}
+.document-tabs{padding:3px;background:var(--canvas);border-radius:10px;gap:2px}
+.document-tabs .document-tab{padding:6px 15px;border-radius:7px;font-size:var(--text-control);color:var(--ink-muted)}
+.document-tabs .selected{color:var(--accent);background:var(--surface);box-shadow:var(--shadow-switch)}
+.document-tabs .selected::after{display:none}
+.main-content .todo-composer{margin:0 0 16px;box-shadow:none;background:var(--nav-bg);border-color:var(--line)}
+.main-content .document-page .todo-composer textarea{background:transparent}
+.project-popover{max-height:calc(100vh - 48px);overflow:auto}
+.main-content .tool-launchers{grid-template-columns:repeat(auto-fit,minmax(min(222px,100%),1fr));gap:15px}
+.main-content .tool-launcher{border-radius:14px;box-shadow:none;min-height:110px}
+.main-content .tool-launcher:hover{transform:translateY(-1px)}
+.main-content .terminal-workspace .term-nav{background:var(--canvas);border-color:var(--line)}
+.terminal-workspace .term-profile-row.selected{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line),0 2px 5px #192b5b0c}
+.terminal-workspace .term-profile-row.selected .term-profile-glyph{background:var(--accent-light);color:var(--accent)}
+.term-main.dark{--term-bg:#151b2c;--term-bar:#1c2438;--term-edge:#303952;--term-muted:#a4b4ce;--term-accent:#93b6ff}
+.term-footer .term-count svg{vertical-align:-3px;margin-right:5px}
+.term-git-strip strong{font-family:"Cascadia Mono",Consolas,monospace}
+@container (min-width:761px){.main-content .terminal-workspace .term-nav{width:clamp(200px,21cqi,246px)}}
+@container (max-width:580px){
+  .document-cover .document-calendar{display:none}
+  .document-cover h1,.project-title h1{font-size:19px}
+  .document-tabs .document-tab{padding-inline:9px}
+}
+@media(max-width:990px){
+  .quick-trigger kbd{display:none}.host-picker{max-width:40%}.sidebar-metrics{gap:9px;padding-inline:10px}
+  .sidebar:not(.is-collapsed)~.sidebar-status [data-metric=temperature] span{display:none}
+}
+@media(max-width:880px){.quick-trigger span{display:none}.quick-trigger{width:32px;min-width:32px;padding:0;justify-content:center}.host-picker{max-width:65%}}
+@media(max-width:660px){.host-picker span,.host-picker svg:last-child,.sidebar-metrics [data-metric=temperature]{display:none}.host-picker{padding:2px}.topbar .window-actions{gap:0}}
+@media(max-height:580px){.sidebar{padding-top:6px}.sidebar-button{min-height:34px}.main-content .document-cover{margin-top:7px}}
+:root.night {
+  --ink:#e4e9fa;--ink-muted:#b6c0d9;--ink-subtle:#9ba8c5;
+  --accent:#a4acff;--accent-strong:#c2c9ff;--accent-border:#444e80;--accent-selected:#303858;--accent-light:#282f50;
+  --surface:#192034;--canvas:#202940;--surface-muted:#303956;--surface-hover:#25304b;
+  --line:#343f59;--line-soft:#2b354f;--line-strong:#475378;--nav-bg:#141b2c;--nav-text:#b3bfde;
+  --nav-muted:#a2afce;--nav-hover:#242f49;--nav-selected:#2d385b;--success:#75d9be
+}
+.night :is(.shell,dialog){color-scheme:dark}
+.night .robot-mark{fill:#9ea7ff}
+.night .project-symbol .robot-mark{fill:#555dec}
+.night .favorite-card{
+  color:var(--ink);background:linear-gradient(115deg,color-mix(in srgb,var(--hue) 30%,var(--surface)),var(--canvas));
+  --rim:color-mix(in srgb,var(--hue) 45%,var(--surface))
+}
+.night .card-waves{opacity:.42}
+.night .favorite-heading .row-menu,.night .favorite-info time{color:var(--ink-muted)}
+.night .favorite-card .project-branch{color:var(--ink);border-color:#ffffff26;background:#12193370}
+.night .favorite-card :is(.row-menu,.project-branch):hover{background:#ffffff1c}
+.night :is(.select-settings select,.capture-settings,.capture-directory input:focus,.json-settings-dialog textarea,.tool-field select,.tool-output,.computer-form input,.computer-form select,.todo-edit-tools input,.project-git-status-dialog textarea,.orbit){background:var(--surface);color:var(--ink)}
+.night .apps-navigation button[aria-pressed=true]:not(.tool-launcher),.night :is(.json-settings-actions button,.json-settings-dialog button,.empty-icon){background:var(--accent-selected);color:var(--accent-strong)}
+.night :is(.entry-form input,.project-git-dialog textarea,.project-git-changes,.settings-card,.todo-composer textarea,.term-nav input[type=search],.term-list-switch button[aria-pressed=true],.term-profile-row,.terminal-workspace,.term-panel,.terminal-dialog,.note-card,.todo-row,.entry-popover){background:var(--surface);color:var(--ink);border-color:var(--line)}
+.night :is(.term-list-switch,.term-nav,.term-profile-row:hover,.settings-nav,.aiw-nav,.workspace-secondary){background:var(--canvas);color:var(--ink-muted)}
+.night :is(.term-list-switch button,.term-profile-name,.term-group-label,.term-profile-row small,.about-details dd){color:var(--ink-muted)}
+.night .branch-group-title{background:var(--branch-bg)}
+.night .branch-group-title span{background:#fff}
+.night .project-branch-dialog .branch-group-title{color:var(--branch-ink)}
+.night .project-branch-dialog .branch-group-title svg{color:inherit}
