@@ -1,7 +1,7 @@
 {
   "name": "my-assistant",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.6",
   "type": "module",
   "scripts": {
     "predev": "node scripts/prepare-ocr.mjs",

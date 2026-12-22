@@ -247,6 +247,7 @@ fn schema_version(conn: &Connection) -> Result<i64, String> {
 fn needs_schema_update(conn: &Connection, version: i64) -> Result<bool, String> {
     Ok(version != DATABASE_SCHEMA_VERSION
         || !todo_extensions_installed(conn)?
+        || !documents::todo_images::installed(conn)?
         || !documents::todos::tag_schema_installed(conn)?
         || !browser::bookmarks::schema_installed(conn)?)
 }
@@ -278,6 +279,7 @@ fn prepare_database(conn: &mut Connection, data_dir: &Path) -> Result<(), String
     if needs_update {
         initialize_schema(conn)?;
     }
+    documents::todo_images::migrate(conn)?;
     Ok(())
 }
 
@@ -455,6 +457,7 @@ fn initialize_schema(conn: &mut Connection) -> Result<(), String> {
              UPDATE todos SET parent_id=OLD.parent_id WHERE parent_id=OLD.id;
          END;",
     ).map_err(|e| e.to_string())?;
+    documents::todo_images::initialize(&tx)?;
     documents::todos::initialize_tag_schema(&tx)?;
     browser::bookmarks::initialize_schema(&tx)?;
     tx.pragma_update(None, "user_version", DATABASE_SCHEMA_VERSION).map_err(|e| e.to_string())?;
@@ -965,6 +968,7 @@ pub fn run() {
             settings_file::read_settings_file,
             database_backups::backup_database_now,
             database_backups::open_database_backups,
+            database_backups::open_todo_images_folder,
             database_transfer::export_database,
             database_transfer::preview_database_import,
             database_transfer::discard_database_import,

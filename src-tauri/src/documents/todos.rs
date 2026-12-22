@@ -1,3 +1,4 @@
+use super::todo_images;
 use crate::{db, now_ms};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
@@ -9,7 +10,7 @@ use std::{
 use tauri::AppHandle;
 
 const MAX_IMAGES: usize = 4;
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 4096;
 const MAX_IMAGE_PIXELS: u32 = 12_000_000;
@@ -430,25 +431,28 @@ fn save_with_images(
         .map_err(|e| e.to_string())?;
         todo.scheduled_at = time.scheduled_at;
     }
+    let mut writes = todo_images::Writes::default();
+    let mut removed = Vec::new();
     let mut remaining = retained;
     let mut bytes = new_bytes;
     let existing = {
         let mut stmt = tx
-            .prepare("SELECT id, length(png) FROM todo_images WHERE todo_id=?1")
+            .prepare("SELECT id, COALESCE(byte_size,length(png)), file_name FROM todo_images WHERE todo_id=?1")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([todo.id], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, usize>(1)?))
+                Ok((row.get::<_, i64>(0)?, row.get::<_, usize>(1)?, row.get::<_, Option<String>>(2)?))
             })
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?
     };
-    for (image_id, length) in existing {
+    for (image_id, length, file_name) in existing {
         if remaining.remove(&image_id) {
-            bytes += length;
+            bytes = bytes.checked_add(length).ok_or("事项图片大小无效")?;
             check_total_bytes(bytes)?;
         } else {
+            removed.extend(file_name);
             tx.execute(
                 "DELETE FROM todo_images WHERE id=?1 AND todo_id=?2",
                 params![image_id, todo.id],
@@ -462,9 +466,10 @@ fn save_with_images(
     for (position, image) in prepared.into_iter().enumerate() {
         match image {
             PreparedImage::Png(png) => {
+                let file_name = writes.save(&todo_images::directory(&tx)?, &png)?;
                 tx.execute(
-                    "INSERT INTO todo_images(todo_id, position, png) VALUES(?1, ?2, ?3)",
-                    params![todo.id, position, png],
+                    "INSERT INTO todo_images(todo_id, position, png, file_name, byte_size) VALUES(?1, ?2, X'', ?3, ?4)",
+                    params![todo.id, position, file_name, png.len()],
                 )
                 .map_err(|e| e.to_string())?;
                 todo.image_ids.push(tx.last_insert_rowid());
@@ -507,6 +512,8 @@ fn save_with_images(
         todo.tag_ids = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())?;
+    writes.commit();
+    todo_images::remove_unused(conn, &removed);
     Ok(todo)
 }
 
@@ -527,8 +534,14 @@ fn decode_pasted_png(data_url: &str) -> Result<Vec<u8>, String> {
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err("单张事项图片不能超过 8 MB".into());
     }
+    validate_png(&bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn validate_png(bytes: &[u8]) -> Result<(), String> {
+    const INVALID: &str = "事项图片不是有效的 PNG";
     let decoder = png::Decoder::new_with_limits(
-        Cursor::new(&bytes),
+        Cursor::new(bytes),
         png::Limits {
             bytes: 64 * 1024 * 1024,
         },
@@ -549,7 +562,7 @@ fn decode_pasted_png(data_url: &str) -> Result<Vec<u8>, String> {
     let mut pixels = vec![0; output_size];
     reader.next_frame(&mut pixels).map_err(|_| INVALID)?;
     reader.finish().map_err(|_| INVALID)?;
-    Ok(bytes)
+    Ok(())
 }
 
 #[tauri::command]
@@ -564,16 +577,20 @@ pub(crate) async fn read_todo_image(
 }
 
 fn image_url(conn: &Connection, todo_id: i64, image_id: i64) -> Result<String, String> {
-    let blob: Vec<u8> = conn
+    let (name, size, legacy): (Option<String>, usize, Vec<u8>) = conn
         .query_row(
-            "SELECT png FROM todo_images WHERE todo_id=?1 AND id=?2",
+            "SELECT file_name,COALESCE(byte_size,length(png)),png FROM todo_images WHERE todo_id=?1 AND id=?2",
             params![todo_id, image_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(|error| match error {
             rusqlite::Error::QueryReturnedNoRows => "这张事项图片已不存在".into(),
             error => error.to_string(),
         })?;
+    let blob = match name {
+        Some(name) => todo_images::read(&todo_images::directory(conn)?, &name, size)?,
+        None => legacy,
+    };
     Ok(format!("{PNG_PREFIX}{}", STANDARD.encode(blob)))
 }
 
@@ -645,9 +662,20 @@ fn set_todo_parent(tx: &Connection, id: i64, parent_id: Option<i64>) -> Result<(
 
 #[tauri::command]
 pub(crate) fn delete_todo(app: AppHandle, id: i64) -> Result<(), String> {
-    db(&app)?
-        .execute("DELETE FROM todos WHERE id=?1", params![id])
-        .map_err(|e| e.to_string())?;
+    delete_with_images(&mut db(&app)?, id)
+}
+
+fn delete_with_images(conn: &mut Connection, id: i64) -> Result<(), String> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let removed = {
+        let mut stmt = tx.prepare("SELECT file_name FROM todo_images WHERE todo_id=?1 AND file_name IS NOT NULL")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([id], |row| row.get(0)).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<String>, _>>().map_err(|e| e.to_string())?
+    };
+    tx.execute("DELETE FROM todos WHERE id=?1", params![id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    todo_images::remove_unused(conn, &removed);
     Ok(())
 }
 
@@ -718,6 +746,10 @@ mod tests {
         .unwrap();
         let first = task.image_ids[0];
         let second = task.image_ids[1];
+        let dir = todo_images::directory(&conn).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let bytes: usize = conn.query_row("SELECT SUM(length(png)) FROM todo_images", [], |r| r.get(0)).unwrap();
+        assert_eq!(bytes, 0);
         assert!(image_url(&conn, old.id, first).is_err());
         conn.execute("UPDATE todos SET completed=1 WHERE id=?1", [task.id])
             .unwrap();
@@ -752,8 +784,8 @@ mod tests {
         assert!(image_url(&conn, task.id, edited.image_ids[1]).is_ok());
 
         conn.pragma_update(None, "foreign_keys", false).unwrap();
-        conn.execute("DELETE FROM todos WHERE id=?1", [task.id])
-            .unwrap();
+        delete_with_images(&mut conn, task.id).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         assert_eq!(
             conn.query_row("SELECT count(*) FROM todo_images", [], |r| r
                 .get::<_, i64>(0))
@@ -773,8 +805,35 @@ mod tests {
     }
 
     #[test]
+    fn failed_save_rolls_back_files_and_migration_is_recoverable() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(sandbox.path().join("todo.db")).unwrap();
+        initialize_schema(&mut conn).unwrap();
+        let pasted = || ImageInput::Pasted { data_url: example_png() };
+        assert!(save_with_images(&mut conn,None,None,"",vec![pasted()],None,Some(vec![999])).is_err());
+        let dir = todo_images::directory(&conn).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(),0);
+        let saved = insert_todo(&conn, "old").unwrap();
+        let png = decode_pasted_png(&example_png()).unwrap();
+        conn.execute("INSERT INTO todo_images(todo_id,position,png) VALUES (?1,0,?2)",params![saved.id,png]).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::write(&dir,b"occupied").unwrap();
+        assert!(todo_images::migrate(&mut conn).is_err());
+        assert_eq!(image_url(&conn,saved.id,1).unwrap(),example_png());
+        std::fs::remove_file(&dir).unwrap();
+        todo_images::migrate(&mut conn).unwrap();
+        assert_eq!(image_url(&conn,saved.id,1).unwrap(),example_png());
+        let other = save_with_images(&mut conn,None,None,"",vec![pasted()],None,None).unwrap();
+        delete_with_images(&mut conn,saved.id).unwrap();
+        assert_eq!(image_url(&conn,other.id,other.image_ids[0]).unwrap(),example_png());
+        delete_with_images(&mut conn,other.id).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(),0);
+    }
+
+    #[test]
     fn rejected_attachments_leave_saved_text_and_images_unchanged() {
-        let mut conn = Connection::open_in_memory().unwrap();
+        let sandbox = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(sandbox.path().join("todo.db")).unwrap();
         initialize_schema(&mut conn).unwrap();
         let task = save_with_images(
             &mut conn,

@@ -511,7 +511,7 @@ function settingsSectionContent() {
     case 'ai': return ai.settingsView();
     case 'terminal': return terminal.settingsView();
     case 'advanced': return `<div class="settings-card json-settings-card"><div><strong>${h('设置文件（JSON）')}</strong><p>${h('可直接编辑 settings.json，修正后重新加载即可生效。')}</p>${settingsFile ? `<p class="json-path">${esc(settingsFile.path)}</p>` : ''}</div><div class="json-settings-actions"><button data-action="edit-settings-json">${h('编辑 JSON')}</button><button data-action="open-settings-external">${h('外部编辑器打开')}</button><button data-action="reveal-settings-json">${h('打开文件夹')}</button><button data-action="reload-settings-json" ${reloadingSettings ? 'disabled' : ''}>${h('重新加载')}</button></div></div>
-    <div class="settings-card json-settings-card"><div><strong>${h('数据备份与迁移')}</strong><p>${h('导出或恢复事项、图片、笔记等数据库内容。设置文件和系统凭据另行保存。')}</p></div><div class="json-settings-actions"><button type="button" data-action="export-database" ${transferringDatabase ? 'disabled' : ''}>${h('导出数据')}</button><button type="button" data-action="import-database" ${transferringDatabase ? 'disabled' : ''}>${h('导入数据')}</button><button type="button" data-action="backup-database">${h('立即备份')}</button><button type="button" data-action="open-database-backups">${h('打开备份文件夹')}</button></div></div>
+    <div class="settings-card json-settings-card"><div><strong>${h('数据备份与迁移')}</strong><p>${h('事项图片以 PNG 保存在本地 todo-images 文件夹。导出的 ZIP 包含数据库和图片，可直接导入。设置文件和系统凭据另行保存。')}</p></div><div class="json-settings-actions"><button type="button" data-action="export-database" ${transferringDatabase ? 'disabled' : ''}>${h('导出数据')}</button><button type="button" data-action="import-database" ${transferringDatabase ? 'disabled' : ''}>${h('导入数据')}</button><button type="button" data-action="backup-database">${h('立即备份')}</button><button type="button" data-action="open-database-backups">${h('打开备份文件夹')}</button><button type="button" data-action="open-todo-images">${h('打开图片文件夹')}</button></div></div>
     <div class="settings-card reset-settings"><div><strong>${h('恢复默认设置')}</strong><p>${h('恢复窗口、语言、事项日期显示、功能显示和截图录屏偏好，保留业务数据与 AI 配置。')}</p></div><button type="button" class="open-button" data-action="reset-settings" ${resettingSettings ? 'disabled' : ''}>${h('恢复默认')}</button></div>`;
     case 'about': return about.view(appVersion);
   }
@@ -737,13 +737,12 @@ async function transferDatabase(action: 'export' | 'import') {
   transferringDatabase = true;
   render();
   try {
-    const name = tr('SQLite 数据库');
     if (action === 'export') {
       const path = await pickSave({
         purpose: 'database-export',
         title: tr('导出数据'),
-        filters: [{ name, extensions: ['sqlite3'] }],
-        defaultPath: `desktop-assistant-${Date.now()}.sqlite3`,
+        filters: [{ name: tr('小助手备份（ZIP）'), extensions: ['zip'] }],
+        defaultPath: `desktop-assistant-${Date.now()}.zip`,
       });
       if (path) {
         await tasks.run(tr('导出数据'), path, () => invoke('export_database', { path }));
@@ -752,7 +751,10 @@ async function transferDatabase(action: 'export' | 'import') {
       return;
     }
 
-    const path = await pickOpen({ purpose: 'database-import', title: tr('导入数据'), filters: [{ name, extensions: ['sqlite3', 'db'] }] });
+    const path = await pickOpen({
+      purpose: 'database-import', title: tr('导入数据'),
+      filters: [{ name: tr('小助手备份'), extensions: ['zip', 'sqlite3', 'db'] }],
+    });
     if (!path) return;
     const preview = await invoke<{ token: string; todos: number; notes: number; images: number }>('preview_database_import', { path });
     const accepted = await confirmDialog(
@@ -934,6 +936,7 @@ async function runAction(action: string, button: HTMLElement) {
       try { await invoke('backup_database_now'); toast(tr('已备份数据库')); }
       finally { button.removeAttribute('disabled'); }
       break;
+    case 'open-todo-images': await invoke('open_todo_images_folder'); break;
     case 'open-database-backups': await invoke('open_database_backups'); break;
     case 'export-database': await transferDatabase('export'); break;
     case 'import-database': await transferDatabase('import'); break;

@@ -1,3 +1,4 @@
+use crate::documents::todo_images;
 use rusqlite::Connection;
 use std::{
     fs,
@@ -52,9 +53,21 @@ pub(super) fn temporary_snapshot(
 
 pub(super) fn write_snapshot(conn: &Connection, path: &Path) -> Result<(), String> {
     let parent = path.parent().ok_or("无法确定数据库导出目录")?;
-    temporary_snapshot(conn, parent)?
+    let snapshot = temporary_snapshot(conn, parent)?;
+    // Local backups share an independent pool of immutable PNGs. A task deletion
+    // must not invalidate a previous snapshot or duplicate every image on startup.
+    let copy = Connection::open(&snapshot).map_err(|e| e.to_string())?;
+    let images = todo_images::copy_referenced(
+        &copy,
+        &todo_images::directory(conn)?,
+        &parent.join(todo_images::DIRECTORY),
+    )?;
+    drop(copy);
+    snapshot
         .persist_noclobber(path)
-        .map_err(|e| format!("无法保存数据库备份：{e}"))
+        .map_err(|e| format!("无法保存数据库备份：{e}"))?;
+    images.commit();
+    Ok(())
 }
 
 pub(super) fn prune_startup_backups(dir: &Path) -> std::io::Result<()> {
@@ -100,6 +113,16 @@ pub(crate) async fn backup_database_now(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn open_database_backups(app: AppHandle) -> Result<(), String> {
     let dir = directory(&app.path().app_data_dir().map_err(|e| e.to_string())?)?;
+    open_folder(dir)
+}
+
+#[tauri::command]
+pub(crate) fn open_todo_images_folder(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    open_folder(dir.join(todo_images::DIRECTORY))
+}
+
+fn open_folder(dir: PathBuf) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     #[cfg(windows)]
     let command = "explorer.exe";

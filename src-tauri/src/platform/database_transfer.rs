@@ -1,9 +1,14 @@
-use crate::{database_backups, initialize_schema, schema_version};
+use crate::{
+    database_backups,
+    documents::{todo_images, todos::validate_png},
+    initialize_schema, schema_version,
+};
 use rusqlite::{
     backup::{Backup, StepResult},
     Connection, OpenFlags,
 };
 use serde::Serialize;
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -13,7 +18,9 @@ use std::{
 use tauri::{AppHandle, Manager};
 use tempfile::TempPath;
 use uuid::Uuid;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
+const ZIP_DATABASE: &str = "assistant.sqlite3";
 const PENDING_FILE: &str = "assistant.pending-import.sqlite3";
 
 #[derive(Default)]
@@ -25,6 +32,7 @@ pub(crate) struct DatabaseTransfer {
 struct ImportDraft {
     token: Uuid,
     snapshot: TempPath,
+    staging: tempfile::TempDir,
 }
 
 #[derive(Serialize)]
@@ -84,16 +92,113 @@ fn verify_source(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+fn export_zip(conn: &Connection, path: &Path) -> Result<(), String> {
+    let parent = path.parent().ok_or("无法确定数据库导出目录")?;
+    let snapshot = database_backups::temporary_snapshot(conn, parent)?;
+    let copy = open_source(&snapshot)?;
+    let temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut zip = ZipWriter::new(BufWriter::new(temp.as_file()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut database = fs::File::open(&snapshot).map_err(|e| e.to_string())?;
+    let size = database.metadata().map_err(|e| e.to_string())?.len();
+    zip.start_file(
+        ZIP_DATABASE,
+        options.large_file(size >= u64::from(u32::MAX)),
+    )
+    .map_err(|e| e.to_string())?;
+    io::copy(&mut database, &mut zip).map_err(|e| e.to_string())?;
+    let dir = todo_images::directory(conn)?;
+    for (name, size) in todo_images::references(&copy)? {
+        let png = todo_images::read(&dir, &name, size)?;
+        zip.start_file(format!("{}/{name}", todo_images::DIRECTORY), options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(&png).map_err(|e| e.to_string())?;
+    }
+    zip.finish()
+        .map_err(|e| e.to_string())?
+        .into_inner()
+        .map_err(|e| e.to_string())?
+        .sync_all()
+        .map_err(|e| e.to_string())?;
+    temp.persist_noclobber(path)
+        .map_err(|e| format!("无法保存数据备份：{e}"))?;
+    Ok(())
+}
+
+// Only read the fixed database entry and the exact PNGs referenced by that database.
+// Never use archive-supplied paths as filesystem destinations.
+type Archive = ZipArchive<BufReader<fs::File>>;
+
+fn unpack_database(path: &Path, dir: &Path) -> Result<(TempPath, Archive), String> {
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    {
+        let entry = archive
+            .by_name(ZIP_DATABASE)
+            .map_err(|_| "压缩包中没有小助手数据库")?;
+        let size = entry.size();
+        if size > length || entry.compression() != CompressionMethod::Stored {
+            return Err("备份中的数据库格式无效".into());
+        }
+        let n = io::copy(&mut entry.take(size.saturating_add(1)), &mut temp)
+            .map_err(|e| e.to_string())?;
+        if n != size {
+            return Err("备份中的数据库大小不符".into());
+        }
+    }
+    Ok((temp.into_temp_path(), archive))
+}
+
 fn make_draft(path: &Path, data_dir: &Path) -> Result<(ImportDraft, ImportPreview), String> {
-    let source = open_source(path)?;
-    verify_source(&source)?;
-    let snapshot = database_backups::temporary_snapshot(&source, data_dir)?;
+    let staging = tempfile::tempdir_in(data_dir).map_err(|e| e.to_string())?;
+    let (snapshot, mut zip) = if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        let (snapshot, archive) = unpack_database(path, staging.path())?;
+        verify_source(&open_source(&snapshot)?)?;
+        (snapshot, Some(archive))
+    } else {
+        let source = open_source(path)?;
+        verify_source(&source)?;
+        (
+            database_backups::temporary_snapshot(&source, staging.path())?,
+            None,
+        )
+    };
     let mut candidate = Connection::open(&snapshot).map_err(|e| e.to_string())?;
     candidate
         .pragma_update(None, "trusted_schema", false)
         .map_err(|e| e.to_string())?;
     initialize_schema(&mut candidate)?;
     verify_source(&candidate)?;
+    let mut staged = todo_images::Writes::default();
+    let images_dir = staging.path().join(todo_images::DIRECTORY);
+    for (name, size) in todo_images::references(&candidate)? {
+        let png = if let Some(zip) = &mut zip {
+            let mut bytes = Vec::with_capacity(size);
+            let entry = zip
+                .by_name(&format!("{}/{name}", todo_images::DIRECTORY))
+                .map_err(|_| format!("备份缺少事项图片：{name}"))?;
+            entry
+                .take(size as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            if bytes.len() != size || todo_images::name_for(&bytes) != name {
+                return Err(format!("备份中的事项图片校验失败：{name}"));
+            }
+            bytes
+        } else {
+            let parent = path.parent().ok_or("无法确定备份目录")?;
+            todo_images::read(&parent.join(todo_images::DIRECTORY), &name, size)?
+        };
+        validate_png(&png)?;
+        staged.save(&images_dir, &png)?;
+    }
+    staged.commit();
+    todo_images::migrate(&mut candidate)?;
     let (todos, notes, images) = candidate.query_row(
         "SELECT (SELECT count(id) FROM todos), (SELECT count(id) FROM notes), (SELECT count(id) FROM todo_images)",
         [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -101,7 +206,11 @@ fn make_draft(path: &Path, data_dir: &Path) -> Result<(ImportDraft, ImportPrevie
     drop(candidate);
     let token = Uuid::new_v4();
     Ok((
-        ImportDraft { token, snapshot },
+        ImportDraft {
+            token,
+            snapshot,
+            staging,
+        },
         ImportPreview {
             token: token.to_string(),
             todos,
@@ -109,6 +218,25 @@ fn make_draft(path: &Path, data_dir: &Path) -> Result<(ImportDraft, ImportPrevie
             images,
         },
     ))
+}
+
+fn stage_pending(draft: ImportDraft, data_dir: &Path) -> Result<(), String> {
+    // The pending database becomes visible only after every picture is durable.
+    // Its source is archived in this same backup pool on the next launch.
+    let dir = database_backups::directory(data_dir)?;
+    let source = open_source(&draft.snapshot)?;
+    let images = todo_images::copy_referenced(
+        &source,
+        &draft.staging.path().join(todo_images::DIRECTORY),
+        &dir.join(todo_images::DIRECTORY),
+    )?;
+    drop(source);
+    draft
+        .snapshot
+        .persist_noclobber(data_dir.join(PENDING_FILE))
+        .map_err(|e| e.to_string())?;
+    images.commit();
+    Ok(())
 }
 
 fn restore_pending(conn: &mut Connection, data_dir: &Path) -> Result<bool, String> {
@@ -131,11 +259,26 @@ fn restore_pending(conn: &mut Connection, data_dir: &Path) -> Result<bool, Strin
         let source = open_source(&archived)?;
         verify_source(&source)?;
         database_backups::snapshot(conn, data_dir, "before-import")?;
+        let previous: Vec<_> = todo_images::references(conn)?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let images = todo_images::copy_referenced(
+            &source,
+            &dir.join(todo_images::DIRECTORY),
+            &data_dir.join(todo_images::DIRECTORY),
+        )?;
         let backup = Backup::new(&source, conn).map_err(|e| e.to_string())?;
-        match backup.step(-1).map_err(|e| e.to_string())? {
-            StepResult::Done => Ok(true),
-            _ => Err("无法完成导入，数据库可能正在使用。".into()),
+        if !matches!(
+            backup.step(-1).map_err(|e| e.to_string())?,
+            StepResult::Done
+        ) {
+            return Err("无法完成导入，数据库可能正在使用。".into());
         }
+        drop(backup);
+        images.commit();
+        todo_images::remove_unused(conn, &previous);
+        Ok(true)
     })();
     restore.map_err(|error: String| format!("{error}（导入副本：{}）", archived.display()))
 }
@@ -159,15 +302,13 @@ pub(crate) async fn export_database(app: AppHandle, path: PathBuf) -> Result<(),
         || !path
             .extension()
             .and_then(|suffix| suffix.to_str())
-            .is_some_and(|suffix| suffix.eq_ignore_ascii_case("sqlite3"))
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case("zip"))
     {
-        return Err("导出文件必须使用 .sqlite3 扩展名。".into());
+        return Err("导出文件必须使用 .zip 扩展名。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        database_backups::write_snapshot(&crate::db(&app)?, &path)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || export_zip(&crate::db(&app)?, &path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -218,10 +359,10 @@ pub(crate) async fn queue_database_import(app: AppHandle, token: String) -> Resu
         slot.take().ok_or("导入预览已失效，请重新选择文件。")?
     };
     crate::stop_for_exit(&app).await?;
-    draft
-        .snapshot
-        .persist_noclobber(pending)
-        .map_err(|e| e.to_string())?;
+    let dir = profile_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || stage_pending(draft, &dir))
+        .await
+        .map_err(|e| e.to_string())??;
     app.exit(0);
     Ok(())
 }
@@ -255,38 +396,80 @@ mod tests {
             .unwrap()
     }
 
+    fn test_png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&[10, 20, 30, 255]).unwrap();
+            writer.finish().unwrap();
+        }
+        bytes
+    }
+
     #[test]
     fn export_and_import_keep_attachments_and_original_database() {
         let sandbox = tempfile::tempdir().unwrap();
         let data_dir = sandbox.path().join("desktop");
         fs::create_dir(&data_dir).unwrap();
         let mut current = new_database(&data_dir.join("assistant.db"), "local");
-        let source = new_database(&sandbox.path().join("source.db"), "exported");
+        let mut source = new_database(&sandbox.path().join("source.db"), "exported");
+        let png = test_png();
         source
             .execute(
-                "INSERT INTO todo_images(todo_id,position,png) VALUES (1,0,X'010203')",
-                [],
+                "INSERT INTO todo_images(todo_id,position,png) VALUES (1,0,?1)",
+                [&png],
             )
             .unwrap();
-        let exported = sandbox.path().join("export.sqlite3");
-        database_backups::write_snapshot(&source, &exported).unwrap();
-        assert!(database_backups::write_snapshot(&current, &exported).is_err());
+        let legacy = sandbox.path().join("old.sqlite3");
+        database_backups::write_snapshot(&source, &legacy).unwrap();
+        let (old, _) = make_draft(&legacy, &data_dir).unwrap();
+        assert!(old
+            .staging
+            .path()
+            .join(todo_images::DIRECTORY)
+            .join(todo_images::name_for(&png))
+            .is_file());
+        drop(old);
+        todo_images::migrate(&mut source).unwrap();
+        let exported = sandbox.path().join("export.zip");
+        export_zip(&source, &exported).unwrap();
+        assert!(export_zip(&current, &exported).is_err());
+        fs::remove_file(
+            todo_images::directory(&source)
+                .unwrap()
+                .join(todo_images::name_for(&png)),
+        )
+        .unwrap();
+        assert!(!data_dir.join(todo_images::DIRECTORY).exists());
 
         let (draft, preview) = make_draft(&exported, &data_dir).unwrap();
         assert_eq!((preview.todos, preview.notes, preview.images), (1, 0, 1));
         assert_eq!(todo(&current), "local");
-        draft
-            .snapshot
-            .persist_noclobber(data_dir.join(PENDING_FILE))
-            .unwrap();
+        stage_pending(draft, &data_dir).unwrap();
         assert!(restore_pending(&mut current, &data_dir).unwrap());
         assert_eq!(todo(&current), "exported");
-        let png: Vec<u8> = current
-            .query_row("SELECT png FROM todo_images WHERE todo_id=1", [], |row| {
-                row.get(0)
-            })
+        let (name, len): (String, i64) = current
+            .query_row(
+                "SELECT file_name, length(png) FROM todo_images WHERE todo_id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .unwrap();
-        assert_eq!(png, [1, 2, 3]);
+        assert_eq!(len, 0);
+        let live = data_dir.join(todo_images::DIRECTORY).join(&name);
+        assert_eq!(fs::read(&live).unwrap(), png);
+        let local = database_backups::snapshot(&current, &data_dir, "manual").unwrap();
+        fs::remove_file(&live).unwrap();
+        let (copy, _) = make_draft(&local, &data_dir).unwrap();
+        assert_eq!(
+            fs::read(copy.staging.path().join(todo_images::DIRECTORY).join(&name)).unwrap(),
+            png
+        );
+        let broken = sandbox.path().join("broken.zip");
+        assert!(export_zip(&current, &broken).is_err());
+        assert!(!broken.exists());
 
         let backup = fs::read_dir(database_backups::directory(&data_dir).unwrap())
             .unwrap()
@@ -304,6 +487,41 @@ mod tests {
             .unwrap();
         assert!(!restore_pending(&mut current, &data_dir).unwrap());
         assert_eq!(todo(&current), "after import");
+    }
+
+    #[test]
+    fn incomplete_archives_and_external_image_paths_are_rejected_before_import() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let dir = sandbox.path();
+        let source = new_database(&dir.join("source.db"), "incoming");
+        let png = test_png();
+        let name = todo_images::name_for(&png);
+        source.execute(
+            "INSERT INTO todo_images(todo_id,position,png,file_name,byte_size) VALUES (1,0,X'',?1,?2)",
+            rusqlite::params![name, png.len()],
+        ).unwrap();
+        let path = dir.join("invalid.zip");
+        for corrupt in [false, true] {
+            let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
+            let options =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            zip.start_file(ZIP_DATABASE, options).unwrap();
+            zip.write_all(&fs::read(dir.join("source.db")).unwrap())
+                .unwrap();
+            if corrupt {
+                zip.start_file(format!("{}/{name}", todo_images::DIRECTORY), options)
+                    .unwrap();
+                zip.write_all(&vec![0; png.len()]).unwrap();
+            }
+            zip.finish().unwrap();
+            assert!(make_draft(&path, dir).is_err());
+            assert!(!dir.join(PENDING_FILE).exists());
+            assert!(!dir.join(todo_images::DIRECTORY).exists());
+        }
+        source
+            .execute("UPDATE todo_images SET file_name='../outside.png'", [])
+            .unwrap();
+        assert!(make_draft(&dir.join("source.db"), dir).is_err());
     }
 
     #[test]
