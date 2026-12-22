@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { h, t } from '../../shared/i18n';
 import { svgIcon } from '../../shared/icons';
 import { requestMainAi } from '../ai/main-ai';
-import { gitHeadLabel, type GitHead } from './project-git';
+import { fetchUpdates, gitHeadLabel, type GitHead } from './project-git';
 
 type Change = { index: string; worktree: string; path: string };
 type GitStatus = { head: GitHead; upstream: string | null; ahead: number; behind: number; changes: Change[]; indexToken: string | null };
@@ -106,22 +106,25 @@ export function openProjectGitStatus(id: number, name: string, refreshHeads: () 
       throw failure;
     }
   };
-  const run = async (type: 'load' | 'git', progress: string, success: string, action?: () => Promise<void>) => {
+  const run = async (type: 'load' | 'git', progress: string, success: string, action?: () => Promise<string | void>) => {
     if (pending) return;
     pending = type;
     syncButtons();
     error.hidden = true;
     notice.textContent = t(progress);
     let failed = false;
-    try { await action?.(); }
+    notice.classList.add('loading-state');
+    let summary;
+    try { summary = await action?.(); }
     catch (failure) { failed = true; showError(failure); }
     try {
       await loadStatus();
-      notice.textContent = failed ? '' : t(success);
+      notice.textContent = failed ? '' : summary || t(success);
     } catch (failure) {
       if (!failed) showError(failure);
       notice.textContent = '';
     } finally {
+      notice.classList.remove('loading-state');
       pending = null;
       if (dialog.open) syncButtons();
       void refreshHeads();
@@ -139,7 +142,7 @@ export function openProjectGitStatus(id: number, name: string, refreshHeads: () 
   for (const button of [fetch, pull, stage]) {
     const action = button.dataset.update as Update;
     button.addEventListener('click', () => { void run('git', pendingLabels[action], successLabels[action],
-      () => invoke('project_git_update', { id, action })); });
+      () => action === 'fetch' ? fetchUpdates(id) : invoke<void>('project_git_update', { id, action })); });
   }
   message.addEventListener('input', () => {
     if (suggestionToken && suggestionToken !== current?.indexToken) error.hidden = true;
@@ -154,6 +157,7 @@ export function openProjectGitStatus(id: number, name: string, refreshHeads: () 
     aiRequest = request;
     syncButtons();
     error.hidden = true;
+    notice.classList.add('loading-state');
     notice.textContent = t('AI 正在总结暂存改动…');
     try {
       const { diff, truncated } = await invoke<{ diff: string; truncated: boolean }>('project_git_summary_input', { id, expected });
@@ -173,6 +177,7 @@ export function openProjectGitStatus(id: number, name: string, refreshHeads: () 
       if (!request.signal.aborted) { showError(failure); notice.textContent = ''; }
     } finally {
       aiRequest = undefined;
+      notice.classList.remove('loading-state');
       pending = null;
       if (dialog.open) syncButtons();
     }

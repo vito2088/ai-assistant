@@ -97,7 +97,7 @@ export class BrowserBookmarks {
           <option value="top" ${this.position === 'top' ? 'selected' : ''}>${h('浏览器顶部')}</option>
         </select>
       </label>`}
-      <p class="browser-bookmark-message" role="status">${h('正在加载书签…')}</p>
+      <p class="loading-state browser-bookmark-message" role="status">${h('正在加载书签…')}</p>
       <fieldset hidden>
         ${page ? `<form id="browser-bookmark-save"><label>${h('名称')}<input name="title" maxlength="500"></label>
           <p class="browser-bookmark-url" title="${esc(page.url)}">${esc(page.url)}</p></form>` : ''}
@@ -128,7 +128,7 @@ export class BrowserBookmarks {
     const title = dialog.querySelector<HTMLInputElement>('[name="title"]');
     const folderName = dialog.querySelector<HTMLInputElement>('[name="name"]')!;
     const status = dialog.querySelector<HTMLElement>('[role="status"]')!;
-    const setStatus = (message: string) => { status.textContent = message; status.hidden = !message; };
+    const setStatus = (message: string) => { status.classList.remove('loading-state'); status.textContent = message; status.hidden = !message; };
     let library: BookmarkLibrary;
 
     const renderList = () => {

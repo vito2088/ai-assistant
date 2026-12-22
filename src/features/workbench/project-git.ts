@@ -9,6 +9,18 @@ type GitBranchList = { head: GitHead; branches: GitBranch[] };
 export const gitHeadLabel = (head: GitHead) => head.detached ? t('分离 HEAD · {0}', [head.name]) : head.name;
 const gitError = (error: unknown) => t(error instanceof Error ? error.message : String(error));
 
+type FetchResult = { added: number; updated: number; succeeded: boolean; failed: [string, string][] };
+
+export async function fetchUpdates(id: number) {
+  const result = await invoke<FetchResult>('project_git_update', { id, action: 'fetch' });
+  const errors = result.failed.map(([name, reason]) => `${name} · ${t(reason)}`).join(' / ');
+  if (!result.succeeded && !result.added && !result.updated) throw new Error(errors);
+  const summary = result.added || result.updated
+    ? t('远程分支及标签新增 {0} 项，更新 {1} 项', [result.added, result.updated])
+    : t('已获取的远程分支和标签均无变化');
+  return errors ? `${summary} · ${errors}` : summary;
+}
+
 function branchGroups(choices: GitBranch[], query: string) {
   const words = query.toLowerCase().split(/\s+/);
   const groups = [false, true].map(remote => {
@@ -42,7 +54,7 @@ export async function openProjectBranches(
       <div class="branch-context"><p class="project-git-context"></p>
         <button type="button" class="branch-fetch" disabled>${svgIcon('refresh')}${h('获取远程更新')}</button>
       </div>
-      <p class="project-git-status" role="status">${h('正在读取分支…')}</p>
+      <p class="project-git-status loading-state" role="status">${h('正在读取分支…')}</p>
       <div class="branch-picker" hidden>
         <div class="search-field">${svgIcon('search')}<input type="search" role="combobox" aria-label="${h('搜索分支')}" placeholder="${h('搜索分支，空格分隔关键词')}" autocomplete="off" spellcheck="false" aria-expanded="true" aria-autocomplete="list" aria-controls="branch-options"></div>
         <div class="branch-results">
@@ -90,12 +102,14 @@ export async function openProjectBranches(
     list.setAttribute('aria-disabled', 'true');
     dismiss.forEach(button => { button.disabled = true; });
     errorMessage.hidden = true;
+    status.classList.add('loading-state');
     status.textContent = t('正在切换分支…');
     status.hidden = false;
     let head: GitHead | null;
     try {
       head = await invoke<GitHead | null>('switch_project_branch', { id, reference: target.reference });
     } catch (error) {
+      status.classList.remove('loading-state');
       showError('切换分支失败：{0}', error);
       status.hidden = true;
       switching = fetchButton.disabled = search.disabled = submit.disabled = false;
@@ -187,25 +201,31 @@ export async function openProjectBranches(
       search.focus({ preventScroll: true });
     });
     const showStatus = () => {
+      status.classList.remove('loading-state');
       status.hidden = choices.length > 0;
       if (!choices.length) status.textContent = t('没有其他可切换的分支');
     };
     fetchButton.addEventListener('click', async () => {
       if (switching) return;
       switching = search.disabled = fetchButton.disabled = submit.disabled = true;
-      errorMessage.hidden = status.hidden = true;
+      errorMessage.hidden = true;
+      status.hidden = false;
+      status.classList.add('loading-state');
+      status.textContent = t('正在获取远程更新…');
       fetchButton.setAttribute('aria-busy', 'true');
       try {
-        await invoke('project_git_update', { id, action: 'fetch' });
-        await load();
+        status.textContent = await fetchUpdates(id);
+        try { await load(); }
+        catch (error) { showError('读取分支失败：{0}', error); }
         void refreshHeads();
       } catch (error) {
+        status.hidden = true;
         showError('获取远程更新失败：{0}', error);
       } finally {
         switching = search.disabled = fetchButton.disabled = false;
         fetchButton.removeAttribute('aria-busy');
         submit.disabled = active < 0;
-        showStatus();
+        status.classList.remove('loading-state');
         if (dialog.open && !picker.hidden) search.focus();
       }
     });

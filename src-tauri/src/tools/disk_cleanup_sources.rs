@@ -31,6 +31,7 @@ pub(super) enum Category {
     CodexLogs,
     ClaudeCodeCache,
     ClaudeCodeLogs,
+    LargeFiles,
 }
 
 impl Category {
@@ -40,12 +41,36 @@ impl Category {
                 Duration::from_secs(24 * 60 * 60)
             }
             Self::CodexLogs | Self::ClaudeCodeLogs => Duration::from_secs(7 * 24 * 60 * 60),
-            Self::Chrome | Self::Edge => Duration::ZERO,
+            Self::Chrome | Self::Edge | Self::LargeFiles => Duration::ZERO,
         }
     }
 
     pub(super) fn eligible(self, path: &Path) -> bool {
         match self {
+            Self::LargeFiles => path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "zip"
+                        | "7z"
+                        | "rar"
+                        | "tar"
+                        | "gz"
+                        | "xz"
+                        | "bz2"
+                        | "iso"
+                        | "msi"
+                        | "msix"
+                        | "mp4"
+                        | "mkv"
+                        | "mov"
+                        | "avi"
+                        | "wmv"
+                        | "webm"
+                        | "m4v"
+                        | "flv"
+                        | "m2ts"
+                )
+            }),
             Self::Temporary => path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
                 ext.eq_ignore_ascii_case("tmp") || ext.eq_ignore_ascii_case("temp")
             }),
@@ -90,14 +115,16 @@ pub(super) enum Scope {
     Local,
     Roaming,
     Home,
+    Drive(u8),
 }
 
 impl Scope {
-    pub(super) fn path_prefix(self) -> &'static str {
+    pub(super) fn path_prefix(self) -> String {
         match self {
-            Self::Local => "",
-            Self::Roaming => "%APPDATA%\\",
-            Self::Home => "%USERPROFILE%\\",
+            Self::Drive(letter) => format!("{}:\\", letter as char),
+            Self::Local => "".into(),
+            Self::Roaming => "%APPDATA%\\".into(),
+            Self::Home => "%USERPROFILE%\\".into(),
         }
     }
 }
@@ -109,6 +136,10 @@ pub(super) struct Source {
 
 pub(super) fn discover(scope: Scope, root: &Path, unreadable: &mut usize) -> Vec<Source> {
     match scope {
+        Scope::Drive(_) => vec![Source {
+            relative: PathBuf::new(),
+            category: Category::LargeFiles,
+        }],
         Scope::Local => local_sources(root, unreadable),
         Scope::Roaming => codex_caches(Path::new("Codex")),
         Scope::Home => [

@@ -5,6 +5,7 @@ import './disk-cleanup.css';
 
 type Drive = { id: string; system: boolean; totalBytes: number; freeBytes: number; recycleBytes: number | null };
 const categoryLabels = {
+  largeFiles: '大文件',
   temporary: '用户临时文件',
   chrome: 'Chrome 缓存',
   edge: 'Edge 缓存',
@@ -39,6 +40,7 @@ function size(bytes: number) {
 export class DiskCleanup {
   private drives: Drive[] = [];
   private driveId = '';
+  private largeFiles = false;
   private loadingDrives = false;
   private request: string | null = null;
   private scan: ScanResult | null = null;
@@ -156,16 +158,17 @@ export class DiskCleanup {
     }
   }
 
-  private async startScan() {
+  private async startScan(largeFiles = false) {
     if (!this.driveId || this.working || (this.request && !this.scan)) return;
     this.clearScan();
     this.result = null;
     this.error = '';
+    this.largeFiles = largeFiles;
     const request = crypto.randomUUID();
     this.request = request;
     this.changed();
     try {
-      const scan = await invoke<ScanResult>('disk_cleanup_scan', { drive: this.driveId, request });
+      const scan = await invoke<ScanResult>('disk_cleanup_scan', { drive: this.driveId, request, largeFiles });
       if (this.request === request) this.scan = scan;
     } catch (error) {
       if (this.request === request) {
@@ -186,7 +189,8 @@ export class DiskCleanup {
     try {
       const selectedCategories = new Set(this.scan.files.filter(file => this.selected.has(file.id)).map(file => t(categoryLabels[file.category])));
       const labels = new Intl.ListFormat(getLocale()).format([...selectedCategories]);
-      const accepted = await confirm(t('{0}。{1}。所选文件将永久删除，无法从回收站恢复。', [labels, this.selectionText()]), {
+      const review = this.largeFiles ? this.scan.files.filter(file => this.selected.has(file.id)).map(file => file.path).join('\n') : '';
+      const accepted = await confirm(t('{0}。{1}。所选文件将永久删除，无法从回收站恢复。', [labels, this.selectionText()]) + (review ? `\n\n${review}` : ''), {
         title: t('清理选中的文件？'),
         kind: 'warning',
         okLabel: t('永久删除'),
@@ -215,6 +219,7 @@ export class DiskCleanup {
   async action(action: string, button: HTMLElement) {
     switch (action) {
       case 'tool-disk-reload': await this.open(); break;
+      case 'tool-disk-large': await this.startScan(true); break;
       case 'tool-disk-scan': await this.startScan(); break;
       case 'tool-disk-cancel': this.clearScan(); this.changed(); break;
       case 'tool-disk-remove': await this.remove(); break;
@@ -282,10 +287,10 @@ export class DiskCleanup {
     return `<p class="disk-cleanup-caption">${count ? h('{0} 个文件，估算 {1}', [count, size(bytes)]) : h('此盘没有符合条件的可清理文件')}</p>
       ${scan.truncated ? `<p class="disk-cleanup-caption">${h('每类最多列出体积最大的 5,000 个文件。清理后可再次扫描。')}</p>` : ''}
       ${scan.unreadable ? `<p class="disk-cleanup-caption">${h('扫描时有 {0} 个文件或目录无法读取。', [scan.unreadable])}</p>` : ''}
-      ${count ? `<ul class="disk-cleanup-categories" aria-label="${h('清理类别')}">${categories}</ul>
+      ${count ? `${this.largeFiles ? `<p class="disk-review">${h('大文件可能包含个人资料，请逐项核对。删除后无法恢复。')}</p>` : `<ul class="disk-cleanup-categories" aria-label="${h('清理类别')}">${categories}</ul>
       <div class="disk-cleanup-row"><h4 data-disk-file-heading tabindex="-1">${h(this.category ? categoryLabels[this.category] : '全部文件')}</h4>
         ${this.category ? `<button type="button" class="open-button" data-action="tool-disk-filter">${h('查看全部文件')}</button>` : ''}</div>
-      <label class="disk-cleanup-file disk-cleanup-select-page"><input type="checkbox" data-disk-page-select ${disabled} /><span>${h('选择本页')}</span></label>
+      <label class="disk-cleanup-file disk-cleanup-select-page"><input type="checkbox" data-disk-page-select ${disabled} /><span>${h('选择本页')}</span></label>`}
       <ul class="disk-cleanup-files">${this.visibleFiles().map(file => `<li><label class="disk-cleanup-file">
         <input type="checkbox" data-disk-file="${file.id}" ${this.selected.has(file.id) ? 'checked' : ''} ${disabled} />
         <span class="disk-cleanup-path" title="${esc(file.path)}">${esc(file.path)}</span>
@@ -312,7 +317,7 @@ export class DiskCleanup {
     const scanning = this.request !== null && this.scan === null;
     const used = drive ? Math.max(0, drive.totalBytes - drive.freeBytes) : 0;
     return `<div class="disk-cleanup" data-disk-cleanup>
-      <div class="disk-cleanup-heading"><h2>${h('磁盘清理')}</h2>${this.loadingDrives ? `<span role="status">${h('正在读取磁盘…')}</span>` : ''}</div>
+      <div class="disk-cleanup-heading"><h2>${h('磁盘清理')}</h2>${this.loadingDrives ? `<span class="loading-state" role="status">${h('正在读取磁盘…')}</span>` : ''}</div>
       ${this.error ? `<p class="form-error" role="alert">${esc(this.error)}</p>` : ''}
       ${drive ? `<section class="disk-cleanup-card">
         <label class="disk-cleanup-drive-label" for="disk-cleanup-drive">${h('选择磁盘')}</label>
@@ -321,9 +326,11 @@ export class DiskCleanup {
         <div class="disk-cleanup-capacity"><span>${h('可用 {0}', [size(drive.freeBytes)])}</span><span>${h('总容量 {0}', [size(drive.totalBytes)])}</span></div>
       </section>
       <section class="disk-cleanup-card">
+        <div class="disk-cleanup-row"><div><h3>${h('大文件')} · ≥ 100 MiB</h3><p>${h('按大小列出常见压缩包、视频、ISO 和 MSI 安装包，跳过系统、隐藏和链接目录。')}</p></div>
+        <button type="button" class="primary small" data-action="tool-disk-large" ${scanning || this.working ? 'disabled' : ''}>${h('扫描大文件')}</button></div>
         <div class="disk-cleanup-row"><div><h3>${h('可清理的文件')}</h3><p>${h('扫描临时文件、浏览器和 DirectX 缓存，以及 Codex、Claude Code 的缓存和旧诊断日志。')}</p></div>
-        ${scanning ? `<button type="button" class="open-button" data-action="tool-disk-cancel">${h('取消扫描')}</button>` : `<button type="button" class="primary small" data-action="tool-disk-scan" ${this.working ? 'disabled' : ''}>${h('扫描可清理文件')}</button>`}</div>
-        ${scanning ? `<progress aria-label="${h('正在扫描可清理文件…')}"></progress><p role="status">${h('正在扫描可清理文件…')}</p>` : ''}
+        <button type="button" class="open-button" data-action="tool-disk-scan" ${scanning || this.working ? 'disabled' : ''}>${h('扫描可清理文件')}</button></div>
+        ${scanning ? `<div class="disk-cleanup-row"><p class="loading-state" role="status">${h(this.largeFiles ? '正在扫描大文件…' : '正在扫描可清理文件…')}</p><button type="button" class="open-button" data-action="tool-disk-cancel">${h('取消扫描')}</button></div>` : ''}
         ${this.scan?.files.some(file => file.category === 'chrome' || file.category === 'edge') ? `<p>${h('清理浏览器缓存前，请完全退出对应浏览器，包括后台进程。')}</p>` : ''}
         ${this.scan?.files.some(file => agentCategories.has(file.category)) ? `<p>${h('清理 AI 工具前，请完全退出对应程序及后台任务。最近 7 天的诊断日志会保留。')}</p>` : ''}
         ${this.working === 'removing' ? `<progress aria-label="${h('正在清理文件…')}"></progress><p role="status">${h('正在清理文件…')}</p>` : this.scan ? this.scanView(this.scan) : ''}

@@ -25,7 +25,7 @@ export class FileManager {
     this.locationPicker = new FileLocationPicker(() => this.notify(t('无法保存默认打开位置')));
     this.operations = new FileOperations(notify, () => {
       if (this.tabs.active instanceof FolderView) this.tabs.active.updatePaste();
-    }, directory => this.refreshDirectory(directory));
+    }, (directory, names) => this.refreshDirectory(directory, names));
     this.root.className = 'workspace-tabbed';
     this.root.innerHTML = '<nav class="workspace-secondary"></nav><div class="workspace-tab-content"></div>';
     this.nav = this.root.querySelector('nav')!;
@@ -79,10 +79,10 @@ export class FileManager {
     this.render();
   }
 
-  private refreshDirectory(directory: string) {
+  private refreshDirectory(directory: string, names?: string[]) {
     const key = directoryKey(directory);
     for (const view of this.tabs.items.values()) {
-      if (view instanceof FolderView) view.refreshDirectory(path => directoryKey(path) === key);
+      if (view instanceof FolderView) view.refreshDirectory(path => directoryKey(path) === key, view === this.tabs.active ? names : undefined);
     }
   }
 

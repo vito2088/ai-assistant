@@ -1,4 +1,5 @@
 import { t as tr, h, getLocale, escapeHtml as esc } from '../../shared/i18n';
+import { markdownSummary } from './markdown';
 import { svgIcon } from '../../shared/icons';
 import { groupTodos, type TodoGrouping } from './todo-timeline';
 import { todoImageStrip, type TodoImageDraft } from './todo-images';
@@ -13,13 +14,13 @@ export type TodoDateDisplay = keyof typeof todoDateOptions;
 type TodoComposer = { todoDraft: string; todoError: string; savingTodo: boolean; todoImages: readonly TodoImageDraft[]; pastingTodoImages: boolean; todoTags: readonly TodoTag[]; draftTagIds: readonly number[] };
 
 export function todoForm({ todoDraft, todoError, savingTodo, todoImages, pastingTodoImages, todoTags, draftTagIds }: TodoComposer, createTag = true) {
-  const createLabel = h('新建标签');
+  const createLabel = h('新增标签');
   const manageLabel = h('管理标签');
   const submit = `<button type="submit" class="primary small" ${savingTodo || pastingTodoImages ? 'disabled' : ''}>${svgIcon('add')}${savingTodo ? tr('添加中…') : tr('添加')}</button>`;
   return `<form id="todo-form" class="todo-composer">
     <div class="inline-form">
       <textarea id="todo-draft-text" name="text" rows="2" maxlength="200" placeholder="${h('写下事项或粘贴图片…')}" aria-label="${h('事项内容')}" ${savingTodo ? 'readonly' : ''}>${esc(todoDraft)}</textarea>
-      ${createTag ? '' : submit}
+      ${submit}
     </div>
     ${createTag || todoTags.length ? `<div class="todo-tag-tools">
       ${todoTagPicker(todoTags, draftTagIds, savingTodo)}
@@ -27,9 +28,8 @@ export function todoForm({ todoDraft, todoError, savingTodo, todoImages, pasting
         <button type="button" class="subtle-link todo-tag-action" data-action="create-todo-tag" title="${createLabel}" aria-label="${createLabel}" ${savingTodo ? 'disabled' : ''}>${svgIcon('add')}<span>${createLabel}</span></button>
         ${todoTags.length ? `<button type="button" class="subtle-link todo-tag-action" data-action="manage-todo-tags" title="${manageLabel}" aria-label="${manageLabel}" ${savingTodo ? 'disabled' : ''}>${svgIcon('sliders')}<span>${manageLabel}</span></button>` : ''}
       </div>` : ''}
-      ${createTag ? submit : ''}
     </div>` : ''}
-    ${pastingTodoImages ? `<p class="todo-image-hint" role="status">${h('正在添加图片…')}</p>` : ''}
+    ${pastingTodoImages ? `<p class="loading-state todo-image-hint" role="status">${h('正在添加图片…')}</p>` : ''}
     ${todoImageStrip(todoImages, savingTodo || pastingTodoImages)}
   </form>${todoError ? `<p class="form-error" role="alert">${esc(todoError)}</p>` : ''}`;
 }
@@ -55,15 +55,15 @@ export function todoDatePrefix(todoDateDisplay: TodoDateDisplay) {
 }
 
 function todoRow(todo: Todo, datePrefix: ReturnType<typeof todoDatePrefix>, compact: boolean, tagsById: ReadonlyMap<number, TodoTag>, canAdd: boolean) {
-  const label = todo.text || tr('图片事项');
+  const label = markdownSummary(todo.text) || tr('图片事项');
   const imageCount = todo.imageIds?.length ?? 0;
   return `<div class="${compact ? 'compact-row' : 'todo-row'} ${todo.completed ? 'done' : ''}" data-todo-drop="${todo.id}">
     <button type="button" class="todo-drag-handle" data-todo-drag="${todo.id}" title="${h('拖到另一条事项上设为子事项，向左拖动提升一级')}" aria-label="${h('拖动事项调整层级')}" aria-keyshortcuts="ArrowLeft ArrowRight">${svgIcon('grip')}</button>
     <button class="check ${todo.completed ? 'checked' : ''}" data-action="toggle-todo" data-id="${todo.id}" aria-label="${todo.completed ? h('标记未完成') : h('标记完成')}">${todo.completed ? svgIcon('check') : ''}</button>
-    <div class="todo-item-content">${datePrefix(todo.scheduledAt ?? todo.createdAt, todo.scheduledAt != null)}<div class="todo-text">${esc(label)}</div>${todo.tagIds?.length ? `<div class="todo-row-tags">${todo.tagIds.map(id => {
+    <button type="button" class="todo-item-content" data-action="todo-details" data-id="${todo.id}" title="${h('事项详情')}">${datePrefix(todo.scheduledAt ?? todo.createdAt, todo.scheduledAt != null)}<span class="todo-text">${esc(label)}</span>${todo.tagIds?.length ? `<span class="todo-row-tags">${todo.tagIds.map(id => {
       const tag = tagsById.get(id);
       return tag ? `<span class="todo-tag" ${todoTagColorAttributes(tag.color)}">${esc(tag.name)}</span>` : '';
-    }).join('')}</div>` : ''}</div>
+    }).join('')}</span>` : ''}</button>
     <div class="todo-row-actions">
       ${todo.parentId != null ? `<button type="button" class="row-menu" data-action="promote-todo" data-id="${todo.id}" title="${h('提升一级')}" aria-label="${h('提升一级')}">${svgIcon('arrow-left')}</button>` : ''}
       ${canAdd ? `<button type="button" class="row-menu" data-action="add-subtodo" data-id="${todo.id}" title="${h('添加子事项')}" aria-label="${h('为“{0}”添加子事项', [label])}">${svgIcon('add')}</button>` : ''}

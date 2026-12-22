@@ -161,6 +161,7 @@ export class FilePickerDialog {
     const accept = this.dialog.querySelector<HTMLButtonElement>('[data-picker="accept"]')!;
     if (mode === 'folder') accept.textContent = t(this.selected.size ? '确认选择' : '选择此文件夹');
     const hint = this.dialog.querySelector<HTMLElement>('.picker-status')!;
+    hint.classList.toggle('loading-state', loading && !this.message);
     hint.textContent = this.message || status;
     hint.hidden = !hint.textContent;
     this.dialog.querySelectorAll<HTMLElement>('[data-row]').forEach(row => {

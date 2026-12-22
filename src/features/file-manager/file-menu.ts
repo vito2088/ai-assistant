@@ -32,9 +32,10 @@ const shortcuts: Partial<Record<ContextAction, string>> = {
   rename: 'F2', delete: 'Delete', refresh: 'F5', create: 'Ctrl+Shift+N',
 };
 
-function menuButton(action: ContextAction, disabled = false) {
-  const { label, icon } = actions[action];
-  const shortcut = shortcuts[action];
+function menuButton(action: ContextAction, disabled = false, intoFolder = false) {
+  const { icon } = actions[action];
+  const label = intoFolder ? '粘贴到此文件夹' : actions[action].label;
+  const shortcut = intoFolder ? undefined : shortcuts[action];
   const title = h(action === 'delete' ? '移入回收站' : label) + (shortcut ? ` (${shortcut})` : '');
   return `<button role="menuitem" type="button" data-file-action="${action}" title="${title}" ${disabled ? 'disabled' : ''}>
     ${svgIcon(icon)}<span>${h(label)}</span></button>`;
@@ -71,7 +72,8 @@ export class FileMenu {
     const groups: string[] = [];
     const addGroup = (actions: ContextAction[], quick = false) => {
       if (!actions.length) return;
-      const buttons = actions.map(action => menuButton(action, action === 'paste' && !canPaste));
+      const buttons = actions.map(action => menuButton(action, action === 'paste' && !canPaste,
+        action === 'paste' && entries.length === 1 && entries[0].directory));
       groups.push('<div role="group" class="' + (quick ? 'files-menu-quick' : 'files-menu-group') + '">' + buttons.join('') + '</div>');
     };
     if (!entries.length) {

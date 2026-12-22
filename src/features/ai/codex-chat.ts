@@ -147,7 +147,7 @@ export class CodexChat{
     const stop=this.busy?`<button data-action="aiw-codex-stop" title="${h('停止')}" aria-label="${h('停止')}">■</button>`:'';
     return `<section class="cx-chat">
       <div class="cx-log"><div class="cx-content">
-        ${this.loading?`<p role="status">${h('正在加载…')}</p>`:this.cursor?`<button data-action="aiw-codex-older">${h('加载更早消息')}</button>`:''}
+        ${this.loading?`<p class="loading-state" role="status">${h('正在加载…')}</p>`:this.cursor?`<button data-action="aiw-codex-older">${h('加载更早消息')}</button>`:''}
         ${!this.loading&&!this.thread.id&&!this.turns.length?`<div class="cx-start">${svgIcon('code')}<h2>${h('新对话')}</h2><small>${esc(this.thread.cwd)}</small></div>`:''}
         ${this.turns.map(turn=>`<article data-turn="${esc(turn.id)}">${this.turnView(turn)}</article>`).join('')}
         ${this.error?`<p class="tool-error" role="alert">${esc(this.error)}</p>`:''}

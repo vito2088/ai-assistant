@@ -188,7 +188,7 @@ export class Ai {
   }
   view() {
     if (this.workspace.ready && !this.legacyView) return this.workspace.view();
-    if (!this.ready) return `<section class="ai-page"><p>${h("正在读取 AI 数据…")}</p></section>`;
+    if (!this.ready) return `<section class="ai-page"><p class="loading-state" role="status">${h("正在读取 AI 数据…")}</p></section>`;
     const s = this.session();
     const content = `<section class="ai-page">${this.legacyView ? `<button type="button" data-action="aiw-back">${h("返回 AI 会话")}</button>` : ''}<div class="ai-toolbar"><strong>${esc(s?.title === '新对话' && !s.messages.length ? t('新对话') : s?.title ?? t("AI 助手"))}</strong>${this.button('new', t('新对话'))}${this.button('history', t("历史"))}</div>
       ${this.history ? `<div class="ai-history">${this.sessions.length ? this.sessions.map(item => `<div>${this.button('select', esc(item.title === '新对话' && !item.messages.length ? t('新对话') : item.title), item)}${this.button('delete', t("删除"), item, '', this.requests.has(item.id))}</div>`).join('') : `<p>${h("还没有会话")}</p>`}</div>` : ''}

@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { join } from '@tauri-apps/api/path';
 import { pickSave } from '../file-manager/file-picker';
 import './capture-pin.css';
+import '../../shared/loading.css';
 import '../../shared/context-menu';
 import { captureIcon } from './capture-icons';
 
@@ -19,7 +20,7 @@ document.querySelector('#close')!.innerHTML = captureIcon('cancel');
 document.querySelectorAll('nav button').forEach(button => button.classList.add('capture-icon-button'));
 function updatePinLabel() { const label = pinned ? t("取消置顶") : t("固定置顶"); pinButton.title = label; pinButton.setAttribute('aria-label', label); }
 updatePinLabel();
-function report(error: unknown) { status.hidden = false; status.textContent = String(error); }
+function report(error: unknown) { status.classList.remove('loading-state'); status.hidden = false; status.textContent = String(error); }
 async function close() { if (!busy) await invoke('close_pinned_capture'); }
 document.querySelector('#close')!.addEventListener('click', () => { void close().catch(report); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') void close().catch(report); });
@@ -57,7 +58,7 @@ async function initialize() {
   const path = new URLSearchParams(location.search).get('path');
   const bytes = await invoke<ArrayBuffer>('read_capture_draft', { path });
   blob = new Blob([bytes], { type: 'image/png' }); url = URL.createObjectURL(blob); picture.src = url;
-  await picture.decode(); status.hidden = true;
+  await picture.decode(); status.hidden = true; status.classList.remove('loading-state');
   await invoke('capture_window_ready');
 }
 window.addEventListener('beforeunload', () => { if (url) URL.revokeObjectURL(url); });
@@ -71,7 +72,7 @@ function localizeLabels() {
     const button = document.querySelector<HTMLButtonElement>(selector)!;
     button.title = t(key); button.setAttribute('aria-label', t(key));
   }
-  if (!blob) status.textContent = t('正在加载截图…');
+  if (!blob) { status.classList.add('loading-state'); status.textContent = t('正在加载截图…'); }
   updatePinLabel();
 }
 window.addEventListener('storage', event => {

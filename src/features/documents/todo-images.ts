@@ -84,14 +84,14 @@ export function releaseTodoImages(images: readonly TodoImageDraft[]) {
   for (const image of images) if (image.kind === 'pasted') URL.revokeObjectURL(image.previewUrl);
 }
 
-export function todoImageStrip(images: readonly TodoImageDraft[], disabled: boolean) {
+export function todoImageStrip(images: readonly TodoImageDraft[], disabled: boolean, removable = true) {
   if (!images.length) return '';
   return `<ul class="todo-image-strip" aria-label="${h('事项图片')}">${images.map((image, index) => {
     const label = h('第 {0} 张图片', [index + 1]);
     const preview = image.kind === 'pasted'
       ? `<img src="${esc(image.previewUrl)}" alt="${label}" />`
       : `<img data-todo-image-id="${image.id}" alt="${label}" hidden /><span class="todo-image-placeholder" aria-label="${label}">${svgIcon('image')}</span>`;
-    return `<li class="todo-image-tile">${preview}<button type="button" data-remove-todo-image="${index}" ${disabled ? 'disabled' : ''} title="${h('移除图片')}" aria-label="${h('移除第 {0} 张图片', [index + 1])}">${svgIcon('close')}</button></li>`;
+    return `<li class="todo-image-tile"><button type="button" data-preview-image="${index}" title="${h('查看图片')}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${preview}</button>${removable ? `<button type="button" data-remove-todo-image="${index}" ${disabled ? 'disabled' : ''} title="${h('移除图片')}" aria-label="${h('移除第 {0} 张图片', [index + 1])}">${svgIcon('close')}</button>` : ''}</li>`;
   }).join('')}</ul>`;
 }
 
@@ -110,50 +110,114 @@ export function loadTodoThumbnails(container: HTMLElement, todoId: number) {
   });
 }
 
-export function openTodoImages(app: HTMLElement, todoId: number, imageIds: readonly number[]) {
-  if (!imageIds.length || app.querySelector('.todo-images-dialog')) return;
+export function openTodoImages(app: HTMLElement, todoId: number, images: readonly (number | TodoImageDraft)[], start = 0) {
+  if (!images[start] || app.querySelector('.todo-images-dialog')) return;
   const dialog = document.createElement('dialog');
   dialog.className = 'todo-images-dialog';
   dialog.setAttribute('aria-labelledby', 'todo-images-title');
   dialog.innerHTML = `<div class="compact-dialog-heading"><strong id="todo-images-title">${h('事项图片')}</strong><button type="button" class="icon-button" data-close-images autofocus aria-label="${h('关闭')}">${svgIcon('close')}</button></div>
     <div class="todo-image-view"><img hidden /><p role="status"></p></div>
-    ${imageIds.length > 1 ? `<div class="todo-image-navigation"><button type="button" class="open-button" data-previous-image>${h('上一张')}</button><span aria-live="polite"></span><button type="button" class="open-button" data-next-image>${h('下一张')}</button></div>` : ''}`;
-  const image = dialog.querySelector<HTMLImageElement>('img')!;
+    <div class="todo-image-navigation">
+      ${images.length > 1 ? `<button class="icon-button" data-previous aria-label="${h('上一张')}">${svgIcon('arrow-left')}</button><span data-count aria-live="polite"></span><button class="icon-button" data-next aria-label="${h('下一张')}">${svgIcon('arrow-right')}</button>` : ''}
+      <button class="icon-button" data-minus aria-label="${h('缩小')}">−</button>
+      <button class="text-button" data-fit title="${h('适应窗口')}"></button>
+      <button class="icon-button" data-plus aria-label="${h('放大')}">+</button>
+      <button class="open-button" data-copy>${svgIcon('copy')} ${h('复制图片')}</button>
+    </div><div class="todo-copy-result" aria-live="polite"></div>`;
+  const image = dialog.querySelector('img')!;
+  const view = dialog.querySelector<HTMLElement>('.todo-image-view')!;
   const status = dialog.querySelector<HTMLElement>('[role=status]')!;
-  const previous = dialog.querySelector<HTMLButtonElement>('[data-previous-image]');
-  const next = dialog.querySelector<HTMLButtonElement>('[data-next-image]');
-  const count = dialog.querySelector<HTMLElement>('.todo-image-navigation span');
-  let position = 0;
-  let loadRevision = 0;
-
+  const feedback = dialog.querySelector<HTMLElement>('.todo-copy-result')!;
+  const button = (name: string) => dialog.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
+  const previous = button('previous'), next = button('next'), copy = button('copy');
+  const minus = button('minus'), plus = button('plus'), fit = button('fit');
+  let position = start;
+  let revision = 0;
+  let scale = 1;
+  const zoom = (level: number) => {
+    if (image.hidden) return;
+    const old = scale;
+    scale = Math.min(8, Math.max(0.1, level));
+    const centerX = (view.scrollLeft + view.clientWidth / 2) / Math.max(view.clientWidth, image.naturalWidth * old);
+    const centerY = (view.scrollTop + view.clientHeight / 2) / Math.max(view.clientHeight, image.naturalHeight * old);
+    image.style.width = `${image.naturalWidth * scale}px`;
+    view.scrollLeft = centerX * view.scrollWidth - view.clientWidth / 2;
+    view.scrollTop = centerY * view.scrollHeight - view.clientHeight / 2;
+    fit.textContent = `${Math.round(scale * 100)}%`;
+    minus.disabled = scale <= .1;
+    plus.disabled = scale >= 8;
+  };
+  const fitImage = () => zoom(Math.min(1, view.clientWidth / image.naturalWidth, view.clientHeight / image.naturalHeight));
   const show = async (index: number) => {
+    if (!images[index]) return;
     position = index;
-    const revision = ++loadRevision;
+    const current = ++revision;
     image.hidden = true;
     status.hidden = false;
+    status.classList.add('loading-state');
     status.textContent = t('正在加载图片…');
+    feedback.textContent = '';
+    copy.disabled = plus.disabled = minus.disabled = fit.disabled = true;
+    fit.textContent = '—';
     if (previous) previous.disabled = index === 0;
-    if (next) next.disabled = index === imageIds.length - 1;
-    if (count) count.textContent = `${index + 1} / ${imageIds.length}`;
+    if (next) next.disabled = index === images.length - 1;
+    const count = dialog.querySelector('[data-count]');
+    if (count) count.textContent = `${index + 1} / ${images.length}`;
     try {
-      const url = await readTodoImage(todoId, imageIds[index]);
-      if (!dialog.isConnected || loadRevision !== revision) return;
-      image.alt = t('第 {0} 张图片', [index + 1]);
+      const item = images[index];
+      const url = typeof item === 'number' ? await readTodoImage(todoId, item)
+        : item.kind === 'existing' ? await readTodoImage(todoId, item.id) : item.dataUrl;
+      if (!dialog.isConnected || revision !== current) return;
       image.src = url;
+      image.alt = t('第 {0} 张图片', [index + 1]);
+      await image.decode();
+      if (!dialog.isConnected || revision !== current) return;
       image.hidden = false;
       status.hidden = true;
+      copy.disabled = fit.disabled = false;
+      fitImage();
     } catch (error) {
-      if (dialog.isConnected && loadRevision === revision) status.textContent = t(String(error));
+      if (revision === current) {
+        status.classList.remove('loading-state');
+        status.textContent = t(String(error));
+      }
     }
   };
-  previous?.addEventListener('click', () => { if (position > 0) void show(position - 1); });
-  next?.addEventListener('click', () => { if (position + 1 < imageIds.length) void show(position + 1); });
-  dialog.querySelector('[data-close-images]')?.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    app.querySelector<HTMLElement>(`[data-action="view-todo-images"][data-id="${todoId}"]`)?.focus({ preventScroll: true });
+  copy.onclick = async () => {
+    const current = revision;
+    copy.disabled = true;
+    try {
+      const binary = atob(image.src.slice(pngPrefix.length));
+      const png = new Blob([Uint8Array.from(binary, c => c.charCodeAt(0))], { type: 'image/png' });
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      if (revision === current) feedback.textContent = t('图片已复制');
+    } catch (error) {
+      if (revision === current) feedback.textContent = t('复制失败：{0}', [String(error)]);
+    } finally {
+      if (revision === current) copy.disabled = false;
+    }
+  };
+  if (previous) previous.onclick = () => void show(position - 1);
+  if (next) next.onclick = () => void show(position + 1);
+  minus.onclick = () => zoom(scale / 1.4);
+  plus.onclick = () => zoom(scale * 1.4);
+  fit.onclick = fitImage;
+  image.onclick = () => scale < 1 ? zoom(1) : scale === 1 ? zoom(2) : fitImage();
+  view.addEventListener('wheel', event => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    zoom(scale * (event.deltaY > 0 ? .85 : 1.18));
+  }, { passive: false });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft') previous?.click();
+    else if (event.key === 'ArrowRight') next?.click();
+    else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') copy.click();
+    else return;
+    event.preventDefault();
   });
+  button('close-images').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => { revision++; dialog.remove(); });
   app.append(dialog);
   dialog.showModal();
-  void show(0);
+  void show(start);
 }

@@ -66,6 +66,7 @@
 .files-list th,.files-list td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--line-soft)}
 .files-list th{position:sticky;top:0;background:var(--surface-muted);color:var(--ink-muted);font-weight:600;z-index:1}
 .files-list tbody tr:hover{background:var(--canvas)}
+.files-cut .files-entry{opacity:.5}
 .files-entry .files-name-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .files-directory th button{border:0;background:transparent;color:inherit;min-height:24px;max-width:100%;padding:0 2px;font-weight:inherit}
 .files-directory th button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

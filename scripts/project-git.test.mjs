@@ -29,7 +29,7 @@ async function fixture(names, switchBranch = async () => null) {
     if (command === 'project_git_update') {
       assert.equal(args.action, 'fetch');
       branches.push({name:'origin/dev-new', reference:'refs/remotes/origin/dev-new', remote:true});
-      return;
+      return { added: 1, updated: 0, failed: [], succeeded: true };
     }
     assert.equal(command, 'switch_project_branch');
     calls.push(args.reference);
@@ -98,6 +98,7 @@ test('remote and local branches with the same short name stay visible, fetch ret
   f.get('.branch-fetch').click();
   await new Promise(setImmediate);
   assert.equal(f.input.value, 'dev');
+  assert.match(f.get('.project-git-status').textContent, /新增 1 项，更新 0 项/);
   assert.equal(f.document.querySelectorAll('[role=option]').length, 3);
   assert.equal(f.get('[data-source=remote] [data-index]').textContent,'origin/dev-new');
   assert.equal(f.calls.length, 0);
@@ -131,4 +132,16 @@ test('clicking a branch requires confirmation and failed switches preserve the f
   assert.equal(f.get('[type=submit]').disabled, false);
   assert.equal(f.input.value, 'feat');
   assert.equal(f.selected(), 'feature/two');
+});
+
+test('fetch distinguishes unchanged, partial success and failed remotes', async () => {
+  const exports = {};
+  let result;
+  vm.runInNewContext(source, { exports, require: () => ({ ...i18n, invoke: async () => result }) });
+  result = { added: 0, updated: 0, failed: [], succeeded: true };
+  assert.match(await exports.fetchUpdates(3), /无变化/);
+  result.failed = [['mirror', '请检查网络、代理和远程地址']];
+  assert.match(await exports.fetchUpdates(3), /无变化.*mirror.*网络/);
+  result.succeeded = false;
+  await assert.rejects(exports.fetchUpdates(3), /mirror.*网络/);
 });

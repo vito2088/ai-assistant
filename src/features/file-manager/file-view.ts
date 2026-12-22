@@ -28,6 +28,7 @@ export function fileManagerView() {
       <div class="files-drive-picker"><select class="files-drive-select" title="${h('切换驱动器')}" aria-label="${h('切换驱动器')}"></select></div>
       <div class="files-crumbs"></div>
       <input id="files-address" name="address" aria-label="${h('文件夹路径')}" autocomplete="off" spellcheck="false" hidden>
+      ${tool('copy-address', '复制当前路径', 'copy', '', false)}
       ${tool('edit-address', '编辑路径', 'edit', 'Ctrl+L', false)}
       <button type="submit" title="${h('前往')}" aria-label="${h('前往')}" hidden>${svgIcon('arrow-right')}</button>
     </div>

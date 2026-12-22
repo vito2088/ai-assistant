@@ -215,6 +215,7 @@ pub(crate) async fn disk_cleanup_scan(
     app: AppHandle,
     drive: String,
     request: String,
+    large_files: Option<bool>,
 ) -> Result<ScanResult, String> {
     let drive = parse_drive(&drive)?;
     let request = parse_request(&request)?;
@@ -231,6 +232,14 @@ pub(crate) async fn disk_cleanup_scan(
         .begin(request)?;
     let worker_cancellation = cancelled.clone();
     let scanned = tauri::async_runtime::spawn_blocking(move || {
+        if large_files == Some(true) {
+            let root = PathBuf::from(format!("{}:\\", drive as char));
+            return scan_disk(
+                [(Scope::Drive(drive), root.as_path())],
+                drive,
+                &worker_cancellation,
+            );
+        }
         let locations = [
             (Scope::Local, Some(local_data.as_path())),
             (Scope::Roaming, roaming.as_deref()),
@@ -627,6 +636,44 @@ fn ensure_scanning(cancelled: &AtomicBool) -> io::Result<()> {
     Ok(())
 }
 
+const LARGE_FILE_MIN: u64 = 100 * 1024 * 1024;
+
+fn excluded_from_large_scan(metadata: &fs::Metadata, name: &std::ffi::OsStr) -> bool {
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_SYSTEM,
+    };
+    if metadata.file_attributes()
+        & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0 | FILE_ATTRIBUTE_OFFLINE.0)
+        != 0
+    {
+        return true;
+    }
+    if !metadata.is_dir() {
+        return metadata.file_size() < LARGE_FILE_MIN;
+    }
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    name.starts_with(['.', '$'])
+        || matches!(
+            name.as_str(),
+            "windows"
+                | "windows.old"
+                | "program files"
+                | "program files (x86)"
+                | "programdata"
+                | "appdata"
+                | "system volume information"
+                | "recovery"
+                | "windowsapps"
+                | "wpsystem"
+                | "node_modules"
+                | "target"
+                | "perflogs"
+                | "boot"
+                | "msocache"
+                | "vendor"
+        )
+}
+
 fn scan_source(
     scope: Scope,
     root: &Path,
@@ -640,8 +687,18 @@ fn scan_source(
     let mut directories = vec![source.relative.clone()];
     while let Some(relative) = directories.pop() {
         ensure_scanning(cancelled)?;
-        let directory = root.join(&relative);
-        let checked = pinned_parents(root, &relative).and_then(|parents| {
+        let directory = if relative.as_os_str().is_empty() {
+            root.to_owned()
+        } else {
+            root.join(&relative)
+        };
+        // The directory handle verifies the final path. Pin all parents again at deletion.
+        let parents = if source.category == Category::LargeFiles {
+            Ok(Vec::new())
+        } else {
+            pinned_parents(root, &relative)
+        };
+        let checked = parents.and_then(|parents| {
             let pin = pin_directory(&directory)?;
             Ok((parents, pin, fs::read_dir(&directory)?))
         });
@@ -666,6 +723,11 @@ fn scan_source(
             if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                 continue;
             }
+            if source.category == Category::LargeFiles
+                && excluded_from_large_scan(&metadata, &item.file_name())
+            {
+                continue;
+            }
             let path = item.path();
             let relative = relative.join(item.file_name());
             if metadata.is_dir() {
@@ -683,7 +745,13 @@ fn scan_source(
             let inspected =
                 open_nofollow(&path, false, false).and_then(|file| identity(&file, &path));
             let identity = match inspected {
-                Ok(Some(identity)) if old_enough(identity.modified, cutoff) => identity,
+                Ok(Some(identity))
+                    if old_enough(identity.modified, cutoff)
+                        && (source.category != Category::LargeFiles
+                            || identity.bytes >= LARGE_FILE_MIN) =>
+                {
+                    identity
+                }
                 Ok(_) => continue,
                 Err(_) => {
                     result.unreadable += 1;
@@ -859,6 +927,37 @@ mod tests {
                 SystemTime::now() - Category::Temporary.min_age() - Duration::from_secs(60),
             ))
             .unwrap();
+    }
+
+    #[test]
+    fn large_scan_only_lists_large_archives_and_media_outside_protected_dirs() {
+        let (fixture, root, drive) = temp_folder();
+        let candidate = root.join("movie.MKV");
+        let protected = fixture.path().join("Windows");
+        fs::create_dir(&protected).unwrap();
+        for path in [
+            &candidate,
+            &protected.join("hidden.zip"),
+            &root.join("app.db"),
+        ] {
+            File::create(path).unwrap().set_len(LARGE_FILE_MIN).unwrap();
+        }
+        fs::write(root.join("small.zip"), b"tiny").unwrap();
+        let (plan, scan) = scan_disk(
+            [(Scope::Drive(drive), fixture.path())],
+            drive,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(scan.files.len(), 1);
+        assert!(scan.files[0].path.ends_with(r"Temp\movie.MKV"));
+        assert!(candidate.exists());
+        fs::write(&candidate, b"changed").unwrap();
+        assert_eq!(
+            remove_selected(plan, &HashSet::from([0]), |_| None).skipped,
+            1
+        );
+        assert!(candidate.exists());
     }
 
     #[test]

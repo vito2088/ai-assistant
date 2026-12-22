@@ -4,6 +4,7 @@ import { emit } from '@tauri-apps/api/event';
 import { join } from '@tauri-apps/api/path';
 import { pickSave } from '../file-manager/file-picker';
 import './system-capture-editor.css';
+import '../../shared/loading.css';
 import '../../shared/context-menu';
 import { captureIcon } from './capture-icons';
 import { translateCaptureText } from './capture-translation';
@@ -108,7 +109,7 @@ function renderOcr() {
   translateToggle?.setAttribute('aria-expanded', String(ocrOpen && translateRequested)); translateToggle?.classList.toggle('active', ocrOpen && translateRequested);
   if (ocrPanel.hidden) { positionBar(); return; }
   const closeButton = `<button type="button" class="ocr-close" data-do="close-ocr" title="${h('关闭结果')}" aria-label="${h('关闭结果')}">${captureIcon('cancel')}</button>`;
-  const loading = ocrLoading ? `<p role="status">${sourceVisible ? h('正在本地识别文字…') : h('正在读取截图文字…')}</p>` : ocrError ? `<p role="alert"></p>` : !ocrText ? `<p role="status">${h('未识别到文字，可调整选区后重新识别')}</p>` : '';
+  const loading = ocrLoading ? `<p class="loading-state" role="status">${sourceVisible ? h('正在本地识别文字…') : h('正在读取截图文字…')}</p>` : ocrError ? `<p role="alert"></p>` : !ocrText ? `<p role="status">${h('未识别到文字，可调整选区后重新识别')}</p>` : '';
   ocrPanel.innerHTML = sourceVisible
     ? `<header><strong>${h('识别文字（本地）')}</strong><div class="ocr-panel-actions">${ocrText ? `<button type="button" data-do="translate-result" ${!aiEnabled || translating ? 'disabled' : ''}>${h('翻译')} <span class="settings-ai-badge">AI</span></button><button type="button" data-do="copy-text">${h('复制文字')}</button>` : ocrError ? `<button type="button" data-do="retry-ocr">${h('重新识别')}</button>` : ''}${closeButton}</div></header>${loading}${ocrText ? `<textarea readonly aria-label="${h('截图中的文字')}" spellcheck="false"></textarea>` : ''}`
     : '';
@@ -116,7 +117,7 @@ function renderOcr() {
   const error = ocrPanel.querySelector('[role=alert]'); if (error) error.textContent = ocrError;
   if (translateRequested) {
     const section = document.createElement('div'); section.className = 'capture-translation';
-    section.innerHTML = `<header><strong>${h('译文')} <span class="settings-ai-badge">AI</span></strong><div class="ocr-panel-actions">${translatedText ? `<button type="button" data-do="copy-translation">${h('复制译文')}</button>` : translationError ? `<button type="button" data-do="translate-result">${h('重试翻译')}</button>` : ocrError && !sourceVisible ? `<button type="button" data-do="retry-ocr">${h('重新识别')}</button>` : ''}${sourceVisible ? '' : closeButton}</div></header>${!sourceVisible && (ocrLoading || ocrError || !ocrText) ? loading : translating ? `<p role="status">${h('正在翻译…')}</p>` : translationError ? '<p role="alert"></p>' : translatedText ? `<textarea readonly aria-label="${h('译文')}" spellcheck="false"></textarea>` : ''}`;
+    section.innerHTML = `<header><strong>${h('译文')} <span class="settings-ai-badge">AI</span></strong><div class="ocr-panel-actions">${translatedText ? `<button type="button" data-do="copy-translation">${h('复制译文')}</button>` : translationError ? `<button type="button" data-do="translate-result">${h('重试翻译')}</button>` : ocrError && !sourceVisible ? `<button type="button" data-do="retry-ocr">${h('重新识别')}</button>` : ''}${sourceVisible ? '' : closeButton}</div></header>${!sourceVisible && (ocrLoading || ocrError || !ocrText) ? loading : translating ? `<p class="loading-state" role="status">${h('正在翻译…')}</p>` : translationError ? '<p role="alert"></p>' : translatedText ? `<textarea readonly aria-label="${h('译文')}" spellcheck="false"></textarea>` : ''}`;
     const output = section.querySelector('textarea'); if (output) output.value = translatedText;
     const failure = section.querySelector('[role=alert]'); if (failure) failure.textContent = ocrError || translationError;
     ocrPanel.append(section);

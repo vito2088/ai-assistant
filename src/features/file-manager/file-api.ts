@@ -1,3 +1,4 @@
+import { getLocale } from '../../shared/i18n';
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 export type FileEntry = {
@@ -50,8 +51,17 @@ export type PickedPath = { path: string; directory: boolean; parent: string | nu
 export const validateSelection = (path: string) => invoke<PickedPath>('files_validate_selection', { path });
 export const validateSave = (directory: string, name: string) =>
   invoke<{ path: string; exists: boolean }>('files_validate_save', { directory, name });
-export const pasteEntry = (source: string, directory: string, cut: boolean) =>
-  invoke('files_paste', { source, directory, cut });
+type FileVersion = { directory: boolean; size: number; modified: number | null; stamp: string };
+export type PasteConflict = { relative: string; incoming: FileVersion; existing: FileVersion };
+export type PastePlan = { conflicts: PasteConflict[]; merges: number; error: string | null };
+export type PasteDecision = { conflict: PasteConflict; choice: 'both' | 'skip' | 'replace' };
+type PasteResult = { name: string | null; written: number; skipped: number; copies: number; replaced: number };
+
+export const previewPaste = (sources: string[], directory: string) =>
+  invoke<PastePlan[]>('files_paste_preview', { sources, directory });
+
+export const pasteEntry = (source: string, directory: string, cut: boolean, decisions: PasteDecision[]) =>
+  invoke<PasteResult>('files_paste', { source, directory, cut, decisions, locale: getLocale() });
 export type ArchiveProgress = { bytes: number; totalBytes: number; entries: number; totalEntries: number; current: string };
 export function archiveEntry(path: string, extract: boolean, onProgress: (value: ArchiveProgress) => void) {
   const progress = new Channel<ArchiveProgress>();

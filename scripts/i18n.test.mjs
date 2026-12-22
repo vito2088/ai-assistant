@@ -49,14 +49,14 @@ test('all static UI messages have both translations and preserve interpolation a
   }
   const moduleSources = ['features/ai/codex-panel', 'features/ai/codex-chat', 'app/sidebar-metrics', 'app/quick-access', 'features/browser/browser', 'features/browser/browser-view', 'features/browser/bookmarks', 'features/browser/history', 'features/file-manager/file-manager',
     'features/file-manager/folder-view', 'features/file-manager/folder-favorites', 'features/file-manager/file-view', 'features/file-manager/volume-view',
-    'features/file-manager/location-picker', 'features/file-manager/file-menu', 'features/file-manager/file-operations',
+    'features/file-manager/location-picker', 'features/file-manager/file-menu', 'features/file-manager/file-operations', 'features/file-manager/paste-conflicts',
     'features/file-manager/file-preview', 'features/file-manager/preview-pdf', 'features/file-manager/preview-table',
     'features/file-manager/directory-navigation', 'features/file-manager/file-picker', 'features/file-manager/file-picker-dialog',
     'features/file-manager/file-picker-view', 'features/file-manager/recycle-bin', 'features/file-manager/batch-rename',
     'features/apps/apps-workspace', 'features/tasks/task-center', 'shared/workspace-tabs',
     'features/code-editor/code-editor', 'features/code-editor/editor-documents', 'features/code-editor/editor-engine',
     'features/code-editor/editor-page', 'features/code-editor/editor-projects', 'features/code-editor/editor-tree', 'features/code-editor/editor-view',
-    'features/workbench/project-view', 'features/workbench/project-open-actions', 'features/documents/notes-dialog'];
+    'features/workbench/project-view', 'features/workbench/project-open-actions', 'features/documents/notes-dialog', 'features/documents/markdown', 'features/documents/todo-details'];
   for (const name of ['app/bootstrap', 'app/main', 'features/terminal/terminal', 'shared/app-dialog', 'features/ai/ai-connection', 'features/tools/tools', 'features/tools/drawing', 'features/tools/disk-cleanup', 'features/tools/color-picker', 'features/ai/ai', 'features/ai/ai-tool-state', 'features/ai/ai-workspace', 'features/capture/system-capture-editor', 'features/capture/capture-pin', 'features/settings/settings-editor', 'features/capture/capture-translation', 'features/settings/about', 'features/documents/todo-view', 'features/documents/todo-images', 'features/documents/todo-editor', 'features/documents/notes-view', 'features/workbench/project-git', 'features/workbench/project-git-status', 'features/ai/main-ai', ...moduleSources]) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     const ast = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);

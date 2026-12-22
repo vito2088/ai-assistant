@@ -28,7 +28,7 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface);
 }
 
 .disk-cleanup-drive-label { font-weight: 600; font-size: var(--text-control); }
@@ -38,7 +38,7 @@
   padding: 6px 9px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: var(--surface);
   color: inherit;
 }
 
@@ -76,7 +76,11 @@
 .disk-cleanup-file span:not(.disk-cleanup-path) { flex: none; text-align: end; }
 .disk-cleanup-select-page { font-weight: 600; }
 .disk-cleanup-pagination { justify-content: flex-end; }
-.disk-cleanup-selection { padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.disk-cleanup-row>div{flex:1 1 260px}
+.disk-cleanup .disk-review{color:var(--tone-rose);font-weight:600}
+.disk-cleanup-file:has(input){cursor:pointer}
+.disk-cleanup-file:has(input:checked){background:var(--accent-light)}
+.disk-cleanup-selection { position:sticky;bottom:0;background:var(--surface);padding-block:8px; border-top: 1px solid var(--line-soft); }
 .disk-cleanup-remove { background: #aa3553; }
 .disk-cleanup-remove:hover { background: #952b47; }
 .disk-cleanup button:disabled { opacity: .55; cursor: default; }

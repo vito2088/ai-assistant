@@ -1,5 +1,4 @@
 import { escapeHtml as esc, h, t } from '../../shared/i18n';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { svgIcon } from '../../shared/icons';
 import './task-center.css';
 
@@ -50,14 +49,9 @@ class TaskCenter {
       const dialog = document.createElement('dialog');
       dialog.className = 'task-center';
       dialog.setAttribute('aria-labelledby', 'task-center-title');
-      dialog.innerHTML = `<header><h2 id="task-center-title">${h('任务中心')}</h2><div class="task-actions"><button type="button" data-task-minimize>${h('最小化')}</button><button type="button" data-task-close>${h(this.running ? '后台运行' : '关闭')}</button></div></header>
+      dialog.innerHTML = `<header><h2 id="task-center-title">${h('任务中心')}</h2><button type="button" class="icon-button" data-task-close aria-label="${h('关闭')}" title="${h('关闭')}">${svgIcon('close')}</button></header>
         <p class="task-summary" role="status"></p><div class="task-list"></div>`;
       dialog.querySelector('[data-task-close]')!.addEventListener('click', () => dialog.close());
-      dialog.querySelector('[data-task-minimize]')!.addEventListener('click', () => {
-        void getCurrentWindow().minimize().then(() => dialog.close()).catch(error => {
-          dialog.querySelector('.task-summary')!.textContent = t(String(error));
-        });
-      });
       dialog.addEventListener('click', event => {
         const item = (event.target as Element).closest<HTMLButtonElement>('[data-task]');
         if (!item) return;
@@ -80,7 +74,6 @@ class TaskCenter {
     const panel = this.dialog;
     if (!panel?.open) return;
     panel.querySelector('.task-summary')!.textContent = t('{0} 项进行中', [this.running]);
-    panel.querySelector('[data-task-close]')!.textContent = t(this.running ? '后台运行' : '关闭');
     const list = panel.querySelector<HTMLElement>('.task-list')!;
     const focus = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-task]')?.dataset.task;
     const scroll = list.scrollTop;

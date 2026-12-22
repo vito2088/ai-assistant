@@ -5,7 +5,8 @@
 .task-center[open]{display:flex;flex-direction:column;gap:9px}
 .task-center::backdrop{background:var(--scrim)}
 .task-center header,.task-center article>button{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.task-actions{display:flex;gap:6px;align-items:center}
+.task-center [data-task-close]{padding:0;border:0;background:transparent;color:var(--ink-muted)}
+.task-center [data-task-close] svg{width:18px;height:18px}
 .task-center h2,.task-center p{margin:0}
 .task-center h2{font-size:var(--text-heading)}
 .task-center button{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}

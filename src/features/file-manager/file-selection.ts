@@ -81,6 +81,16 @@ export class FileSelection {
     return true;
   }
 
+  revealMany(names: string[]) {
+    const wanted = new Set(names);
+    const matches = this.rows().filter(({ entry }) => wanted.has(entry.name));
+    if (!matches.length) return;
+    this.chosen = new Set(matches.map(({ entry }) => entry.path));
+    this.anchor = matches[0].entry.path;
+    this.render();
+    matches[0].row.scrollIntoView?.({ block: 'nearest' });
+  }
+
   private rows() {
     const entries = this.entries();
     return Array.from(this.host.querySelectorAll<HTMLElement>('tr[data-file-index]')).flatMap(row => {

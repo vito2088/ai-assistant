@@ -1,0 +1,7 @@
+.loading-state:not([hidden]){color:var(--ink-muted);font-size:var(--text-control);line-height:1.6}
+.loading-state:not([hidden])::before{content:"";box-sizing:border-box;display:inline-block;flex:none;width:1em;height:1em;vertical-align:-.14em;border:2px solid var(--accent-border,#abb3cc66);border-top-color:var(--accent,currentColor);border-radius:50%;margin-inline-end:.55em}
+.empty.loading-state::before{width:26px;height:26px;margin:0 0 4px}
+@media(prefers-reduced-motion:no-preference){
+  .loading-state:not([hidden])::before{animation:app-loading-spin .8s linear infinite}
+}
+@keyframes app-loading-spin{to{transform:rotate(360deg)}}

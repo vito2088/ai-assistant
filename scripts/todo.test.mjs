@@ -4,10 +4,22 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import ts from 'typescript';
+import MarkdownIt from 'markdown-it';
 
 const compile = source => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const markdown = {};
+const markdownSource = compile(await readFile(new URL('../src/features/documents/markdown.ts', import.meta.url), 'utf8'));
+vm.runInNewContext(markdownSource, { exports: markdown, require: () => ({ default: MarkdownIt }) });
+test('Markdown summaries and detailed views preserve text and block active HTML and remote images', () => {
+  assert.equal(markdown.markdownSummary('## **Hello**'), 'Hello');
+  const html = markdown.markdown('## **Hello**\n\n- one\n- two\n\n<script>bad()</script> ![image](https://example.com/x) [unsafe](javascript:alert(1))');
+  assert.match(html, /<h2><strong>Hello<\/strong><\/h2>/);
+  assert.match(html, /<li>two<\/li>/);
+  assert.doesNotMatch(html, /<script|<img|href="javascript/);
+});
+
 const timeline = {};
 vm.runInNewContext(compile(await readFile(new URL('../src/features/documents/todo-timeline.ts', import.meta.url), 'utf8')), { exports: timeline });
 
@@ -27,7 +39,7 @@ test('timeline groups by local day, Monday-start week and calendar month', () =>
 
 test('tag filtering composes with the timeline and surfaces a matching child independently', async () => {
   const api = {
-    ...timeline, svgIcon: () => '', todoImageStrip: () => '', getLocale: () => 'en',
+    ...timeline, ...markdown, svgIcon: () => '', todoImageStrip: () => '', getLocale: () => 'en',
     h: text => text, t: text => text,
     escapeHtml: text => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
   };
@@ -49,6 +61,8 @@ test('tag filtering composes with the timeline and surfaces a matching child ind
   const render = filter => parseHTML(api.todoPage(tasks, composer, 'none', 'day', false, filter)).document;
   const filtered = render(5);
   assert.ok(filtered.querySelector('.todo-timeline'));
+  assert.ok(filtered.querySelector('.todo-tag-picker[open]'));
+  assert.ok(filtered.querySelector('[data-action="todo-details"][data-id="2"]'));
   for (const action of ['compact', 'create-todo-tag', 'manage-todo-tags']) {
     const button = filtered.querySelector(`[data-action="${action}"]`);
     assert.equal(button.getAttribute('aria-label'), button.textContent);
@@ -180,7 +194,7 @@ test('tag management creates custom colors, renames tags and confirms deletion',
 
   form = open(saved);
   assert.equal(form.querySelector('input[type="color"]').value, '#e1b022');
-  form.querySelector('option').setAttribute('selected', '');
+  assert.equal(form.querySelector('[data-edit-tag]').getAttribute('aria-pressed'), 'true');
   form.querySelector('#todo-tag-name').value = 'Orders';
   chooseColor(form, 'blue');
   await submit(form);
@@ -188,7 +202,7 @@ test('tag management creates custom colors, renames tags and confirms deletion',
   assert.equal(saved[1].color, 'blue');
 
   form = open([saved[1]]);
-  form.querySelector('option').setAttribute('selected', '');
+  assert.equal(form.querySelector('[data-edit-tag]').getAttribute('aria-pressed'), 'true');
   const remove = form.querySelector('[data-delete-tag]');
   remove.click();
   await new Promise(resolve => setImmediate(resolve));
@@ -228,7 +242,7 @@ test('the edit dialog saves the task text and tags only on submit', async () => 
     ...i18n, ...tagApi,
     invoke, svgIcon: () => '',
     todoImageStrip: () => '', loadTodoThumbnails: () => {}, releaseTodoImages: () => {},
-    todoImagePayload: images => images,
+    attachMarkdown: () => () => {}, todoImagePayload: images => images,
   }) });
   const open = () => { exports.openTodoEditor(app, todo, item => saved.push([item.id, item.text]), tags); return app.querySelector('dialog[open]'); };
   let dialog = open();
@@ -285,7 +299,10 @@ test('image paste shows a temporary preview and can save an image-only edit', as
     }
     return element;
   };
-  const revoked = [];
+  const revoked = [], copied = [];
+  Object.assign(document.defaultView.HTMLImageElement.prototype, {
+    decode: async () => {},
+  });
   const api = {
     invoke: async (name, arguments_) => {
       calls.push({ name, arguments_ });
@@ -298,14 +315,16 @@ test('image paste shows a temporary preview and can save an image-only edit', as
   };
   const calls = [], images = {}, editor = {}, saved = [];
   vm.runInNewContext(compile(imagesSource), {
-    document, exports: images, require: () => api,
+    document, exports: images, require: () => api, atob, Blob,
+    ClipboardItem: class { constructor(data) { this.data = data; } },
+    navigator: { clipboard: { write: async ([item]) => copied.push(item.data['image/png']) } },
     createImageBitmap: async () => ({ width: 200, height: 100, close() {} }),
     FileReader: class {
       readAsDataURL() { this.result = png; this.onload(); }
     },
     URL: { createObjectURL: () => 'blob:preview', revokeObjectURL: url => revoked.push(url) },
   });
-  vm.runInNewContext(compile(editorSource), { document, exports: editor, require: () => ({ ...api, ...images }) });
+  vm.runInNewContext(compile(editorSource), { document, exports: editor, require: () => ({ ...api, ...images, attachMarkdown: () => () => {} }) });
   editor.openTodoEditor(app, { id: 7, text: '', completed: false, createdAt: 42 }, item => saved.push(item));
   const form = app.querySelector('form');
   const paste = files => {
@@ -317,6 +336,17 @@ test('image paste shows a temporary preview and can save an image-only edit', as
   assert.equal(paste([]).defaultPrevented, false);
   assert.equal(paste([{ type: 'image/png', size: 3 }]).defaultPrevented, true);
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(form.querySelector('img').getAttribute('src'), 'blob:preview');
+  form.querySelector('[data-preview-image]').click();
+  await new Promise(setImmediate);
+  const viewer = app.querySelector('.todo-images-dialog');
+  assert.equal(viewer.querySelector('img').getAttribute('src'), png);
+  assert.equal(viewer.querySelector('[data-copy]').disabled, false);
+  viewer.querySelector('[data-copy]').click();
+  await new Promise(setImmediate);
+  assert.equal(copied[0].type, 'image/png');
+  assert.equal(Buffer.from(await copied[0].arrayBuffer()).toString('base64'), 'AAAB');
+  viewer.querySelector('[data-close-images]').click();
   assert.equal(form.querySelector('img').getAttribute('src'), 'blob:preview');
   assert.equal(calls.length, 0);
   form.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -346,7 +376,7 @@ test('AI suggestions stay separate and saving a rescheduled multiline draft pass
   vm.runInNewContext(compile(editor), { document, exports, AbortController, require: () => ({
     h: text => text, t: text => text, svgIcon: () => '',
     todoImageStrip: () => '', loadTodoThumbnails: () => {}, releaseTodoImages: () => {},
-    todoImagePayload: images => images,
+    attachMarkdown: () => () => {}, todoImagePayload: images => images,
     requestMainAi: async (_prompt, text) => { aiCalls.push(JSON.parse(text)); return 'Suggestion\nAction item'; },
     invoke: async (_name, args) => { saves.push(args); return { ...todo, text: args.text, scheduledAt: args.time.scheduledAt }; },
   }) });
@@ -373,4 +403,38 @@ test('AI suggestions stay separate and saving a rescheduled multiline draft pass
   await settle();
   assert.equal(saves[0].text, 'Suggestion\nAction item');
   assert.equal(saves[0].time.scheduledAt, new Date('2026-12-19T09:30').getTime());
+});
+
+test('Markdown editing wraps the selection, toggles preview, continues lists and respects IME', () => {
+  const { document, Event } = parseHTML('<form><textarea></textarea></form>');
+  const exports = {};
+  vm.runInNewContext(markdownSource, {
+    exports, document, Event, require: () => ({ default: MarkdownIt, t: text => text, h: text => text }),
+  });
+  const input = document.querySelector('textarea');
+  input.maxLength = 200;
+  input.setSelectionRange = (a, b) => { input.selectionStart = a; input.selectionEnd = b; };
+  input.setRangeText = (text, a, b) => { input.value = input.value.slice(0, a) + text + input.value.slice(b); };
+  input.value = 'one';
+  input.setSelectionRange(0, 3);
+  exports.attachMarkdown(input);
+  const key = (key, props = {}) => input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key, ...props }));
+  key('b', { ctrlKey: true });
+  assert.equal(input.value, '**one**');
+  const toggle = document.querySelector('[data-preview]');
+  toggle.click();
+  assert.equal(input.hidden, true);
+  assert.equal(document.querySelector('.md-preview strong').textContent, 'one');
+  toggle.click();
+  assert.equal(input.value, '**one**');
+  key('b', { ctrlKey: true });
+  assert.equal(input.value, 'one');
+  input.value = '1. one';
+  input.setSelectionRange(6, 6);
+  key('Enter', { isComposing: true });
+  assert.equal(input.value, '1. one');
+  key('Enter');
+  assert.equal(input.value, '1. one\n2. ');
+  key('Enter');
+  assert.equal(input.value, '1. one\n');
 });

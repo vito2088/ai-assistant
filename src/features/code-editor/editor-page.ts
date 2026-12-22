@@ -17,13 +17,14 @@ export class EditorPage {
       return;
     }
     const status = document.createElement('p');
-    status.className = 'empty';
+    status.className = 'empty loading-state';
     status.setAttribute('role', 'status');
     status.textContent = t('正在加载编辑器…');
     host.replaceChildren(status);
     void this.load().then(instance => {
       if (this.host === host && host.isConnected) instance.mount(host, false);
     }).catch(error => {
+      status.classList.remove('loading-state');
       if (this.host === host) status.textContent = t('无法加载编辑器：{0}', [String(error)]);
     });
   }

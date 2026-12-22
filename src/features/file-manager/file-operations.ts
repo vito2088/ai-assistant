@@ -1,7 +1,9 @@
 import { confirm } from '../../shared/app-dialog';
 import { t } from '../../shared/i18n';
 import { tasks, type TaskProgress } from '../tasks/task-center';
-import { archiveEntry, pasteEntry, recycleEntry, renameEntry, type FileEntry } from './file-api';
+import { archiveEntry, pasteEntry, previewPaste, recycleEntry, renameEntry, type FileEntry } from './file-api';
+import { choosePasteConflicts } from './paste-conflicts';
+import { directoryKey } from './folder-favorites';
 
 export type FileAction = 'copy-entry' | 'cut-entry' | 'paste' | 'compress' | 'extract' | 'delete';
 export const supportsRecycle = () => navigator.userAgent.includes('Windows');
@@ -13,10 +15,86 @@ export class FileOperations {
   constructor(
     private readonly notify: (message: string) => void,
     private readonly updateControls: () => void,
-    private readonly refreshDirectory: (directory: string) => void,
+    private readonly refreshDirectory: (directory: string, names?: string[]) => void,
   ) {}
 
   get canPaste() { return !!this.clipboard?.entries.length && !this.pasting; }
+
+  get cutPaths() {
+    return new Set(this.clipboard?.cut ? this.clipboard.entries.map(entry => entry.path) : []);
+  }
+  get busy() { return this.pasting; }
+  get pasteLabel() {
+    if (this.pasting) return t('正在粘贴…');
+    return this.clipboard ? t('粘贴 {0} 项', [this.clipboard.entries.length]) : t('粘贴');
+  }
+
+  cancelCut() {
+    if (!this.clipboard?.cut || this.pasting) return;
+    this.clipboard = undefined;
+    this.updateControls();
+  }
+
+  private async paste(directory: string) {
+    const clipboard = this.clipboard!;
+    const { entries, cut } = clipboard;
+    const moved = new Set<FileEntry>();
+    const parents = new Set<string>();
+    const names: string[] = [];
+    let started = false;
+    let written = 0, skipped = 0, replaced = 0, copies = 0;
+    const summary = () => [
+      t('已写入 {0} 项', [written]),
+      copies && t('副本 {0}', [copies]),
+      replaced && t('替换 {0}', [replaced]),
+      skipped && t('跳过 {0}', [skipped]),
+    ].filter(Boolean).join(' · ');
+    this.pasting = true;
+    this.updateControls();
+    try {
+      const plans = await previewPaste(entries.map(entry => entry.path), directory);
+      const decisions = await choosePasteConflicts(directory, cut, plans);
+      if (!decisions) return;
+      started = true;
+      await tasks.run(t('粘贴'), directory, async report => {
+        const failures: string[] = [];
+        for (const [index, entry] of entries.entries()) {
+          const progress = { total: entries.length, current: entry.name };
+          report({ ...progress, done: index, detail: summary() });
+          try {
+            if (plans[index].error) throw plans[index].error;
+            if (cut) parents.add(entry.path.slice(0, -entry.name.length));
+            const result = await pasteEntry(entry.path, directory, cut, decisions[index]);
+            if (result.name) names.push(result.name);
+            written += result.written;
+            skipped += result.skipped;
+            replaced += result.replaced;
+            copies += result.copies;
+            if (cut && !result.skipped) moved.add(entry);
+          } catch (error) {
+            failures.push(`${entry.name} · ${t(String(error))}`);
+          }
+          report({ ...progress, done: index + 1, detail: summary() });
+        }
+        if (failures.length) throw new Error([summary() + ' · ' + t('有 {0} 项处理失败', [failures.length]), ...failures].join('\n'));
+      });
+      const same = cut && [...parents].every(path => directoryKey(path) === directoryKey(directory));
+      this.notify(same ? t('项目已在此文件夹中') : summary());
+    } catch (error) {
+      this.notify(t('文件操作失败：{0}', [error instanceof Error ? error.message.split('\n')[0] : t(String(error))]));
+    } finally {
+      if (moved.size && this.clipboard === clipboard) {
+        clipboard.entries = entries.filter(entry => !moved.has(entry));
+        if (!clipboard.entries.length) this.clipboard = undefined;
+      }
+      this.pasting = false;
+      this.updateControls();
+      if (started) {
+        for (const path of parents) if (directoryKey(path) !== directoryKey(directory)) this.refreshDirectory(path);
+        this.refreshDirectory(directory, names);
+      }
+    }
+  }
 
   private async batch(title: string, directory: string, entries: FileEntry[],
     operation: (entry: FileEntry, report: (progress: TaskProgress) => void, index: number) => Promise<void>, visible = false) {
@@ -53,24 +131,7 @@ export class FileOperations {
       this.updateControls();
       this.notify(t(cut ? '已剪切，选择目标文件夹后粘贴' : '已复制，选择目标文件夹后粘贴'));
     } else if (action === 'paste' && this.canPaste) {
-      const clipboard = this.clipboard!;
-      const moved = new Set<FileEntry>();
-      this.pasting = true;
-      this.updateControls();
-      try {
-        await this.batch(t('粘贴'), directory, clipboard.entries, async entry => {
-          await pasteEntry(entry.path, directory, clipboard.cut);
-          if (clipboard.cut) moved.add(entry);
-        });
-      } finally {
-        for (const entry of moved) this.refreshDirectory(entry.path.slice(0, -entry.name.length));
-        if (clipboard.cut && this.clipboard === clipboard) {
-          clipboard.entries = clipboard.entries.filter(entry => !moved.has(entry));
-          if (!clipboard.entries.length) this.clipboard = undefined;
-        }
-        this.pasting = false;
-        this.updateControls();
-      }
+      await this.paste(directory);
     } else if ((action === 'compress' || action === 'extract') && entries.length) {
       const title = t(action === 'extract' ? '解压 ZIP' : '压缩为 ZIP');
       await this.batch(entries.length === 1 ? title + ' · ' + entries[0].name : title, directory, entries,

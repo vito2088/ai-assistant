@@ -5,7 +5,7 @@ pub(crate) mod preview;
 mod recycle;
 #[cfg(windows)]
 pub(crate) mod recycle_bin;
-mod transfer;
+pub(crate) mod transfer;
 mod volumes;
 
 use serde::Serialize;
@@ -196,14 +196,35 @@ pub(crate) async fn files_validate_save(
 }
 
 #[tauri::command]
+pub(crate) async fn files_paste_preview(
+    sources: Vec<String>,
+    directory: String,
+) -> Result<Vec<transfer::Preview>, String> {
+    let directory = paths::absolute(&directory)?;
+    let sources = sources
+        .iter()
+        .map(|path| paths::absolute(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    filesystem(move || {
+        Ok(sources
+            .iter()
+            .map(|source| transfer::preview(source, &directory))
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn files_paste(
     source: String,
     directory: String,
     cut: bool,
-) -> Result<(), String> {
+    decisions: Vec<transfer::Decision>,
+    locale: String,
+) -> Result<transfer::Outcome, String> {
     let source = paths::absolute(&source)?;
     let directory = paths::absolute(&directory)?;
-    filesystem(move || transfer::paste(&source, &directory, cut)).await
+    filesystem(move || transfer::paste(&source, &directory, cut, decisions, &locale)).await
 }
 
 #[tauri::command]

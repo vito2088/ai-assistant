@@ -925,6 +925,7 @@ pub fn run() {
             file_manager::preview::files_preview_document,
             file_manager::files_validate_selection,
             file_manager::files_validate_save,
+            file_manager::files_paste_preview,
             file_manager::files_paste,
             file_manager::files_recycle,
             file_manager::files_archive,

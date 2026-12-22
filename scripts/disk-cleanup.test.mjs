@@ -150,3 +150,26 @@ test('agent caches and diagnostic logs can be selected separately', async () => 
   await view.action('tool-disk-remove');
   assert.deepEqual(selectedIds, [1]);
 });
+
+test('large file review requires individual selection and includes only selected paths in confirmation', async () => {
+  let prompt;
+  const view = setup(async (command, args) => {
+    if (command === 'disk_cleanup_drives') return drives;
+    if (command === 'disk_cleanup_scan') {
+      assert.equal(args.largeFiles, true);
+      return { ...scan, files: ['clip.mp4', 'archive.zip'].map((path, id) =>
+        ({ id, category: 'largeFiles', modifiedMs: 0, path, bytes: 120 * 1024 ** 2 })) };
+    }
+    assert.fail(command);
+  }, async message => { prompt = message; return false; });
+  await view.cleanup.open();
+  await view.action('tool-disk-large');
+  assert.equal(view.document.querySelector('[data-disk-category], [data-disk-page-select]'), null);
+  const target = view.document.querySelector('[data-disk-file="1"]');
+  assert.equal(target.checked, false);
+  target.checked = true;
+  view.document.querySelector('[data-disk-cleanup]').onchange({ target });
+  await view.action('tool-disk-remove');
+  assert.match(prompt, /archive.zip/);
+  assert.doesNotMatch(prompt, /clip.mp4/);
+});

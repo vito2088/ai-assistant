@@ -1,9 +1,9 @@
 import { pickOpen } from './file-picker';
-import { addressTarget, COMPUTER, defaultFileSort, DirectoryNavigation, type DirectoryTarget, type FileSort } from './directory-navigation';
+import { addressTarget, COMPUTER, defaultFileSort, DirectoryNavigation, pathSegments, type DirectoryTarget, type FileSort } from './directory-navigation';
 import { escapeHtml as esc, getLocale, h, t } from '../../shared/i18n';
 import { createFile, createFolder, openPath, renameEntry, type FileEntry, type FileLocations } from './file-api';
 import { FileMenu } from './file-menu';
-import type { FolderFavorites } from './folder-favorites';
+import { directoryKey, type FolderFavorites } from './folder-favorites';
 import { supportsRecycle, type FileOperations } from './file-operations';
 import { FileSelection } from './file-selection';
 import { batchRename } from './batch-rename';
@@ -12,7 +12,7 @@ import { locationOptions, volumesView } from './volume-view';
 import './file-manager.css';
 
 
-type Visit = { target: DirectoryTarget; filter: string; scrollTop: number };
+type Visit = { target: DirectoryTarget; filter: string; scrollTop: number; openedPath?: string };
 
 export class FolderView {
   private root = document.createElement('section');
@@ -29,6 +29,7 @@ export class FolderView {
   private initialized = false;
 
   private scrollTop = 0;
+  private pendingReveal?: string;
 
   constructor(
     private readonly start: string | null,
@@ -113,8 +114,17 @@ export class FolderView {
         this.editName(this.catalog.path);
         return;
       }
-      if (!(event.target as Element).closest('.files-list') || this.navigation.loading) return;
+      const target = event.target as Element;
+      if (target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=true]')) return;
+      if (key === 'escape') this.operations.cancelCut();
+      if (this.navigation.loading) return;
       const directory = this.catalog?.path;
+      if ((event.ctrlKey || event.metaKey) && key === 'v' && directory && this.operations.canPaste) {
+        event.preventDefault();
+        void this.operations.run('paste', directory);
+        return;
+      }
+      if (!target.closest('.files-list')) return;
       const entries = this.selection?.items ?? [];
       if (!directory) return;
       if (key === 'enter' && entries.length === 1 && !(event.target as Element).closest('button')) {
@@ -123,9 +133,6 @@ export class FolderView {
       } else if (key === 'f2' && entries.length) {
         event.preventDefault();
         void this.renameSelected(directory, entries);
-      } else if ((event.ctrlKey || event.metaKey) && key === 'v' && this.operations.canPaste) {
-        event.preventDefault();
-        void this.operations.run('paste', directory);
       } else if ((event.ctrlKey || event.metaKey) && entries.length && (key === 'c' || key === 'x')) {
         event.preventDefault();
         void this.operations.run(key === 'c' ? 'copy-entry' : 'cut-entry', directory, entries);
@@ -141,7 +148,7 @@ export class FolderView {
     else void openPath(entry.path).catch(error => this.notify(t('文件操作失败：{0}', [t(String(error))])));
   }
 
-  private async copyPath(entry: FileEntry) {
+  private async copyPath(entry: { path: string }) {
     await navigator.clipboard.writeText(entry.path);
     this.notify(t('已复制路径'));
   }
@@ -160,6 +167,10 @@ export class FolderView {
     if (entry && !this.selection?.has(entry)) this.selection?.select(entry);
     const entries = entry ? this.selection?.items ?? [entry] : [];
     this.menu.open(event, entries, !!directory, this.operations.canPaste, !!entry?.directory && this.favorites.has(entry.path), action => {
+      if (action === 'paste' && directory) {
+        void this.operations.run('paste', entries.length === 1 && entry?.directory ? entry.path : directory.path);
+        return;
+      }
       if (action === 'favorite' || action === 'unfavorite') {
         if (entry?.directory) this.toggleFavorite(entry.path);
         return;
@@ -224,6 +235,7 @@ export class FolderView {
       host.replaceChildren(this.root);
       this.root.querySelector<HTMLElement>('.files-list')!.scrollTop = this.scrollTop;
     }
+    this.revealReturnedFolder();
     this.updatePaste();
     this.favorites.renderToggle(this.root, this.catalog?.path);
     if (!this.initialized) {
@@ -247,12 +259,28 @@ export class FolderView {
     if (button) {
       button.hidden = !this.catalog;
       button.disabled = !this.operations.canPaste || this.navigation.loading;
+      button.title = this.operations.pasteLabel + ' (Ctrl+V)';
+      button.setAttribute('aria-label', this.operations.pasteLabel);
+      button.classList.toggle('loading-state', this.operations.busy);
     }
+    this.updateCutRows();
   }
 
-  refreshDirectory(matches: (path: string) => boolean) {
+  private updateCutRows() {
+    const cut = this.operations.cutPaths;
+    this.root.querySelectorAll<HTMLElement>('tr[data-file-index]').forEach(row => {
+      const entry = this.catalog?.entries[Number(row.dataset.fileIndex)];
+      row.classList.toggle('files-cut', !!entry && cut.has(entry.path));
+    });
+  }
+
+  refreshDirectory(matches: (path: string) => boolean, names?: string[]) {
     const path = this.catalog?.path;
-    if (path && !this.navigation.loading && matches(path)) void this.go(path, true);
+    if (path && !this.navigation.loading && matches(path)) {
+      void this.go(path, true).then(opened => {
+        if (opened && names?.length && this.catalog?.path === path) this.selection?.revealMany(names);
+      });
+    }
   }
 
   private async initialize() {
@@ -264,7 +292,13 @@ export class FolderView {
 
   private async go(target: DirectoryTarget, reload = false, direction?: 'back' | 'forward') {
     const current = this.catalog?.path ?? (this.navigation.onComputer ? COMPUTER : undefined);
-    const previous = { filter: this.filter, scrollTop: this.scrollTop };
+    const list = this.root.querySelector<HTMLElement>('.files-list')!;
+    const previous = {
+      filter: this.filter,
+      scrollTop: list.isConnected ? list.scrollTop : this.scrollTop,
+      // Keep the path clicked in the listing even if opening a link resolves to another directory.
+      openedPath: typeof target === 'string' ? target : undefined,
+    };
     const opened = await this.navigation.open(target, reload);
     if (opened) {
       this.address = this.catalog?.path ?? '';
@@ -280,17 +314,37 @@ export class FolderView {
         this.filter = restored?.filter ?? '';
         this.scrollTop = restored?.scrollTop ?? 0;
         this.selection?.clear();
+        this.pendingReveal = restored?.openedPath ?? (typeof current === 'string' ? current : undefined);
       }
       this.onLocation();
       this.update();
+      this.revealReturnedFolder();
     }
     return opened;
+  }
+
+  private revealReturnedFolder() {
+    if (!this.pendingReveal || !this.root.isConnected) return;
+    const path = this.pendingReveal;
+    this.pendingReveal = undefined;
+    if (!this.catalog) return;
+    // A breadcrumb can jump several levels. Reveal the direct child of the visible directory.
+    const segments = pathSegments(path);
+    const parent = directoryKey(this.catalog.path);
+    const index = segments.findIndex(segment => directoryKey(segment.path) === parent);
+    if (index < 0 || index + 1 === segments.length) return;
+    const child = directoryKey(segments[index + 1].path);
+    const folder = this.catalog.entries.find(entry => entry.directory && directoryKey(entry.path) === child);
+    if (folder && this.selection?.reveal(folder.name)) {
+      this.scrollTop = this.root.querySelector<HTMLElement>('.files-list')!.scrollTop;
+    }
   }
 
   private update() {
     const directory = this.catalog;
     const onComputer = this.navigation.onComputer || (this.navigation.revision <= 1 && this.start === null && !this.catalog);
     const status = this.root.querySelector<HTMLElement>('.files-status')!;
+    status.classList.toggle('loading-state', this.navigation.loading);
     status.textContent = this.navigation.status;
     status.hidden = !this.navigation.status;
     const address = this.root.querySelector<HTMLInputElement>('[name="address"]')!;
@@ -300,6 +354,9 @@ export class FolderView {
     const crumbs = this.root.querySelector<HTMLElement>('.files-crumbs')!;
     crumbs.innerHTML = `<div class="files-trail">${breadcrumbs(directory?.path ?? '')}</div>`;
     crumbs.scrollLeft = 0;
+    const copyAddress = this.root.querySelector<HTMLButtonElement>('[data-files="copy-address"]')!;
+    copyAddress.hidden = !directory;
+    copyAddress.disabled = this.navigation.loading;
     this.root.querySelector<HTMLButtonElement>('[data-files="back"]')!.disabled = !this.back.length;
     this.root.querySelector<HTMLButtonElement>('[data-files="forward"]')!.disabled = !this.forward.length;
     this.root.querySelector<HTMLButtonElement>('[data-files="up"]')!.disabled = !directory;
@@ -333,6 +390,7 @@ export class FolderView {
     list.innerHTML = this.navigation.onComputer ? volumesView(this.navigation.locations?.volumes ?? [], this.filter)
       : this.catalog ? directoryRows(this.catalog.entries, this.filter, this.sort) : '';
     list.scrollTop = this.scrollTop;
+    this.updateCutRows();
     this.selection?.render();
   }
 
@@ -381,6 +439,7 @@ export class FolderView {
     const volume = this.navigation.onComputer ? this.navigation.locations?.volumes[index] : undefined;
     const folderPath = volume?.path ?? (entry?.directory ? entry.path : undefined);
     switch (button.dataset.files) {
+      case 'copy-address': if (directory && !this.navigation.loading) await this.copyPath(directory); break;
       case 'edit-address': this.editAddress(true); break;
       case 'crumb': if (button.dataset.path) await this.go(button.dataset.path); break;
       case 'back':

@@ -1,3 +1,4 @@
+import { attachMarkdown, markdown } from './markdown';
 import { confirm } from '../../shared/app-dialog';
 import { h, t } from '../../shared/i18n';
 import { svgIcon } from '../../shared/icons';
@@ -28,10 +29,10 @@ export function openNoteDetails(note: NoteItem, restoreFocus: () => void) {
   time.className = 'note-dialog-time';
   time.textContent = noteTime(note.updatedAt, true);
   const content = document.createElement('div');
-  content.className = 'note-details-content';
+  content.className = 'note-details-content md-body';
   content.tabIndex = 0;
   content.setAttribute('aria-label', t('笔记内容'));
-  content.textContent = note.content;
+  content.innerHTML = markdown(note.content);
   dialog.append(time, content);
   dialog.querySelector('[data-note-close]')!.addEventListener('click', () => dialog.close());
   dialog.showModal();
@@ -57,6 +58,7 @@ export function openNoteEditor(note: NoteItem | null, save: (id: number | null, 
   const error = form.querySelector<HTMLElement>('#note-editor-error')!;
   input.value = note?.content ?? '';
   const initial = input.value;
+  const edit = attachMarkdown(input);
   const submitLabel = submit.textContent;
   let saving = false;
   let confirming = false;
@@ -88,6 +90,7 @@ export function openNoteEditor(note: NoteItem | null, save: (id: number | null, 
     if (saving || confirming) return;
     if (!input.value.trim()) {
       showError(t('请输入笔记内容'));
+      edit();
       input.focus();
       return;
     }
@@ -102,6 +105,7 @@ export function openNoteEditor(note: NoteItem | null, save: (id: number | null, 
       dialog.close();
     } catch (reason) {
       showError(t(reason instanceof Error ? reason.message : String(reason)));
+      edit();
       input.focus();
     } finally {
       saving = false;

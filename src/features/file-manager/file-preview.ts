@@ -38,7 +38,7 @@ export function showFilePreview(entry: FileEntry) {
     <h2 id="files-preview-title" title="${esc(entry.name)}">${esc(entry.name)}</h2>
     <button type="button" data-preview-system>${svgIcon('expand')}${h('用系统打开')}</button>
     <button type="button" data-preview-close aria-label="${h('关闭')}" autofocus>${svgIcon('close')}</button>
-  </header><p class="file-preview-message" role="status">${h('正在读取预览…')}</p><div class="file-preview-content"></div>`;
+  </header><p class="file-preview-message loading-state" role="status">${h('正在读取预览…')}</p><div class="file-preview-content"></div>`;
   const status = dialog.querySelector<HTMLElement>('[role="status"]')!;
   const body = dialog.querySelector<HTMLElement>('.file-preview-content')!;
   const origin = document.activeElement;
@@ -46,6 +46,7 @@ export function showFilePreview(entry: FileEntry) {
   const { signal } = controller;
   const message = (text: string) => {
     if (signal.aborted) return;
+    status.classList.toggle('loading-state', text === t('正在读取预览…'));
     status.textContent = text;
     status.hidden = !text;
   };

@@ -26,3 +26,18 @@
 .app-system-info{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .app-system-row small{color:var(--ink-muted)}
 .app-system-info small:empty{display:none}
+
+.apps-system-toolbar .loading-state{margin-right:auto;font-size:var(--text-control);color:var(--ink-muted)}
+.app-system-info{flex:1}
+.app-system-icon,.apps-skeleton i{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:var(--accent-light);color:var(--accent-strong);font-size:18px;font-weight:650}
+.app-system-icon:has(img){background:none}
+.app-system-icon img{width:34px;height:34px;object-fit:contain}
+.apps-skeleton>div{display:flex;gap:12px;align-items:center;padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line);margin-bottom:6px}
+.apps-skeleton :is(i,span,b){background:var(--line)}
+.apps-skeleton span{height:12px;width:32%;border-radius:4px;box-shadow:0 17px 0 -2px var(--line-soft);margin-bottom:15px}
+.apps-skeleton>div:nth-child(even) span{width:23%}
+.apps-skeleton b{height:28px;width:70px;border-radius:7px;margin-left:auto}
+@media(prefers-reduced-motion:no-preference){
+  .apps-skeleton{animation:apps-pulse 1.4s ease-in-out infinite alternate}
+}
+@keyframes apps-pulse{to{opacity:.48}}

@@ -23,6 +23,7 @@ export async function openSettingsEditor(onSaved: () => Promise<void>) {
   async function validate() {
     const version = ++revision;
     valid = false; save.disabled = true;
+    status.classList.add('loading-state');
     status.textContent = t('正在校验…'); status.classList.remove('invalid');
     try {
       await invoke('validate_settings_json', { content: input.value });
@@ -30,6 +31,7 @@ export async function openSettingsEditor(onSaved: () => Promise<void>) {
       valid = true; save.disabled = saving;
       status.textContent = t('配置格式正确，可以保存');
     } catch (error) { if (version === revision) report(error); }
+    finally { if (version === revision) status.classList.remove('loading-state'); }
   }
   input.addEventListener('input', () => {
     ++revision; valid = false; save.disabled = true; clearTimeout(timer);

@@ -392,12 +392,116 @@ pub(crate) enum GitUpdate {
     Stage,
 }
 
-fn update_project_git(directory: &Path, action: GitUpdate) -> Result<(), String> {
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FetchResult {
+    added: usize,
+    updated: usize,
+    failed: Vec<(String, String)>,
+    succeeded: bool,
+}
+
+fn tracking_refs(directory: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let refs = git_output(git(
+        directory,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%00%(objectname)%00%(symref)",
+            "refs/remotes",
+            "refs/tags",
+        ],
+    )?)?;
+    Ok(refs
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once('\0')?;
+            let (oid, symbolic) = rest.split_once('\0')?;
+            symbolic
+                .is_empty()
+                .then(|| (name.to_owned(), oid.to_owned()))
+        })
+        .collect())
+}
+
+fn fetch_remotes(directory: &Path) -> Result<FetchResult, String> {
+    let remotes = git_output(git(directory, &["remote"])?)?;
+    let before = tracking_refs(directory)?;
+    let mut failed = Vec::new();
+    let mut succeeded = false;
+    for remote in remotes.lines().filter(|name| !name.is_empty()) {
+        let skip = git(
+            directory,
+            &[
+                "config",
+                "--bool",
+                "--get",
+                &format!("remote.{remote}.skipDefaultUpdate"),
+            ],
+        )?;
+        if skip.stdout.starts_with(b"true") {
+            continue;
+        }
+        // Fetch separately so an unavailable mirror doesn't hide successful updates.
+        let output = git(directory, &["fetch", "--no-write-fetch-head", "--", remote])?;
+        if output.status.success() {
+            succeeded = true;
+            continue;
+        }
+        let detail = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        let reason = if [
+            "authentication",
+            "permission denied",
+            "could not read username",
+            "terminal prompts disabled",
+            "403",
+            "401",
+        ]
+        .iter()
+        .any(|part| detail.contains(part))
+        {
+            "请检查 Git 凭据和仓库访问权限"
+        } else if [
+            "could not resolve",
+            "timed out",
+            "failed to connect",
+            "connection reset",
+            "unable to access",
+        ]
+        .iter()
+        .any(|part| detail.contains(part))
+        {
+            "请检查网络、代理和远程地址"
+        } else if detail.contains("cannot lock ref") || detail.contains("another git process") {
+            "远程引用被占用或冲突，请检查后重试"
+        } else {
+            "获取失败，请检查远程配置和仓库权限"
+        };
+        failed.push((remote.into(), reason.into()));
+    }
+    if !succeeded && failed.is_empty() {
+        return Err("项目没有可获取的远程仓库".into());
+    }
+    let after = tracking_refs(directory)?;
+    let mut result = FetchResult {
+        added: 0,
+        updated: 0,
+        failed,
+        succeeded,
+    };
+    for (name, oid) in after {
+        match before.get(&name) {
+            None => result.added += 1,
+            Some(old) if *old != oid => result.updated += 1,
+            _ => {}
+        }
+    }
+    Ok(result)
+}
+
+fn update_project_git(directory: &Path, action: GitUpdate) -> Result<Option<FetchResult>, String> {
     require_worktree(directory)?;
     match action {
-        GitUpdate::Fetch => {
-            git_output(git(directory, &["fetch", "--all"])?)?;
-        }
+        GitUpdate::Fetch => return fetch_remotes(directory).map(Some),
         GitUpdate::Pull => {
             let head = git_head(directory)?;
             if head.detached {
@@ -429,7 +533,7 @@ fn update_project_git(directory: &Path, action: GitUpdate) -> Result<(), String>
             git_output(git(directory, &["add", "--all"])?)?;
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 #[derive(Serialize)]
@@ -470,7 +574,7 @@ pub(crate) async fn project_git_update(
     app: AppHandle,
     id: i64,
     action: GitUpdate,
-) -> Result<(), String> {
+) -> Result<Option<FetchResult>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         update_project_git(&project_directory(&crate::db(&app)?, id)?, action)
     })
@@ -750,7 +854,12 @@ mod tests {
         configure_author(&local);
         run(&author, &["commit", "--allow-empty", "-m", "remote update"]);
         run(&author, &["push"]);
-        update_project_git(&local, GitUpdate::Fetch).unwrap();
+        let result = fetch_remotes(&local).unwrap();
+        assert_eq!((result.added, result.updated), (0, 1));
+        assert!(result.failed.is_empty());
+        run(&local, &["remote", "add", "broken", "../missing"]);
+        let retry = fetch_remotes(&local).unwrap();
+        assert_eq!((retry.added, retry.updated, retry.failed.len()), (0, 0, 1));
         let status = project_status(&local).unwrap();
         assert_eq!(status.upstream.as_deref(), Some("origin/main"));
         assert_eq!((status.ahead, status.behind), (0, 1));

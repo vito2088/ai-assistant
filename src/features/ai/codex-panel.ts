@@ -149,7 +149,7 @@ export class CodexPanel {
           ${groups.size?`<h3>${h('项目')}</h3>${this.projectList(groups)}`:''}
           <h3>${this.query?h('搜索结果'):h('最近聊天')}</h3>
           <div class="codex-recent">${this.rows.map(row=>this.threadRow(row)).join('')}</div>
-          ${this.loading?`<p role="status">${h('正在加载…')}</p>`:this.cursor?`<button class="codex-more" data-action="aiw-codex-more">${h('加载更多')}</button>`:!this.rows.length&&!this.error?`<p>${h('暂无记录')}</p>`:''}
+          ${this.loading?`<p class="loading-state" role="status">${h('正在加载…')}</p>`:this.cursor?`<button class="codex-more" data-action="aiw-codex-more">${h('加载更多')}</button>`:!this.rows.length&&!this.error?`<p>${h('暂无记录')}</p>`:''}
         </div>
       </aside>
       <div class="codex-main">

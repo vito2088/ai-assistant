@@ -133,7 +133,7 @@ export class AboutSettings {
       </dl>
       <div class="about-update">
         <div class="about-update-actions">${this.updateButton()}<button type="button" class="open-button" data-action="check-app-updates" ${this.busy ? 'disabled' : ''}>${h('检查更新')}</button><a class="about-repository" href="${releaseUrl}" data-action="open-latest-release">${h('打开发布页')} <span aria-hidden="true">↗</span></a></div>
-        <p role="status">${this.updateMessage()}</p>
+        <p role="status" class="${this.status === 'checking' || this.status === 'installing' ? 'loading-state' : ''}">${this.updateMessage()}</p>
         ${this.status === 'downloading' && total ? `<div class="about-update-progress">${this.progressView(total)}</div>` : ''}
       </div>
     </section>`;

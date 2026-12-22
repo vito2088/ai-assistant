@@ -1,3 +1,4 @@
+import { markdownSummary } from './markdown';
 import { svgIcon } from '../../shared/icons';
 import { h, getLocale, escapeHtml as esc } from '../../shared/i18n';
 import './notes.css';
@@ -24,7 +25,7 @@ export function notesPage(notes: readonly NoteItem[], noteActions: (note: NoteIt
           <button type="button" data-action="delete-note" data-id="${note.id}" title="${h('删除')}" aria-label="${h('删除')}">${svgIcon('trash')}</button>
         </div>
       </header>
-      <div class="note-content">${esc(note.content)}</div>
+      <div class="note-content">${esc(markdownSummary(note.content))}</div>
       ${noteActions(note)}
     </article>`).join('') : `<div class="empty"><div class="empty-icon">${svgIcon('edit')}</div><strong>${h('还没有笔记')}</strong></div>`}</div>
   </section>`;

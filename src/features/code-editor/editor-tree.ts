@@ -47,7 +47,7 @@ export class EditorTree {
       const folder = this.folders.get(path);
       if (folder?.error) return `<div class="code-tree-status" role="status">${h('无法读取文件夹：{0}', [folder.error])}</div>`;
       if (!folder?.entries.length) {
-        return `<div class="code-tree-status">${h(folder?.loading || !folder ? '正在读取文件夹…' : '此文件夹为空')}</div>`;
+        return `<div class="code-tree-status${folder?.loading || !folder ? ' loading-state' : ''}">${h(folder?.loading || !folder ? '正在读取文件夹…' : '此文件夹为空')}</div>`;
       }
       return folder.entries.slice().sort((a, b) => Number(b.directory) - Number(a.directory) || collator.compare(a.name, b.name))
         .map(entry => {

@@ -94,6 +94,7 @@ export class RecycleBinView {
     const list = this.root.querySelector<HTMLElement>('.files-list')!;
     this.root.querySelector<HTMLButtonElement>('[data-bin="refresh"]')!.disabled = this.busy;
     this.root.querySelector<HTMLButtonElement>('[data-bin="empty"]')!.disabled = this.busy || !this.items.length || !!query;
+    status.classList.toggle('loading-state', this.busy && !this.error);
     if (this.busy || this.error) {
       status.textContent = this.error || t('正在更新回收站…');
       list.replaceChildren();

@@ -1,9 +1,10 @@
+import { attachMarkdown } from './markdown';
 import { invoke } from '@tauri-apps/api/core';
 import { t as tr, h } from '../../shared/i18n';
 import { svgIcon } from '../../shared/icons';
 import { requestMainAi } from '../ai/main-ai';
 import type { Todo } from './todo-view';
-import { loadTodoThumbnails, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, todoImageStrip, type TodoImageDraft } from './todo-images';
+import { openTodoImages, loadTodoThumbnails, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, todoImageStrip, type TodoImageDraft } from './todo-images';
 import { readTodoTags, todoTagPicker, updateTodoTagSummary, type TodoTag } from './todo-tags';
 
 export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Todo) => void, tags: readonly TodoTag[] = [], mode: 'edit' | 'child' = 'edit') {
@@ -29,7 +30,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
         <label>${h('修改要求（选填）')}<input type="text" data-ai-instruction maxlength="200" placeholder="${h('例如：精简为行动项')}"></label>
         <button type="button" class="text-button" data-ai-polish>${h('AI 优化')}</button>
       </div>
-      <p data-ai-status class="todo-image-hint" role="status" hidden></p>
+      <p data-ai-status class="todo-image-hint loading-state" role="status" hidden></p>
       <section class="todo-ai-preview" data-ai-preview hidden>
         <label for="todo-ai-result">${h('AI 建议')}</label>
         <textarea id="todo-ai-result" rows="4"></textarea>
@@ -49,6 +50,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
   let pasting = false;
   let aiRequest: AbortController | undefined;
   input.value = child ? '' : todo.text;
+  const editText = attachMarkdown(input);
   const time = form.querySelector<HTMLInputElement>('#todo-edit-time')!;
   const date = new Date(todo.scheduledAt ?? todo.createdAt);
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
@@ -85,6 +87,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
     if (!child) loadTodoThumbnails(imageStrip, todo.id);
   };
   const showError = (message: string) => {
+    editText();
     error.textContent = message;
     error.hidden = false;
     input.focus();
@@ -99,6 +102,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
   form.querySelector('[data-ai-dismiss]')!.addEventListener('click', () => { preview.hidden = true; input.focus(); });
   apply.addEventListener('click', () => {
     if (apply.disabled) return;
+    editText();
     input.value = result.value.trim();
     preview.hidden = true;
     input.focus();
@@ -138,6 +142,11 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
     }
   });
   imageStrip.addEventListener('click', event => {
+    const preview = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-preview-image]');
+    if (preview && !saving && !pasting) {
+      openTodoImages(app, todo.id, images, Number(preview.dataset.previewImage));
+      return;
+    }
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-remove-todo-image]');
     if (!button || saving || pasting) return;
     const index = Number(button.dataset.removeTodoImage);
@@ -155,6 +164,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
     error.hidden = true;
     pasting = true;
     submit.disabled = true;
+    hint.classList.add('loading-state');
     hint.textContent = tr('正在添加图片…');
     try {
       const additions = await prepareTodoImages(files, images);
@@ -166,6 +176,7 @@ export function openTodoEditor(app: HTMLElement, todo: Todo, onSaved: (todo: Tod
       pasting = false;
       if (dialog.isConnected) {
         submit.disabled = false;
+        hint.classList.remove('loading-state');
         hint.textContent = tr('在输入框中粘贴剪贴板图片');
         renderImages();
       }

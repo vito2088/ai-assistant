@@ -47,10 +47,10 @@ export function todoTagFilter(tags: readonly TodoTag[], filter: TodoTagFilter) {
 const tagSummary = (count: number) => count ? t('标签（已选 {0}）', [count]) : t('选择标签');
 
 export function todoTagPicker(tags: readonly TodoTag[], selected: readonly number[], disabled = false) {
-  return tags.length ? `<details class="todo-tag-picker">
+  return tags.length ? `<details class="todo-tag-picker" open>
     <summary>${svgIcon('tag')}<span data-todo-tag-summary>${esc(tagSummary(selected.length))}</span></summary>
     <div class="todo-tag-options" role="group" aria-label="${h('选择标签')}">
-      ${tags.map(tag => `<label class="todo-tag" ${todoTagColorAttributes(tag.color)}><input type="checkbox" name="todo-tag" value="${tag.id}" ${selected.includes(tag.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${esc(tag.name)}</label>`).join('')}
+      ${tags.map(tag => `<label class="todo-tag" ${todoTagColorAttributes(tag.color)}><input type="checkbox" name="todo-tag" value="${tag.id}" ${selected.includes(tag.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="todo-tag-mark" aria-hidden="true">${svgIcon('check')}</span>${esc(tag.name)}</label>`).join('')}
     </div>
   </details>` : '';
 }
@@ -75,14 +75,13 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
   dialog.className = 'todo-tag-dialog';
   dialog.setAttribute('aria-labelledby', 'todo-tag-title');
   dialog.innerHTML = `
-    <div class="compact-dialog-heading"><strong id="todo-tag-title">${h(management ? '管理标签' : '新建标签')}</strong></div>
+    <div class="compact-dialog-heading"><strong id="todo-tag-title">${h(management ? '管理标签' : '新增标签')}</strong></div>
     <form class="todo-tag-form">
-      ${management ? `<label for="todo-tag-existing">${h('选择标签')}</label>
-        <select id="todo-tag-existing" autofocus>
-          ${tags.map(tag => `<option value="${tag.id}">${esc(tag.name)}</option>`).join('')}
-        </select>` : ''}
+      ${management ? `<div class="todo-tag-options tag-management" role="group" aria-label="${h('选择标签')}">
+        ${tags.map((tag, index) => `<button type="button" class="todo-tag" data-edit-tag="${tag.id}" ${todoTagColorAttributes(tag.color)} aria-pressed="${index === 0}">${esc(tag.name)}</button>`).join('')}
+      </div>` : ''}
       <label for="todo-tag-name">${h('标签名称')}</label>
-      <input id="todo-tag-name" type="text" value="${esc(tags[0]?.name ?? '')}" required ${management ? '' : 'autofocus'} aria-describedby="todo-tag-error">
+      <input id="todo-tag-name" type="text" value="${esc(tags[0]?.name ?? '')}" required maxlength="24" autofocus aria-describedby="todo-tag-error">
       <fieldset class="todo-tag-colors">
         <legend>${h('标签颜色')}</legend>
         ${Object.entries(tagColors).map(([color, label]) => `<label class="todo-tag-color-option" data-tag-color="${color}" title="${h(label)}">
@@ -103,7 +102,8 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
     </form>`;
   const form = dialog.querySelector<HTMLFormElement>('form')!;
   const name = form.querySelector<HTMLInputElement>('#todo-tag-name')!;
-  const existing = form.querySelector<HTMLSelectElement>('#todo-tag-existing');
+  const choices = form.querySelectorAll<HTMLButtonElement>('[data-edit-tag]');
+  let current = tags[0];
   const colors = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
   const custom = form.querySelector<HTMLInputElement>('input[type="color"]')!;
   const customLabel = custom.closest('label')!;
@@ -131,18 +131,21 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
   for (const option of colors) option.addEventListener('change', () => { if (option.checked) selectColor(option.value); });
   custom.addEventListener('input', () => selectColor(custom.value));
   custom.addEventListener('change', () => selectColor(custom.value));
-  const selectedTag = () => tags.find(tag => tag.id === Number(existing?.value));
-  existing?.addEventListener('change', () => {
-    const tag = selectedTag();
-    if (!tag) return;
+  choices.forEach((button, index) => button.addEventListener('click', () => {
+    const tag = tags[index];
+    if (tag === current) return;
+    current = tag;
+    choices.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
     name.value = tag.name;
     custom.value = defaultTagPickerColor;
     selectColor(tag.color);
-  });
+    error.hidden = true;
+    name.select();
+  }));
   const setSaving = (saving: boolean) => {
     submit.disabled = cancel.disabled = saving;
     name.readOnly = custom.disabled = saving;
-    if (existing) existing.disabled = saving;
+    choices.forEach(button => { button.disabled = saving; });
     if (remove) remove.disabled = saving;
     for (const option of colors) option.disabled = saving;
   };
@@ -153,7 +156,7 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
     focus.focus();
   };
   remove?.addEventListener('click', async () => {
-    const tag = selectedTag();
+    const tag = current;
     if (!management || !tag || submit.disabled) return;
     error.hidden = true;
     setSaving(true);
@@ -182,8 +185,8 @@ export function openTodoTagEditor(app: HTMLElement, onSaved: (tag: TodoTag) => v
     setSaving(true);
     let tag: TodoTag;
     try {
-      tag = existing
-        ? await invoke<TodoTag>('update_todo_tag', { id: Number(existing.value), name: name.value, color: selectedColor })
+      tag = current
+        ? await invoke<TodoTag>('update_todo_tag', { id: current.id, name: name.value, color: selectedColor })
         : await invoke<TodoTag>('create_todo_tag', { name: name.value, color: selectedColor });
     } catch (failure) {
       showError(failure, name);

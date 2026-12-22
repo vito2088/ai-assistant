@@ -27,6 +27,8 @@ import { featureGroups, parseVisibility, groupState, isFeatureAvailable, setFeat
 import { parseTodoGrouping, type TodoGrouping } from '../features/documents/todo-timeline';
 import { parseTodoDateDisplay, todoDateOptions, todoDatePrefix, todoForm, todoPage, compactTodoRows, todoRootDrop, type Todo, type TodoDateDisplay } from '../features/documents/todo-view';
 import { installTodoDrag, promotedParent } from '../features/documents/todo-drag';
+import { attachMarkdown } from '../features/documents/markdown';
+import { openTodoDetails } from '../features/documents/todo-details';
 import { openTodoEditor } from '../features/documents/todo-editor';
 import { filterTodosByTag, openTodoTagEditor, readTodoTags, todoTagFilter, updateTodoTagSummary, type TodoTag, type TodoTagFilter } from '../features/documents/todo-tags';
 import { openTodoImages, pastedImages, prepareTodoImages, releaseTodoImages, todoImagePayload, type TodoImageDraft } from '../features/documents/todo-images';
@@ -634,6 +636,8 @@ function render() {
   terminal.beforeRender();
   const focusedEditor = editor.hasFocus;
   appView.innerHTML = (mode === 'expanded' ? expanded() : mode === 'compact' ? compactView() : iconView()) + (notice ? `<div class="toast" role="status">${esc(notice)}</div>` : '');
+  const todoInput = appView.querySelector<HTMLTextAreaElement>('#todo-draft-text');
+  if (todoInput) attachMarkdown(todoInput);
   const status = appView.querySelector('.sidebar-status');
   if (status) {
     for (const type of ['pointerenter', 'pointerleave', 'focusin', 'focusout']) {
@@ -1088,6 +1092,11 @@ async function runAction(action: string, button: HTMLElement) {
       }, todoTags);
       break;
     }
+    case 'todo-details': {
+      const todo = todos.find(item => item.id === id);
+      if (todo) openTodoDetails(app, todo, todoTags);
+      break;
+    }
     case 'view-todo-images': {
       const todo = todos.find(item => item.id === id);
       if (todo?.imageIds?.length) openTodoImages(app, todo.id, todo.imageIds);
@@ -1299,6 +1308,11 @@ app.addEventListener('keydown',event=>{
 });
 
 app.addEventListener('click', async event => {
+  const previewImage = (event.target as HTMLElement).closest<HTMLButtonElement>('#todo-form [data-preview-image]');
+  if (previewImage) {
+    openTodoImages(app, 0, todoImages, Number(previewImage.dataset.previewImage));
+    return;
+  }
   const removeImage = (event.target as HTMLElement).closest<HTMLButtonElement>('#todo-form [data-remove-todo-image]');
   if (removeImage && !savingTodo && !pastingTodoImages) {
     const index = Number(removeImage.dataset.removeTodoImage);

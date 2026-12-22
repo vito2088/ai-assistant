@@ -36,7 +36,7 @@ function fixture(handler=async()=>undefined,accept=false){
     if(name==='@tauri-apps/api/core')return {invoke,Channel:class {onmessage=()=>{};}};
     if(name==='@tauri-apps/plugin-dialog')return {open:async()=>null,save:async()=>null};
     if(name==='../../shared/app-dialog')return {confirm:async()=>accept};
-    if(name==='../../shared/i18n')return {t:s=>s,h:escape,getLocale:()=> 'zh-CN'};return {};
+    if(name==='../../shared/i18n')return {t:(s,args=[])=>s.replace(/\{(\d+)\}/g,(match,n)=>args[n]??match),h:escape,getLocale:()=> 'zh-CN'};return {};
   }});
   const workspace=new TerminalWorkspace(text=>messages.push(text),()=>{},()=>{});
   return {workspace,document,window,calls,messages,terminals,invoke,Terminal};
@@ -534,4 +534,44 @@ test('AI sends only the explicit task and approvals stay bound to the displayed 
   const request=f.calls.find(c=>c.name==='terminal_ai_run');assert.equal(request.args.prompt,'检查服务状态');assert.equal(JSON.stringify(request.args).includes('terminal history must stay local'),false);
   f.document.querySelector('[data-term-action=ai-reject]').click();await tick();const decision=f.calls.find(c=>c.name==='terminal_ai_approve');assert.equal(decision.args.allow,false);assert.equal(decision.args.id,request.args.id);assert.equal(decision.args.approvalId,'approval-id');
   finish('已停止');await task;assert.equal(s.tasks[0].busy,false);assert.equal(s.tasks[0].approvals.length,0);
+});
+
+test('local terminal names are optional and preview the next free Shell name',async()=>{
+  let count=0;
+  const f=fixture(async(name,args)=>name==='terminal_save_profile'?{...args.value,id:'auto-'+(++count)}:undefined);
+  await f.workspace.initialize();f.workspace.afterRender();
+  const open=()=>{
+    f.document.querySelector('[data-term-action=new-local]').click();
+    return f.document.querySelector('dialog input[name=name]');
+  };
+  const save=async()=>{
+    f.document.querySelector('dialog form').dispatchEvent(new f.window.Event('submit',{bubbles:true,cancelable:true}));
+    await tick();
+  };
+  const first=open();
+  assert.equal(first.hasAttribute('required'),false);
+  assert.equal(first.value,'');
+  assert.equal(first.placeholder,'留空使用 PowerShell');
+  await save();
+  assert.equal(f.workspace.sessions[0].name,'PowerShell');
+  const second=open();
+  assert.equal(second.placeholder,'留空使用 PowerShell (2)');
+  second.value='   ';
+  await save();
+  assert.equal(f.workspace.profiles[1].name,'PowerShell (2)');
+  const third=open();
+  const shell=f.document.querySelector('dialog [name=shell]');
+  shell.querySelector('option[value=cmd]').selected=true;
+  shell.dispatchEvent(new f.window.Event('change',{bubbles:true}));
+  assert.equal(third.placeholder,'留空使用 CMD');
+  await save();
+  assert.equal(f.workspace.profiles[2].name,'CMD');
+  f.workspace.editProfile(f.workspace.profiles[0]);
+  const edited=f.document.querySelector('dialog input[name=name]');
+  assert.equal(edited.value,'PowerShell');
+  edited.value='';
+  await save();
+  assert.equal(f.workspace.profiles[0].name,'PowerShell');
+  f.workspace.editProfile(model.newTerminalProfile('ssh'));
+  assert.ok(f.document.querySelector('dialog input[name=name]').hasAttribute('required'));
 });
