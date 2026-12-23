@@ -567,10 +567,6 @@ export const translations: Record<string, { en: string; es: string }> = {
     "en": "Assistant",
     "es": "Asistente"
   },
-  "收起为桌面小图标": {
-    "en": "Collapse to desktop icon",
-    "es": "Contraer a icono de escritorio"
-  },
   "最小化": {
     "en": "Minimize",
     "es": "Minimizar"
@@ -906,10 +902,6 @@ export const translations: Record<string, { en: string; es: string }> = {
   "正在录屏": {
     "en": "Recording",
     "es": "Grabando"
-  },
-  "点击展开，拖动可移动小图标": {
-    "en": "Click to expand; drag to move",
-    "es": "Haz clic para abrir; arrastra para mover"
   },
   "展开": {
     "en": "Expand",
@@ -2577,6 +2569,8 @@ export const translations: Record<string, { en: string; es: string }> = {
   "添加 AI 联系人": {"en": "Add AI contact", "es": "Añadir contacto de IA"},
   "新建群组": {"en": "New group", "es": "Nuevo grupo"},
   "搜索聊天或联系人": {"en": "Search chats or contacts", "es": "Buscar chats o contactos"},
+  "草稿": {"en":"Draft","es":"Borrador"},
+  "上一会话": {"en":"Previous chat","es":"Chat anterior"},
   "有任务进行中": {"en": "Tasks in progress", "es": "Tareas en curso"},
   "开始聊天": {"en": "Start chatting", "es": "Iniciar chat"},
   "可使用": {"en": "Available", "es": "Disponible"},

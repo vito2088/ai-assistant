@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { svgIcon } from '../../shared/icons';
 import { t, h } from '../../shared/i18n';
 import { applyToolEvent, completeNativeTool, toolActivityView, type NativeToolResult } from './ai-tool-state';
-import { createConversation, defaultPermission, materializePlan, nextTasks, permissionLabels, planTasks, restoreConversation, taskLabels, visibleMessages, type Contact, type Conversation, type AgentTask, type AgentMessage, type Permission, type Profile, type CliInfo, type AgentKind } from './ai-workspace-model';
+import { createConversation, defaultPermission, materializePlan, nextTasks, permissionLabels, planTasks, restoreConversation, taskLabels, taskRounds, visibleMessages, type Contact, type Conversation, type AgentTask, type AgentMessage, type Permission, type Profile, type CliInfo, type AgentKind } from './ai-workspace-model';
 import './ai-workspace.css';
 
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -25,6 +25,8 @@ export class AiWorkspace {
   private current='';
   private tab:'chats'|'contacts'='chats';
   private search='';
+  private activeOnly=false;
+  private previous='';
   private cli:Partial<Record<AgentKind,CliInfo>>={};
   private contactCli=new Map<string,CliInfo>();
   private desktopAvailable=false;
@@ -93,14 +95,39 @@ export class AiWorkspace {
   }
   private available(c:Contact){if(c.kind!=='api'){const info=this.info(c);return !!info?.installed&&info.ready!==false;}const p=this.profiles().find(p=>p.id===c.profileId);return !!p?.baseUrl&&!!(c.model||p.model)&&(p.hasKey||/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(p.baseUrl));}
   private badge(c:Contact){return c.kind==='api'?(this.profiles().find(p=>p.id===c.profileId)?.name??t('服务已移除')):c.kind==='codex'?'Codex CLI':'Claude Code';}
+  private switchChat(id:string){
+    if(!this.conversations.some(c=>c.id===id))return;
+    if(id!==this.current)this.previous=this.current;
+    this.current=id;
+    this.tab='chats';
+    this.messageLimit=200;
+  }
+  private chatRow(item:Conversation,round:ReturnType<typeof taskRounds>[number]|undefined){
+    const preview=item.draft.trim()?t('草稿'):item.messages.at(-1)?.text.slice(0,48)||t('开始聊天');
+    const progress=round?`${round.done}/${round.tasks.length} · ${t(taskLabels[round.lead.status])} · ${this.name(round.lead.contactId)}`:preview;
+    return `<button class="aiw-list-item ${item.id===this.current?'selected':''}" data-action="aiw-select" data-id="${esc(item.id)}" title="${esc(progress)}">
+      <span class="aiw-avatar">${item.kind==='group'?groupIcon:esc(item.title.slice(0,1))}</span>
+      <span><strong>${esc(item.title)}</strong><small data-phase="${esc(round?.lead.status)}">${esc(progress)}</small>
+      ${round?`<small>${esc(preview)}</small>`:''}</span></button>`;
+  }
   view(){
     if(typeof document.querySelectorAll==='function')document.querySelectorAll<HTMLDetailsElement>('.ai-workspace details[data-aiw-detail]').forEach(d=>{const scope=d.closest<HTMLElement>('.ai-workspace')?.dataset.conversation??'';this.detailStates.set(`${scope}:${d.dataset.aiwDetail}`,d.open);});
-    const c=this.conversation();const query=this.search.toLocaleLowerCase();
-    const conversations=[...this.conversations].sort((a,b)=>b.updatedAt-a.updatedAt).filter(c=>c.title.toLocaleLowerCase().includes(query));
+    const c=this.conversation();const query=this.search.trim().toLocaleLowerCase();
+    const chats=this.conversations.map(item=>({item,round:taskRounds(item)[0]}));
+    const active=chats.filter(chat=>chat.round?.active).length;
+    const conversations=chats.filter(({item,round})=>{
+      if(this.activeOnly&&!round?.active)return false;
+      return [item.title,...item.members.map(id=>this.name(id)),round?.lead.instruction??''].some(v=>v.toLocaleLowerCase().includes(query));
+    }).sort((a,b)=>Number(b.round?.lead.status==='approval')-Number(a.round?.lead.status==='approval')||
+      Number(!!b.round?.active)-Number(!!a.round?.active)||b.item.updatedAt-a.item.updatedAt);
     const contacts=this.contacts.filter(c=>`${c.name} ${c.aliases.join(' ')}`.toLocaleLowerCase().includes(query));
     return `<section data-conversation="${this.current}" class="ai-workspace ${this.navOpen?'':'aiw-nav-collapsed'}"><aside class="aiw-nav"><header class="aiw-nav-header"><div class="aiw-nav-tabs">${this.button('tab',h('聊天'),`data-tab="chats" class="${this.tab==='chats'?'selected':''}"`)}${this.button('tab',h('通讯录'),`data-tab="contacts" class="${this.tab==='contacts'?'selected':''}"`)}</div><details data-aiw-detail="add" class="aiw-add-menu"><summary aria-label="${h('添加')}">＋</summary><div>${this.button('new-contact',h('添加 AI 联系人'))}${this.button('new-group',h('新建群组'))}${this.cliMenu()}</div></details></header>
       <input id="aiw-search" class="aiw-search" placeholder="${h('搜索聊天或联系人')}" aria-label="${h('搜索聊天或联系人')}" value="${esc(this.search)}">
-      <div class="aiw-list scroll-area" data-scroll-key="aiw-${this.tab}">${this.tab==='chats'?conversations.map(item=>`<button class="aiw-list-item ${item.id===this.current?'selected':''}" data-action="aiw-select" data-id="${item.id}"><span class="aiw-avatar">${item.kind==='group'?groupIcon:esc(item.title.slice(0,1))}</span><span><strong>${esc(item.title)}</strong><small>${esc(item.tasks.some(t=>['running','approval','queued'].includes(t.status))?t('有任务进行中'):item.messages.at(-1)?.text.slice(0,48)||t('开始聊天'))}</small></span></button>`).join(''):contacts.map(item=>`<div class="aiw-contact-row"><button class="aiw-list-item" data-action="aiw-open-contact" data-id="${item.id}"><span class="aiw-avatar">${esc(item.name.slice(0,1))}</span><span><strong>${esc(item.name)}</strong><small>${esc(this.badge(item))} · ${item.kind==='api'?(this.available(item)?h('可使用'):h('需配置')):esc(this.cliStatus(this.info(item)))}</small></span></button>${this.button('edit-contact','⋯',`data-id="${item.id}" class="aiw-contact-more" title="${h('编辑联系人')}"`)}</div>`).join('')}${!(this.tab==='chats'?conversations.length:contacts.length)?`<p class="aiw-empty-list">${h('暂无记录')}</p>`:''}</div>
+      ${this.tab==='chats'?`<div class="aiw-switchers">
+      ${this.button('active-only',h('进行中')+' '+active,`aria-pressed="${this.activeOnly}"`)}
+      ${this.button('previous',h('上一会话'),'',!this.conversations.some(item=>item.id===this.previous))}
+      </div>`:''}
+      <div class="aiw-list scroll-area" data-scroll-key="aiw-${this.tab}-${this.activeOnly}">${this.tab==='chats'?conversations.map(({item,round})=>this.chatRow(item,round)).join(''):contacts.map(item=>`<div class="aiw-contact-row"><button class="aiw-list-item" data-action="aiw-open-contact" data-id="${item.id}"><span class="aiw-avatar">${esc(item.name.slice(0,1))}</span><span><strong>${esc(item.name)}</strong><small>${esc(this.badge(item))} · ${item.kind==='api'?(this.available(item)?h('可使用'):h('需配置')):esc(this.cliStatus(this.info(item)))}</small></span></button>${this.button('edit-contact','⋯',`data-id="${item.id}" class="aiw-contact-more" title="${h('编辑联系人')}"`)}</div>`).join('')}${!(this.tab==='chats'?conversations.length:contacts.length)?`<p class="aiw-empty-list">${h('暂无记录')}</p>`:''}</div>
       <footer class="aiw-nav-footer"><button type="button" class="aiw-settings-link" data-action="ai-model-settings" title="${h('AI 设置')}">${settingsIcon}<span>${h('AI 设置')}</span></button></footer>
     </aside><section class="aiw-main">${c?this.chat(c):this.welcome()}</section></section>`;
   }
@@ -126,14 +153,28 @@ export class AiWorkspace {
       <div class="aiw-messages ai-messages scroll-area" data-scroll-key="aiw-messages-${c.id}">${all.length>this.messageLimit?this.button('more-messages',h('加载更早的消息')):''}${messages.map(m=>this.messageView(m,c)).join('')}${!messages.length?`<p class="aiw-empty-list">${c.filter!==null?h('当前筛选下没有消息'):h('发送消息，开始这次协作。')}</p>`:''}</div>
       <form id="aiw-chat-form" class="aiw-composer">${c.attachments?.length?`<div class="aiw-attachments">${c.attachments.map(a=>`<span>${esc(a.name)}${this.button('remove-attachment','×',`data-id="${a.id}"`)}</span>`).join('')}</div>`:''}<textarea id="aiw-input" maxlength="16000" placeholder="${c.kind==='group'?h('@成员分配任务；可安排完成后检查'):h('告诉这位 AI 要完成什么')}" aria-label="${h('AI 消息')}">${esc(c.draft)}</textarea><div class="aiw-mentions" hidden></div><footer><details data-aiw-detail="notes" class="aiw-note-picker"><summary>${h('引用笔记')}</summary><div>${this.notes().slice(0,40).map(n=>this.button('attach-note',esc(n.content.slice(0,45)),`data-id="${n.id}"`)).join('')||h('还没有笔记')}</div></details>${this.button('attach-image',h('添加图片'))}<small>${h('Enter 发送，Shift+Enter 换行')}</small>${active.length?this.button('stop-all',h('停止任务')):''}<button type="submit" class="primary small" ${!members.length?'disabled':''}>${h('发送')}</button></footer></form>`;
   }
-  private messageView(m:AgentMessage,c:Conversation){return `<article class="aiw-message ${m.sender==='user'?'mine':''}"><header>${this.button('only-person',esc(this.name(m.sender)),`data-id="${m.sender}" title="${h('只看该成员')}"`)}<time>${new Date(m.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></header>${(m.attachments??[]).map(a=>`<span class="aiw-message-reference">${esc(a.name)}${a.image?`<img src="${this.imageUrl(a.id,a.image)}" alt="${esc(a.name)}">`:a.text?`<details><summary>${h('查看引用')}</summary><pre>${esc(a.text)}</pre></details>`:''}</span>`).join('')}<div class="aiw-message-text">${esc(m.text|| (m.status==='generating'?t('正在执行…'):''))}</div>${m.toolRuns?.length?toolActivityView(m.toolRuns):''}${m.activities?.length?`<details data-aiw-detail="activity-${m.id}" class="aiw-activity"><summary>${h('执行记录')} (${m.activities.length})</summary><pre>${esc(m.activities.slice(-20).join('\n'))}</pre></details>`:''}${m.error?`<p class="tool-error" role="alert">${esc(m.error)}</p>`:''}${m.text&&m.sender!=='user'?`<div class="aiw-message-actions">${this.button('copy-message',h('复制'),`data-id="${m.id}"`)}${this.button('save-note',h('另存为笔记'),`data-id="${m.id}"`)}</div>`:''}</article>`;}
+  private messageView(m:AgentMessage,c:Conversation){return `<article class="aiw-message ${m.sender==='user'?'mine':''}"><header>${this.button('only-person',esc(this.name(m.sender)),`data-id="${m.sender}" title="${h('只看该成员')}"`)}<time>${new Date(m.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></header>${(m.attachments??[]).map(a=>`<span class="aiw-message-reference">${esc(a.name)}${a.image?`<img src="${this.imageUrl(a.id,a.image)}" alt="${esc(a.name)}">`:a.text?`<details><summary>${h('查看引用')}</summary><pre>${esc(a.text)}</pre></details>`:''}</span>`).join('')}<div class="aiw-message-text">${esc(m.text|| (m.status==='generating'?t('正在执行…'):''))}</div>${m.toolRuns?.length?toolActivityView(m.toolRuns):''}${m.activities?.length?`<details data-aiw-detail="activity-${m.id}" class="aiw-activity"><summary>${h('执行记录')} (${m.activities.length})</summary><pre>${esc(m.activities.slice(-20).join('\n'))}</pre></details>`:''}${m.error?`<p class="tool-error" role="alert">${esc(t(m.error))}</p>`:''}${m.text&&m.sender!=='user'?`<div class="aiw-message-actions">${this.button('copy-message',h('复制'),`data-id="${m.id}"`)}${this.button('save-note',h('另存为笔记'),`data-id="${m.id}"`)}</div>`:''}</article>`;}
   private imageUrl(id:string,data:string){
     const old=this.imageUrls.get(id);if(old)return old;
     try{const [head,body]=data.split(',');const bytes=Uint8Array.from(atob(body),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:head.split(':')[1].split(';')[0]}));this.imageUrls.set(id,url);return url;}catch{return '';}
   }
   private taskView(c:Conversation){
-    const tasks=c.tasks.slice(-20);if(!tasks.length)return '';
-    return `<details data-aiw-detail="tasks" class="aiw-task-list" ${tasks.some(t=>['running','approval','queued'].includes(t.status))?'open':''}><summary>${h('协作任务')} · ${tasks.filter(t=>t.status==='done').length}/${tasks.length}</summary><div>${tasks.map(task=>`<div class="aiw-task"><span><strong>${esc(this.name(task.contactId))}</strong><small>${h(taskLabels[task.status])}${task.dependsOn.length?` · ${h('等待 {0}',[task.dependsOn.map(id=>this.name(c.tasks.find(t=>t.id===id)?.contactId??'')).join('、')])}`:''}</small>${task.error?`<small class="tool-error">${esc(task.error)}</small>`:''}</span>${['running','approval','queued'].includes(task.status)?this.button('stop-task',h('停止'),`data-id="${task.id}"`):['error','blocked','cancelled','interrupted'].includes(task.status)?this.button('retry-task',h('重新分配'),`data-id="${task.id}"`):''}</div>`).join('')}</div></details><div class="aiw-approval-region">${[...this.approvals.values()].filter(a=>c.tasks.some(t=>t.id===a.taskId)).map(a=>`<div class="aiw-approval" role="alert"><strong>${h('需要你的确认')} · ${esc(this.name(c.tasks.find(t=>t.id===a.taskId)!.contactId))}</strong><p>${esc(a.title)}</p><details><summary>${h('查看操作')}</summary><pre>${esc(JSON.stringify(a.detail,null,2))}</pre></details><div>${this.button('approve',h('允许本次'),`data-task="${a.taskId}" data-id="${a.id}"`)}${this.button('deny',h('拒绝'),`data-task="${a.taskId}" data-id="${a.id}"`)}</div></div>`).join('')}</div>`;
+    const rounds=taskRounds(c),first=rounds[0];if(!first)return '';
+    const byId=new Map(c.tasks.map(task=>[task.id,task]));
+    const rows=rounds.filter((round,i)=>round.active||i<20).map(round=>{
+      const instruction=round.lead.instruction??'';
+      const tasks=round.tasks.map(task=>{
+        const pending=task.dependsOn.map(id=>byId.get(id)).filter(dep=>dep&&dep.status!=='done');
+        const waiting=task.status==='queued'&&pending.length?t('等待 {0}',[pending.map(dep=>this.name(dep!.contactId)).join('、')]):t(taskLabels[task.status]);
+        const control=['running','approval','queued'].includes(task.status)?this.button('stop-task',h('停止'),`data-id="${esc(task.id)}"`):
+          task.status!=='done'?this.button('retry-task',h('重新分配'),`data-id="${esc(task.id)}"`):'';
+        return `<div class="aiw-task"><span><strong>${esc(this.name(task.contactId))}</strong><small data-phase="${esc(task.status)}">${esc(waiting)}</small>${task.error?`<small class="tool-error">${esc(task.error)}</small>`:''}</span>${control}</div>`;
+      }).join('');
+      return `<section class="aiw-round"><div title="${esc(instruction.slice(0,300))}">${round.done}/${round.tasks.length} · ${esc(instruction.slice(0,100))}</div>${tasks}</section>`;
+    }).join('');
+    const detail='tasks-'+first.lead.messageId;
+    const open=this.detailStates.get(`${c.id}:${detail}`)??first.active;
+    return `<details data-aiw-detail="${esc(detail)}" class="aiw-task-list scroll-area" data-scroll-key="aiw-tasks-${esc(c.id)}-${esc(detail)}" ${open?'open':''}><summary>${h('协作任务')} · ${first.done}/${first.tasks.length} · ${h(taskLabels[first.lead.status])} · ${esc(this.name(first.lead.contactId))}</summary>${rows}</details><div class="aiw-approval-region">${[...this.approvals.values()].filter(a=>c.tasks.some(t=>t.id===a.taskId)).map(a=>`<div class="aiw-approval" role="alert"><strong>${h('需要你的确认')} · ${esc(this.name(c.tasks.find(t=>t.id===a.taskId)!.contactId))}</strong><p>${esc(a.title)}</p><details><summary>${h('查看操作')}</summary><pre>${esc(JSON.stringify(a.detail,null,2))}</pre></details><div>${this.button('approve',h('允许本次'),`data-task="${a.taskId}" data-id="${a.id}"`)}${this.button('deny',h('拒绝'),`data-task="${a.taskId}" data-id="${a.id}"`)}</div></div>`).join('')}</div>`;
   }
   private async detect(kind:AgentKind){this.cli[kind]=await invoke<CliInfo>('ai_cli_detect',{kind,executable:null});this.notify();}
   private info(c:Contact){return c.executable?this.contactCli.get(c.id):this.cli[c.kind];}
@@ -157,7 +198,7 @@ export class AiWorkspace {
     const agent=this.contacts.find(c=>c.id===id);if(!agent)throw Error(t('联系人已移除'));
     let c=this.conversations.find(c=>c.kind==='direct'&&c.members.length===1&&c.members[0]===id);
     if(!c){c=createConversation([id],agent.name);this.conversations.unshift(c);await this.persist(c);}
-    this.current=c.id;this.tab='chats';this.messageLimit=200;this.changed();
+    this.switchChat(c.id);this.search='';this.activeOnly=false;this.changed();
   }
   async submit(form:HTMLFormElement){
     if(form.id==='aiw-contact-form'){await this.saveContact(form);return true;}
@@ -199,6 +240,7 @@ export class AiWorkspace {
       await this.persist(c);
       if(task.status==='cancelled')throw Error(t('任务已停止'));
       const channel=new Channel<WorkspaceEvent>();channel.onmessage=e=>{
+        if(!this.running.has(task.id)||task.status==='cancelled')return;
         if(e.type==='text')reply.text+=(e.text??'');
         else if(e.type==='tool'&&e.event)reply.toolRuns=applyToolEvent(reply.toolRuns,e.event);
         else if(e.type==='activity'){reply.activities??=[];reply.activities.push(e.text??'');if(reply.activities.length>100)reply.activities.shift();}
@@ -207,6 +249,7 @@ export class AiWorkspace {
         this.persistSoon(c);this.notify();
       };
       const result=await invoke<{text:string;sessionId?:string;workspace?:string}>('ai_workspace_run',{id:task.id,conversationId:c.id,onEvent:channel});
+      if(!['running','approval'].includes(task.status))return;
       task.status='done';reply.status='done';reply.text=result.text||reply.text;if(result.sessionId)c.engineSessions[task.contactId]=result.sessionId;if(result.workspace){c.engineSessionScopes??={};c.engineSessionScopes[task.contactId]=result.workspace;reply.activities??=[];reply.activities.push(t('工作目录')+': '+result.workspace);}
     }catch(e){task.status=task.status==='cancelled'?'cancelled':'error';task.error=errorText(e);reply.status='error';reply.error=task.error;}
     finally{
@@ -298,7 +341,7 @@ export class AiWorkspace {
     const c=this.modal.conversation??createConversation(members,String(v.get('title')).trim(),true);
     if(c.tasks.some(t=>['running','approval','queued'].includes(t.status))){this.modalError=t('请先停止群组任务再修改成员');this.syncModal();return;}
     c.title=String(v.get('title')).trim();c.members=members;if(!members.includes(c.defaultContactId))c.defaultContactId=members[0];if(c.filter)c.filter=c.filter.filter(id=>id==='user'||members.includes(id));
-    this.saving=true;this.syncModal();try{await this.persist(c);if(!this.conversations.some(s=>s.id===c.id))this.conversations.unshift(c);this.current=c.id;this.tab='chats';this.modal=null;}catch(e){this.modalError=errorText(e);}finally{this.saving=false;this.changed();}
+    this.saving=true;this.syncModal();try{await this.persist(c);if(!this.conversations.some(s=>s.id===c.id))this.conversations.unshift(c);this.switchChat(c.id);this.search='';this.activeOnly=false;this.modal=null;}catch(e){this.modalError=errorText(e);}finally{this.saving=false;this.changed();}
   }
   private async savePermission(form:HTMLFormElement){
     if(this.modal?.type!=='permission'||this.saving)return;const {conversation:c,contactId}=this.modal;
@@ -321,7 +364,9 @@ export class AiWorkspace {
       case 'aiw-remove-attachment':if(c){c.attachments=c.attachments?.filter(a=>a.id!==id);await this.persist(c);}break;
       case 'aiw-attach-image':if(c){if((c.attachments?.length??0)>=4)throw Error(t('最多引用四份资料'));const path=await pickOpen({purpose:'ai-workspace-image',filters:[{name:'Image',extensions:['png','jpg','jpeg','webp']}]});if(typeof path==='string'){const image=await invoke<string>('ai_image',{path});c.attachments??=[];c.attachments.push({id:uid(),name:path.split(/[\\/]/).pop()??t('图片'),image});await this.persist(c);}}break;
       case 'aiw-tab':this.tab=button.dataset.tab==='contacts'?'contacts':'chats';break;
-      case 'aiw-select':this.current=id;this.messageLimit=200;break;
+      case 'aiw-select':this.switchChat(id);break;
+      case 'aiw-active-only':this.activeOnly=!this.activeOnly;break;
+      case 'aiw-previous':this.switchChat(this.previous);this.search='';this.activeOnly=false;break;
       case 'aiw-open-contact':await this.openContact(id);return true;
       case 'aiw-new-contact':{const kind=(button.dataset.kind??'api') as AgentKind;this.modal={type:'contact',contact:{id:uid(),name:kind==='codex'?'Codex':kind==='claude'?'Claude':'',aliases:[],kind,profileId:this.profiles()[0]?.id??'',model:'',instructions:'',executable:'',permission:defaultPermission(kind)}};this.modalError='';break;}
       case 'aiw-edit-contact':{const contact=this.contacts.find(a=>a.id===id);if(contact){this.modal={type:'contact',contact:structuredClone(contact)};this.modalError='';}break;}
@@ -351,7 +396,7 @@ export class AiWorkspace {
         const input=document.querySelector<HTMLTextAreaElement>('#aiw-input'),agent=this.contacts.find(a=>a.id===id);if(!input||!agent||!c)break;const before=input.value.slice(0,input.selectionStart),match=/@([^@\n，,;；]*)$/.exec(before);if(!match)break;const head=before.slice(0,match.index)+`@${agent.name} `;input.value=head+input.value.slice(input.selectionStart);c.draft=input.value;input.focus();input.setSelectionRange(head.length,head.length);document.querySelector<HTMLElement>('.aiw-mentions')!.hidden=true;this.persistSoon(c);return true;
       }
       case 'aiw-approve':case 'aiw-deny':await invoke('ai_workspace_approve',{id:button.dataset.task,approvalId:id,allow:action==='aiw-approve'});break;
-      case 'aiw-stop-task':case 'aiw-stop-all':if(c){for(const task of c.tasks.filter(t=>action==='aiw-stop-all'||t.id===id)){if(!['queued','running','approval'].includes(task.status))continue;task.status='cancelled';await invoke('ai_workspace_cancel',{id:task.id});const reply=c.messages.find(m=>m.id===task.replyId);if(reply){reply.status='error';reply.error=t('任务已停止');}}await this.persist(c);void this.pump();}break;
+      case 'aiw-stop-task':case 'aiw-stop-all':if(c){for(const task of c.tasks.filter(t=>action==='aiw-stop-all'||t.id===id)){if(!['queued','running','approval'].includes(task.status))continue;task.status='cancelled';await invoke('ai_workspace_cancel',{id:task.id});const reply=c.messages.find(m=>m.id===task.replyId);if(reply){reply.status='error';reply.error=t('任务已停止');}}nextTasks(c);await this.persist(c);void this.pump();}break;
       case 'aiw-retry-task':if(c){const old=c.tasks.find(t=>t.id===id);if(old){c.draft=old.instruction;this.toast(t('请检查已执行的结果，再发送新任务'));}}break;
       case 'aiw-delete-chat':if(c){if(c.tasks.some(t=>['queued','running','approval'].includes(t.status)))throw Error(t('请先停止相关任务'));if(!await confirm(t('删除此会话及其任务记录？已执行的文件修改会保留。'),{title:t('删除会话'),kind:'warning',okLabel:t('删除'),destructive:true}))break;clearTimeout(this.saveTimers.get(c.id));await this.saves.get(c.id)?.catch(()=>{});await invoke('ai_workspace_delete',{kind:'conversation',id:c.id});this.conversations=this.conversations.filter(s=>s.id!==c.id);this.current=this.conversations[0]?.id??'';}break;
       case 'aiw-delete-contact':{

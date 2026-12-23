@@ -20,7 +20,7 @@ A local desktop companion for tasks, notes, project and app shortcuts, screensho
 Desktop Assistant brings everyday actions into one place on your desktop: capture a task or note, open a project, launch an app, take a screenshot, or record your screen. Optionally configure an AI service for chat, organizing notes, and explaining screenshots.
 
 - **Local first:** Your records stay on your computer, with no account or online synchronization required. AI requests send the current conversation and selected materials to your configured service. Enabling automatic translation also sends recognized screenshot text automatically.
-- **Always within reach:** Collapse the app into a draggable desktop icon and expand it with a click. Pinning, always-on-top mode, and launch at startup are supported.
+- **Always within reach:** Restore the window from the system tray. Pinning, always-on-top mode, and launch at startup are supported.
 - **Cross-platform:** Built with Tauri 2 (Rust + TypeScript), targeting Windows, macOS, and Linux.
 
 ## Features
@@ -88,7 +88,6 @@ Choose an installer under the release's **Assets**. `Source code` archives are n
 - **About:** The About section in Settings shows the app version, license, and project repository. The version comes from the running app; the former product/version footer has been removed.
 - **Main window** opens maximized by default. Choose Windowed under Settings → General → Window mode on startup to reuse your last window size. Navigation supports visibility and ordering preferences, and the app remembers the last section opened. Smaller displays adapt automatically. See [layout notes](docs/sidebar-layout.md).
 - **Interface language:** Choose Simplified Chinese, English, or Español in Settings. Changes apply immediately and are remembered. The main window, tools, AI settings, capture controls, and system tray are translated; user content, model configuration values, and AI responses retain their original language.
-- **Desktop icon:** Drag to reposition and click to expand. Hover for actions to expand, add a task, pin, or open the compact list.
 - **Compact list:** View, complete, delete, and add tasks in a small window.
 - **Pinning and always-on-top mode:** Lock the window's position and keep it above ordinary windows.
 - **Minimize and tray:** Minimizing keeps the taskbar icon. Click × to hide the window to the system tray and keep Assistant running. Launching Assistant again brings the existing window to the front. Use the tray menu to show the window or quit. Quitting finishes encoding an active recording first.

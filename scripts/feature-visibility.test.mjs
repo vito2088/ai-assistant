@@ -174,3 +174,41 @@ test('project management ignores legacy app visibility and keeps project order',
   assert.equal(order.groups[0], 'workbench');
   assert.equal(order.children.workbench.join(','), 'project');
 });
+
+test('window modes keep the compact task list, minimize, pin and tray without a desktop orb', async () => {
+  const main = await readFile(new URL('../src/app/main.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(main, /mini-orb|iconView|data-action="icon"|applyMode\('icon'\)/);
+  assert.match(main, /type Mode = 'expanded' \| 'compact'/);
+  for (const name of ['compact', 'minimize', 'pin', 'expand', 'hide-to-tray']) {
+    assert.ok(main.includes("case '" + name + "':"), name);
+  }
+  assert.match(main, /listen\('assistant-show'/);
+});
+
+test('native handoff navigates through enabled pages and never runs a tool command', async () => {
+  const main = await readFile(new URL('../src/app/main.ts', import.meta.url), 'utf8');
+  const start = main.indexOf('async function takeRequestedPage()');
+  const route = main.slice(start, main.indexOf('let navigation = init()', start));
+  const { outputText } = ts.transpileModule(route, {compilerOptions:{target:ts.ScriptTarget.ES2022}});
+  const calls = [];
+  let target = 'terminal';
+  const context = vm.createContext({
+    mode:'compact', featureGroups, visibility:parseVisibility('{"recording":false}'),
+    invoke:async name=>{assert.equal(name,'take_requested_page');return target;},
+    orderedPages:()=>['document','terminal','tools'], isFeatureAvailable:()=>true,
+    applyMode:async mode=>{calls.push(mode);context.mode=mode;},
+    navigateTo:async page=>{calls.push(page);return true;},
+    openTool:async name=>calls.push(name), toast:()=>calls.push('hidden'),tr:value=>value,
+    tools:{showHome:()=>calls.push('home')}, appsWorkspace:{select:async section=>calls.push(section)},
+  });
+  vm.runInContext(outputText,context);
+  for (target of ['terminal','ai','tools/recording','tools/screenshot','tools/system','tools','unknown',null]) {
+    await context.takeRequestedPage();
+  }
+  assert.deepEqual(calls,['expanded','terminal','hidden','hidden','screenshot','tools','home','system','tools','home','built-in','hidden']);
+  context.navigateTo=async()=>false;
+  calls.length=0;
+  target='tools/system';
+  await context.takeRequestedPage();
+  assert.deepEqual(calls,[]);
+});

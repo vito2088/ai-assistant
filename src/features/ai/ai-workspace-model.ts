@@ -59,16 +59,35 @@ export function materializePlan(plan:PlanStep[],messageId:string):AgentTask[] {
   const ids=new Map(plan.map(p=>[p.contactId,crypto.randomUUID()]));
   return plan.map(p=>({id:ids.get(p.contactId)!,contactId:p.contactId,messageId,replyId:crypto.randomUUID(),instruction:p.instruction,dependsOn:[...p.dependsOnTasks,...p.dependsOnContacts.map(id=>{const task=ids.get(id);if(!task)throw Error('前置联系人没有对应任务');return task;})],status:'queued'}));
 }
+export function taskRounds(c:Conversation) {
+  const rounds=new Map<string,AgentTask[]>();
+  for(const task of c.tasks){
+    const group=rounds.get(task.messageId)??[];
+    group.push(task);
+    rounds.set(task.messageId,group);
+  }
+  const priority:TaskStatus[]=['approval','running','queued','error','blocked','interrupted','cancelled','done'];
+  return [...rounds.values()].reverse().map(tasks=>{
+    const lead=tasks.reduce((a,b)=>priority.indexOf(a.status)<=priority.indexOf(b.status)?a:b);
+    return {tasks,lead,active:priority.indexOf(lead.status)<3,done:tasks.filter(t=>t.status==='done').length};
+  }).sort((a,b)=>Number(b.active)-Number(a.active)||Number(b.lead.status==='approval')-Number(a.lead.status==='approval'));
+}
+
 export function nextTasks(c:Conversation,limit=2):AgentTask[] {
   const active=c.tasks.filter(t=>t.status==='running'||t.status==='approval');
   const busy=new Set(active.map(t=>t.contactId));
+  const byId=new Map(c.tasks.map(t=>[t.id,t]));
   const next:AgentTask[]=[];
   for(const task of c.tasks) {
-    if(task.status!=='queued'||busy.has(task.contactId))continue;
-    const deps=task.dependsOn.map(id=>c.tasks.find(t=>t.id===id));
-    if(deps.some(t=>!t||['error','cancelled','blocked','interrupted'].includes(t.status))) {task.status='blocked';continue;}
-    if(!deps.every(t=>t?.status==='done'))continue;
-    if(next.length+active.length>=limit)break;
+    if(task.status!=='queued')continue;
+    const deps=task.dependsOn.map(id=>byId.get(id));
+    if(deps.some(t=>!t||['error','cancelled','blocked','interrupted'].includes(t.status))) {
+      task.status='blocked';
+      const reply=c.messages.find(m=>m.id===task.replyId);
+      if(reply){reply.status='error';reply.error=taskLabels.blocked;}
+      continue;
+    }
+    if(busy.has(task.contactId)||!deps.every(t=>t?.status==='done')||next.length+active.length>=limit)continue;
     next.push(task);busy.add(task.contactId);
   }
   return next;
@@ -78,6 +97,7 @@ export function restoreConversation(c:Conversation,runs:{id:string;state:string;
   for(const task of c.tasks) {
     const run=runs.find(r=>r.id===task.id), reply=c.messages.find(m=>m.id===task.replyId);
     if(run?.state==='done') {task.status='done';if(reply){reply.status='done';reply.text=run.result?.text??reply.text;}if(run.result?.sessionId)c.engineSessions[task.contactId]=run.result.sessionId;if(run.result?.workspace){c.engineSessionScopes??={};c.engineSessionScopes[task.contactId]=run.result.workspace;}}
+    else if(task.status==='blocked'&&reply?.status==='generating'){reply.status='error';reply.error=taskLabels.blocked;}
     else if(['running','approval','queued'].includes(task.status)) {task.status='interrupted';if(reply){reply.status='error';reply.error='上次执行已中断，请检查实际结果后重新分配任务';}}
   }
   return c;

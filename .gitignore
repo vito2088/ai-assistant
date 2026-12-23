@@ -2,6 +2,8 @@ node_modules/
 dist/
 public/ocr/
 src-tauri/target/
+native/target/
+native/**/__pycache__/
 src-tauri/gen/
 .tmp-edge-profile/
 *.log

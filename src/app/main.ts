@@ -42,7 +42,7 @@ import { openProjectGitStatus } from '../features/workbench/project-git-status';
 import { chooseAction, manageFavorites, readFavorites } from './quick-access';
 import './qinghai.css';
 
-type Mode = 'expanded' | 'icon' | 'compact';
+type Mode = 'expanded' | 'compact';
 type Page = 'document' | 'workbench' | 'terminal' | 'files' | 'browser' | 'editor' | 'tools' | 'ai' | 'codex' | 'settings';
 type DocumentSection = 'todo' | 'note';
 type SettingsSection = 'general' | 'features' | 'screenshot' | 'recording' | 'shortcuts' | 'ai' | 'terminal' | 'advanced' | 'about';
@@ -162,8 +162,6 @@ let notice = '';
 let noticeTimer: number | undefined;
 let positionTimer: number | undefined;
 let search = '';
-let miniDragStart: { x: number; y: number } | null = null;
-let suppressMiniExpand = false;
 const tools = new Tools(() => {
   if (mode === 'expanded' && (page === 'tools' || page === 'settings')) render();
   else app.querySelectorAll<HTMLElement>('.tools-recording-dot').forEach(dot => { dot.hidden = !tools.recording; });
@@ -253,7 +251,7 @@ async function applyMode(next: Mode, startup = false) {
   mode = next;
   applyingMode = true;
   clearTimeout(resizeTimer);
-  const size = next === 'expanded' ? [...expandedSize] : next === 'compact' ? [360, 360] : [184, 184];
+  const size = next === 'expanded' ? [...expandedSize] : [360, 360];
   let minWidth = 520, minHeight = 420;
   if (next === 'expanded') {
     const monitor = await currentMonitor().catch(() => null);
@@ -354,7 +352,6 @@ function topBar() {
       ${tasks.button()}
       <button type="button" class="icon-button" data-action="quick-local-file" title="${h('打开本地文件')}" aria-label="${h('打开本地文件')}">${svgIcon('panelFolder')}</button>
       <button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('deskPin')}</button>
-      <button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('dock')}</button>
       <button class="icon-button" data-action="minimize" title="${h("最小化")}" aria-label="${h("最小化")}">${svgIcon('windowMin')}</button>
       <button type="button" class="icon-button" data-action="window-maximize" title="${h(windowMaximized ? '还原窗口' : '最大化')}" aria-label="${h(windowMaximized ? '还原窗口' : '最大化')}">${svgIcon(windowMaximized ? 'windowRestore' : 'windowMax')}</button>
       <button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('windowClose')}</button>
@@ -581,23 +578,12 @@ function sidebarButton(p: Page) {
   return `<button type="button" class="sidebar-button ${page === p ? 'selected' : ''}" data-action="page" data-page="${p}" title="${esc(label)}" aria-label="${esc(label)}" ${page === p ? 'aria-current="page"' : ''}>${pageIcon(p)}<span class="sidebar-label">${esc(label)}</span>${remaining ? `<small>${remaining}</small>` : ''}${p === 'tools' ? `<span class="tools-recording-dot recording-dot" ${tools.recording ? '' : 'hidden'} aria-label="${h('正在录屏')}"></span>` : ''}</button>`;
 }
 
-function iconView() {
-  return `<div class="mini-stage"><button class="mini-orb" data-action="expand" title="${h("点击展开，拖动可移动小图标")}" aria-label="${h("点击展开，拖动可移动小图标")}">${robotMark()}${aiBadge()}</button>
-    <div class="orbit-actions">
-      <button class="orbit up" data-action="expand" title="${h("展开")}">${svgIcon('expand')}<small>${h("展开")}</small></button>
-      ${visibility.todo ? `<button class="orbit right" data-action="new-todo" title="${h("新增事项")}">${svgIcon('add')}<small>${h("新增")}</small></button>` : ''}
-      <button class="orbit down ${pinned ? 'on' : ''}" data-action="pin" title="${pinned ? tr("解除固定") : tr("固定")}" aria-pressed="${pinned}">${svgIcon('deskPin')}<small>${h("固定")}</small></button>
-      ${visibility.todo ? `<button class="orbit left" data-action="compact" title="${h("紧凑列表")}">${svgIcon('list')}<small>${h("紧凑")}</small></button>` : ''}
-    </div>
-  </div>`;
-}
-
 function compactView() {
   const visibleTodos = filterTodosByTag(todos, activeTodoTag);
   const filtered = activeTodoTag !== 'all';
   const remaining = visibleTodos.filter(t => !t.completed).length;
   const datePrefix = todoDatePrefix(todoDateDisplay);
-  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${robotMark()}${aiBadge()}</span><span>${h("事项")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('deskPin')}</button><button class="icon-button" data-action="icon" title="${h("收起为桌面小图标")}" aria-label="${h("收起为桌面小图标")}">${svgIcon('dock')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('windowClose')}</button></div>${todoRootDrop()}</header>
+  return `<div class="shell compact-shell"><header class="compact-head" data-drag><span class="compact-brand"><span class="compact-logo">${robotMark()}${aiBadge()}</span><span>${h("事项")}</span><small>${remaining} ${h("项待完成")}</small></span><div class="window-actions"><button class="icon-button ${pinned ? 'active' : ''}" data-action="pin" title="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-label="${pinned ? tr("解除固定与置顶") : tr("固定位置并置顶")}" aria-pressed="${pinned}">${svgIcon('deskPin')}</button><button class="icon-button" data-action="hide-to-tray" title="${h("收起到系统托盘")}" aria-label="${h("收起到系统托盘")}">${svgIcon('windowClose')}</button></div>${todoRootDrop()}</header>
     ${todoTagFilter(todoTags, activeTodoTag)}
     <div class="compact-list scroll-area">${visibleTodos.length ? compactTodoRows(visibleTodos, datePrefix, todoTags, todos) : `<div class="compact-empty">${h(filtered ? '没有符合标签筛选的事项' : '还没有事项，点击下方新增')}</div>`}</div>
     <div class="compact-foot"><button data-action="expand">${h("展开主界面")}</button><button data-action="new-todo">${h("＋ 新增")}</button><button data-action="minimize">${h("最小化")}</button></div>
@@ -635,7 +621,7 @@ function render() {
   app.querySelectorAll('.toast').forEach(element => element.remove());
   terminal.beforeRender();
   const focusedEditor = editor.hasFocus;
-  appView.innerHTML = (mode === 'expanded' ? expanded() : mode === 'compact' ? compactView() : iconView()) + (notice ? `<div class="toast" role="status">${esc(notice)}</div>` : '');
+  appView.innerHTML = (mode === 'expanded' ? expanded() : compactView()) + (notice ? `<div class="toast" role="status">${esc(notice)}</div>` : '');
   const todoInput = appView.querySelector<HTMLTextAreaElement>('#todo-draft-text');
   if (todoInput) attachMarkdown(todoInput);
   const status = appView.querySelector('.sidebar-status');
@@ -993,7 +979,6 @@ async function runAction(action: string, button: HTMLElement) {
     case 'apps-launch': await appsWorkspace.action('open', button.dataset.appId); break;
     case 'apps-uninstall': await appsWorkspace.action('uninstall', button.dataset.appId); break;
     case 'apps-settings': await appsWorkspace.action('settings'); break;
-    case 'icon': await applyMode('icon'); break;
     case 'compact': await applyMode('compact'); break;
     case 'window-maximize':
       if (applyingMode || changingWindowMaximized) break;
@@ -1331,7 +1316,6 @@ app.addEventListener('click', async event => {
   if (!button) { closeEntryMenus(); return; }
   if (button.matches('a')) event.preventDefault();
   if (button.dataset.action !== 'entry-menu') closeEntryMenus();
-  if (button.classList.contains('mini-orb') && suppressMiniExpand) { suppressMiniExpand = false; return; }
   try { await runAction(button.dataset.action!, button); }
   catch (error) { toast(errorText(error)); }
 });
@@ -1385,22 +1369,8 @@ app.addEventListener('pointerdown', event => {
     const directions = ['North', 'South', 'East', 'West', 'NorthWest', 'NorthEast', 'SouthWest', 'SouthEast'] as const;
     const edge = directions.find(value => value === direction);
     if (edge) void windowRef.startResizeDragging(edge).catch(error => toast(errorText(error)));
-    return;
   }
-  if (event.button !== 0 || !(event.target as HTMLElement).closest('.mini-orb')) return;
-  suppressMiniExpand = false;
-  if (!pinned) miniDragStart = { x: event.screenX, y: event.screenY };
 });
-
-window.addEventListener('pointermove', event => {
-  if (!miniDragStart || !(event.buttons & 1)) return;
-  if (Math.hypot(event.screenX - miniDragStart.x, event.screenY - miniDragStart.y) < 5) return;
-  miniDragStart = null;
-  suppressMiniExpand = true;
-  void windowRef.startDragging().catch(error => toast(errorText(error)));
-});
-
-window.addEventListener('pointerup', () => { miniDragStart = null; });
 
 app.addEventListener('paste', async event => {
   const form = (event.target as HTMLElement).closest<HTMLFormElement>('#todo-form');
@@ -1778,7 +1748,34 @@ void listen('assistant-show', async () => {
   }
   catch (error) { toast(tr("恢复窗口失败：{0}", [errorText(error)])); }
 });
-void init();
+// Reuse page dispatch for visibility checks and unsaved-work confirmations.
+async function takeRequestedPage() {
+  const request = await invoke<string | null>('take_requested_page');
+  if (!request) return;
+  const [target, tool] = request.split('/');
+  const pageId = orderedPages().find(item => item === target);
+  if (!pageId) { toast(tr('请先在设置中显示此功能')); return; }
+  if (mode !== 'expanded') await applyMode('expanded');
+  if (pageId === 'tools' && (!tool || tool === 'system')) {
+    if (!await navigateTo('tools')) return;
+    tools.showHome();
+    await appsWorkspace.select(tool === 'system' ? 'system' : 'built-in');
+  } else if (pageId === 'tools' && tool) {
+    const item = featureGroups.find(g => g.id === 'tools')!.children.find(item => item.id === tool);
+    if (!item || !visibility[item.id] || !isFeatureAvailable(item.id)) {
+      toast(tr('请先在设置中显示此功能')); return;
+    }
+    await openTool(item.id);
+  } else {
+    await navigateTo(pageId);
+  }
+}
+
+let navigation = init();
+function consumeNavigation() {
+  navigation = navigation.then(takeRequestedPage).catch(error => { toast(errorText(error)); });
+}
+void listen('assistant-navigate', consumeNavigation).then(consumeNavigation);
 void listen('assistant-data-changed', () => { void refresh().catch(error => toast(errorText(error))); });
 void tools.initialize();
 void ai.initialize();

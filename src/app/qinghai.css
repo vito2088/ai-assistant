@@ -14,7 +14,6 @@
 .brand-group .brand{font-size:19px;font-weight:700;white-space:nowrap}
 .brand-group .brand-mark,.brand-group .robot-mark{width:36px;height:36px}
 .about-brand .brand-mark{background:none}
-.mini-orb .robot-mark{width:42px;height:42px}
 .compact-brand .robot-mark{width:22px;height:22px}
 .topbar .window-actions{flex:none;gap:3px}
 .topbar .window-actions svg{width:17px;height:17px}
@@ -98,7 +97,7 @@
 .night .favorite-heading .row-menu,.night .favorite-info time{color:var(--ink-muted)}
 .night .favorite-card .project-branch{color:var(--ink);border-color:#ffffff26;background:#12193370}
 .night .favorite-card :is(.row-menu,.project-branch):hover{background:#ffffff1c}
-.night :is(.select-settings select,.capture-settings,.capture-directory input:focus,.json-settings-dialog textarea,.tool-field select,.tool-output,.computer-form input,.computer-form select,.todo-edit-tools input,.project-git-status-dialog textarea,.orbit){background:var(--surface);color:var(--ink)}
+.night :is(.select-settings select,.capture-settings,.capture-directory input:focus,.json-settings-dialog textarea,.tool-field select,.tool-output,.computer-form input,.computer-form select,.todo-edit-tools input,.project-git-status-dialog textarea){background:var(--surface);color:var(--ink)}
 .night .apps-navigation button[aria-pressed=true]:not(.tool-launcher),.night :is(.json-settings-actions button,.json-settings-dialog button,.empty-icon){background:var(--accent-selected);color:var(--accent-strong)}
 .night :is(.entry-form input,.project-git-dialog textarea,.project-git-changes,.settings-card,.todo-composer textarea,.term-nav input[type=search],.term-list-switch button[aria-pressed=true],.term-profile-row,.terminal-workspace,.term-panel,.terminal-dialog,.note-card,.todo-row,.entry-popover){background:var(--surface);color:var(--ink);border-color:var(--line)}
 .night :is(.term-list-switch,.term-nav,.term-profile-row:hover,.settings-nav,.aiw-nav,.workspace-secondary){background:var(--canvas);color:var(--ink-muted)}

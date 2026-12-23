@@ -86,3 +86,45 @@ test('failed initial persistence preserves the input and creates no executable t
 test('CLI-only workspace has no API-key gate and escapes contact and message markup',()=>{
  const f=uiFixture();f.workspace.contacts=[{...f.workspace.contacts[0],id:'cli',kind:'codex',name:'<script>alert(1)</script>'}];f.workspace.cli={codex:{installed:true}};f.c.members=['cli'];f.c.defaultContactId='cli';f.c.messages.push({id:'x',sender:'cli',text:'<img src=x onerror=alert(1)>',createdAt:1,status:'done'});const html=f.workspace.view();assert.ok(!html.includes('ai-key-mask'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('<img src=x onerror='));
 });
+
+test('older approvals stay visible and progress counts one assignment at a time',async()=>{
+ const {workspace:w,c}=uiFixture();
+ const tasks=materializePlan(planTasks('@DS 先实现功能，@GPT 等 DS 完成后检查',c,contacts),'older');
+ tasks[0].status='done';tasks[1].status='approval';c.tasks.push(...tasks);
+ for(let i=0;i<23;i++){
+   const [task]=materializePlan(planTasks('其他任务',c,contacts),'recent'+i);
+   task.status='done';c.tasks.push(task);
+ }
+ const rounds=exports.taskRounds(c);
+ assert.equal(rounds[0].done,1);assert.equal(rounds[0].tasks.length,2);
+ assert.match(w.view(),/协作任务 · 1\/2 · 等待确认 · GPT/);
+ assert.ok(!w.view().includes('等待 DeepSeek'));
+ const other=group();other.title='另一个会话';other.draft='保留草稿';w.conversations.push(other);
+ await w.action('aiw-select',{dataset:{id:other.id}});
+ await w.action('aiw-active-only',{dataset:{}});
+ assert.ok(!w.view().includes('data-action="aiw-select" data-id="'+other.id+'"'));
+ await w.action('aiw-previous',{dataset:{}});
+ assert.equal(w.current,c.id);
+ await w.action('aiw-previous',{dataset:{}});
+ assert.equal(w.current,other.id);
+ assert.equal(other.draft,'保留草稿');
+ w.input({id:'aiw-search',value:'GPT'});
+ assert.ok(w.view().includes('data-action="aiw-select" data-id="'+c.id+'"'));
+});
+test('blocked replies cannot remain generating, including after recovery',()=>{
+ const c=group(),tasks=materializePlan(planTasks('@DS 先实现功能，@GPT 等 DS 完成后检查',c,contacts),'m');
+ c.tasks=tasks;tasks[0].status='cancelled';
+ const reply={id:tasks[1].replyId,status:'generating'};c.messages=[reply];
+ nextTasks(c);assert.equal(reply.status,'error');assert.equal(reply.error,'前置任务未完成');
+ reply.status='generating';restoreConversation(c,[]);assert.equal(reply.status,'error');
+});
+test('late agent results do not overwrite a cancelled task',async()=>{
+ const gate=deferred();
+ const {workspace:w,c,calls}=uiFixture(async name=>{if(name==='ai_workspace_run'){await gate.promise;return {text:'late'};}});
+ c.draft='@DS 做一个计划';await w.submit({id:'aiw-chat-form'});
+ await settle(()=>calls.some(call=>call.name==='ai_workspace_run'));
+ await w.action('aiw-stop-all',{dataset:{}});
+ gate.resolve();await settle(()=>!w.busy);
+ assert.equal(c.tasks[0].status,'cancelled');assert.equal(c.messages.at(-1).status,'error');
+ assert.ok(!c.messages.at(-1).text.includes('late'));
+});

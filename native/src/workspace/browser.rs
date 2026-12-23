@@ -1,0 +1,475 @@
+mod assistant;
+mod commands;
+#[cfg(test)]
+mod tests;
+mod ui;
+
+use super::{Page, Workspace};
+use anyhow::{Result, ensure};
+use assistant::{Plan, Snapshot};
+use assistant_core::Store;
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    *,
+};
+use serde::{Deserialize, Serialize};
+use std::rc::Rc;
+use url::Url;
+use webview::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Link {
+    label: String,
+    url: String,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+struct Prefs {
+    home: String,
+    bookmarks: Vec<Link>,
+    vertical: bool,
+    hide_bookmarks: bool,
+    compact: bool,
+    engine: usize,
+}
+
+const ENGINES: [(&str, &str); 3] = [
+    ("必应", "https://www.bing.com/search"),
+    ("Google", "https://www.google.com/search"),
+    ("DuckDuckGo", "https://duckduckgo.com/"),
+];
+
+pub(super) fn allowed(input: &str) -> bool {
+    Url::parse(input).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && u.host().is_some()
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
+}
+
+fn target(input: &str, engine: usize) -> Result<String> {
+    let s = input.trim();
+    ensure!(!s.is_empty(), "请输入网址或搜索词");
+    let host = s.split(['/', '?', '#']).next().unwrap_or_default();
+    let name = host.split(':').next().unwrap_or_default();
+    let local = name == "localhost" || name == "127.0.0.1" || host.starts_with("[::1]");
+    let address = if s.contains("://") {
+        Url::parse(s)?
+    } else if !s.contains(char::is_whitespace) && (local || name.contains('.')) {
+        Url::parse(&format!("{}://{}", if local { "http" } else { "https" }, s))?
+    } else {
+        ensure!(Url::parse(s).is_err(), "只支持 HTTP 和 HTTPS");
+        let mut url = Url::parse(ENGINES[engine % ENGINES.len()].1)?;
+        url.query_pairs_mut().append_pair("q", s);
+        url
+    };
+    ensure!(
+        allowed(address.as_str()),
+        "只支持不带账号密码的 HTTP 和 HTTPS 地址"
+    );
+    Ok(address.into())
+}
+
+struct Tab {
+    id: usize,
+    title: String,
+    url: String,
+    view: Option<Rc<WebView>>,
+    loading: bool,
+}
+
+impl Tab {
+    fn blank(id: usize) -> Self {
+        Self {
+            id,
+            title: "新标签页".into(),
+            url: String::new(),
+            view: None,
+            loading: false,
+        }
+    }
+    fn hide(&self) {
+        if let Some(v) = &self.view {
+            let _ = v.set_visible(false);
+        }
+    }
+}
+
+enum Event {
+    Url(usize, String, bool),
+    Title(usize, String),
+    Snapshot(u64, String),
+    Reply(u64, Result<Plan>),
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Panel {
+    None,
+    Settings,
+    Assistant,
+}
+
+pub(super) struct Browser {
+    tabs: Vec<Tab>,
+    active: usize,
+    next: usize,
+    web_context: Option<WebContext>,
+    prefs: Prefs,
+    address: Entity<InputState>,
+    start_search: Entity<InputState>,
+    home: Entity<InputState>,
+    prompt: Entity<InputState>,
+    pub(super) provider: assistant::Provider,
+    base_url: Entity<InputState>,
+    model: Entity<InputState>,
+    key: Entity<InputState>,
+    panel: Panel,
+    tx: async_channel::Sender<Event>,
+    epoch: u64,
+    snapshot: Option<Snapshot>,
+    plan: Option<Plan>,
+    status: String,
+}
+
+impl Browser {
+    pub(super) fn new(store: &Store, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let prefs = store
+            .preference("browser")
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Prefs>(&raw).ok())
+            .unwrap_or_default();
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("搜索或输入网址"));
+        let start_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("输入网址或搜索关键词"));
+        cx.subscribe_in(
+            &start_search,
+            window,
+            |this, input, event: &InputEvent, w, cx| {
+                if matches!(event, InputEvent::PressEnter { .. })
+                    && this.page == Page::Browser
+                    && this.browser.tab().view.is_none()
+                {
+                    let address = input.read(cx).value().to_string();
+                    this.search_start_page(address, w, cx);
+                }
+            },
+        )
+        .detach();
+        let home = cx.new(|cx| InputState::new(window, cx).placeholder("留空使用书签主页"));
+        let provider = assistant::Provider::from_env();
+        let base_url = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("服务地址，例如 http://localhost:11434/v1")
+        });
+        let model = cx.new(|cx| InputState::new(window, cx).placeholder("模型名称"));
+        let key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("API 密钥（可选，仅本次运行）")
+        });
+        base_url.update(cx, |s, cx| s.set_value(provider.root.clone(), window, cx));
+        model.update(cx, |s, cx| s.set_value(provider.model.clone(), window, cx));
+        home.update(cx, |s, cx| s.set_value(prefs.home.clone(), window, cx));
+        let prompt =
+            cx.new(|cx| InputState::new(window, cx).placeholder("总结这一页，或打开某个链接"));
+        cx.subscribe_in(&address, window, |this, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) && this.page == Page::Browser {
+                this.browser.go(w, cx);
+            }
+        })
+        .detach();
+        let (tx, rx) = async_channel::unbounded();
+        cx.spawn_in(window, async move |weak, cx| {
+            while let Ok(event) = rx.recv().await {
+                if !matches!(
+                    cx.update(
+                        |w, cx| weak.update(cx, |this, cx| this.browser.receive(event, w, cx))
+                    ),
+                    Ok(Ok(()))
+                ) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            tabs: vec![Tab::blank(1)],
+            active: 0,
+            next: 2,
+            web_context: None,
+            prefs,
+            address,
+            start_search,
+            home,
+            prompt,
+            provider,
+            base_url,
+            model,
+            key,
+            panel: Panel::None,
+            tx,
+            epoch: 0,
+            snapshot: None,
+            plan: None,
+            status: String::new(),
+        }
+    }
+    pub(super) fn hide(&self) {
+        self.tab().hide();
+    }
+    fn tab(&self) -> &Tab {
+        &self.tabs[self.active]
+    }
+    fn invalidate(&mut self) {
+        self.epoch += 1;
+        self.plan = None;
+        self.snapshot = None;
+        self.status.clear();
+    }
+    fn receive(&mut self, event: Event, w: &mut Window, cx: &mut Context<Workspace>) {
+        match event {
+            Event::Title(id, title) => {
+                if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    tab.title = title.chars().take(120).collect();
+                }
+            }
+            Event::Url(id, url, loading) if allowed(&url) => {
+                if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+                    self.tabs[i].loading = loading;
+                    let old = std::mem::replace(&mut self.tabs[i].url, url.clone());
+                    if i == self.active {
+                        self.invalidate();
+                        if !loading && self.panel == Panel::Assistant {
+                            self.status = "页面已加载，点击重新读取更新预览".into();
+                        }
+                        if self.address.read(cx).value().as_ref() == old
+                            || !self.address.read(cx).focus_handle(cx).is_focused(w)
+                        {
+                            self.address.update(cx, |s, cx| s.set_value(url, w, cx));
+                        }
+                    }
+                }
+            }
+            Event::Snapshot(epoch, raw) if epoch == self.epoch => {
+                match Snapshot::parse(&raw, &self.tab().url) {
+                    Ok(s) => {
+                        self.snapshot = Some(s);
+                        self.status.clear();
+                    }
+                    Err(e) => self.status = e.to_string(),
+                }
+            }
+            Event::Reply(epoch, reply) if epoch == self.epoch => {
+                self.status.clear();
+                match reply {
+                    Ok(Plan::Answer { text }) => self.status = text,
+                    Ok(p) => self.plan = Some(p),
+                    Err(e) => self.status = e.to_string(),
+                }
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    fn create(&mut self, id: usize, url: &str, w: &Window) -> Result<Rc<WebView>> {
+        let load = self.tx.clone();
+        let title = self.tx.clone();
+        let ctx = self.web_context.get_or_insert_with(|| {
+            WebContext::new(
+                dirs::data_local_dir().map(|d| d.join("com.myassistant.native").join("webview")),
+            )
+        });
+        let v = WebViewBuilder::new_with_web_context(ctx)
+            .with_url(url)
+            .with_visible(false)
+            .with_focused(false)
+            .with_incognito(cfg!(test) || std::env::args_os().any(|a| a == "--temporary"))
+            .with_navigation_handler(|url| allowed(&url))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_on_page_load_handler(move |event, url| {
+                let _ = load.try_send(Event::Url(
+                    id,
+                    url,
+                    matches!(event, webview::PageLoadEvent::Started),
+                ));
+            })
+            .with_document_title_changed_handler(move |value| {
+                let _ = title.try_send(Event::Title(id, value));
+            })
+            .build_as_child(w)?;
+        Ok(Rc::new(v))
+    }
+    fn go(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+        match target(&self.address.read(cx).value(), self.prefs.engine) {
+            Ok(url) => self.open(url, w, cx),
+            Err(e) => {
+                self.status = e.to_string();
+                cx.notify();
+            }
+        }
+    }
+    fn open(&mut self, url: String, w: &mut Window, cx: &mut Context<Workspace>) {
+        self.invalidate();
+        self.panel = Panel::None;
+        if url.is_empty() {
+            self.tabs[self.active] = Tab::blank(self.next);
+            self.next += 1;
+        } else if !allowed(&url) {
+            self.status = "无法打开这个地址".into();
+        } else {
+            let result = if let Some(v) = self.tab().view.clone() {
+                v.load_url(&url).map(|_| v).map_err(Into::into)
+            } else {
+                self.create(self.tab().id, &url, w)
+            };
+            match result {
+                Ok(v) => {
+                    let tab = &mut self.tabs[self.active];
+                    tab.title = Url::parse(&url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    tab.url = url.clone();
+                    tab.loading = true;
+                    tab.view = Some(v);
+                }
+                Err(e) => self.status = format!("无法加载网页 · {e}"),
+            }
+        }
+        self.address.update(cx, |s, cx| s.set_value(url, w, cx));
+        cx.notify();
+    }
+    fn select(&mut self, index: usize, w: &mut Window, cx: &mut Context<Workspace>) {
+        self.hide();
+        self.active = index;
+        self.start_search.update(cx, |s, cx| s.set_value("", w, cx));
+        self.invalidate();
+        self.panel = Panel::None;
+        self.address
+            .update(cx, |s, cx| s.set_value(self.tab().url.clone(), w, cx));
+        cx.notify();
+    }
+    fn add_tab(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+        self.tabs.push(Tab::blank(self.next));
+        self.next += 1;
+        self.select(self.tabs.len() - 1, w, cx);
+        if !self.prefs.home.is_empty() {
+            self.open(self.prefs.home.clone(), w, cx);
+        } else {
+            self.address.update(cx, |s, cx| s.focus(w, cx));
+        }
+    }
+    fn close(&mut self, index: usize, w: &mut Window, cx: &mut Context<Workspace>) {
+        self.hide();
+        self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            self.tabs.push(Tab::blank(self.next));
+            self.next += 1;
+        }
+        self.active = self
+            .active
+            .saturating_sub(usize::from(index < self.active))
+            .min(self.tabs.len() - 1);
+        self.select(self.active, w, cx);
+    }
+    fn capture(&mut self) {
+        self.invalidate();
+        self.panel = Panel::Assistant;
+        if self.tab().loading {
+            self.status = "页面正在加载，请在加载完成后点击重新读取".into();
+            return;
+        }
+        let Some(v) = self.tab().view.clone() else {
+            self.status = "请先打开网页".into();
+            return;
+        };
+        let tx = self.tx.clone();
+        let epoch = self.epoch;
+        self.status = "正在读取页面…".into();
+        if let Ok(url) = v.url() {
+            self.tabs[self.active].url = url;
+        }
+        if let Err(e) =
+            v.evaluate_script_with_callback(include_str!("browser/page.js"), move |raw| {
+                let _ = tx.try_send(Event::Snapshot(epoch, raw));
+            })
+        {
+            self.status = e.to_string();
+        }
+    }
+    pub(super) fn show_settings(&mut self) {
+        self.hide();
+        self.invalidate();
+        self.panel = Panel::Settings;
+    }
+    fn ask(&mut self, cx: &App) {
+        let Some(snapshot) = self.snapshot.clone() else {
+            return;
+        };
+        let task = self.prompt.read(cx).value().trim().to_owned();
+        if task.is_empty() {
+            self.status = "请输入问题或操作要求".into();
+            return;
+        }
+        if self.tab().view.as_ref().and_then(|v| v.url().ok()).as_ref() != Some(&snapshot.url) {
+            self.invalidate();
+            self.status = "网页已变化，请重新读取".into();
+            return;
+        }
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.plan = None;
+        self.status = "等待模型回复…".into();
+        let tx = self.tx.clone();
+        let provider = self.provider.clone();
+        std::thread::spawn(move || {
+            let _ = tx.try_send(Event::Reply(
+                epoch,
+                assistant::ask(provider, snapshot, task),
+            ));
+        });
+    }
+    fn execute(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(plan) = self.plan.take() else {
+            return;
+        };
+        let (Some(page), Some(view)) = (&self.snapshot, &self.tab().view) else {
+            return;
+        };
+        if view.url().ok().as_ref() != Some(&page.url) {
+            self.invalidate();
+            self.status = "网页已变化，请重新读取".into();
+            return;
+        }
+        match plan {
+            Plan::Open { index } => self.open(page.links[index - 1].url.clone(), w, cx),
+            Plan::Down {} | Plan::Up {} => {
+                let js = if matches!(plan, Plan::Down {}) {
+                    "window.scrollBy(0,innerHeight*.8)"
+                } else {
+                    "window.scrollBy(0,-innerHeight*.8)"
+                };
+                self.status = match view.evaluate_script(js) {
+                    Ok(()) => "已执行翻页".into(),
+                    Err(e) => e.to_string(),
+                };
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Workspace {
+    fn save_browser(&mut self, cx: &mut Context<Self>) {
+        let result = serde_json::to_string(&self.browser.prefs)
+            .map_err(anyhow::Error::from)
+            .and_then(|value| self.store.set_preference("browser", &value));
+        if let Err(e) = result {
+            self.browser.status = e.to_string();
+        }
+        cx.notify();
+    }
+}

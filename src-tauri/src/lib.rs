@@ -154,6 +154,37 @@ fn persist_main_position(app: AppHandle, x: i32, y: i32) -> Result<(), String> {
     transaction.commit().map_err(|e| e.to_string())
 }
 
+// Another launch may arrive before the frontend has registered its listener.
+static REQUESTED_PAGE: Mutex<Option<String>> = Mutex::new(None);
+
+fn page_argument(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter().find_map(|arg| {
+        let target = arg.strip_prefix("--assistant-page=")?;
+        match target {
+            "ai" | "codex" | "document" | "workbench" | "terminal" | "files" | "browser"
+            | "editor" | "tools" | "settings" | "tools/screenshot" | "tools/recording"
+            | "tools/reminder" | "tools/colorPicker" | "tools/drawing" | "tools/diskCleanup"
+            | "tools/calculator" | "tools/system" => Some(target.to_owned()),
+            _ => None,
+        }
+    })
+}
+
+#[tauri::command]
+fn take_requested_page() -> Option<String> {
+    REQUESTED_PAGE.lock().ok()?.take()
+}
+
+#[test]
+fn page_arguments_only_select_views() {
+    for route in ["ai", "document", "tools/recording", "tools/reminder", "tools/system", "terminal"] {
+        assert_eq!(page_argument([format!("--assistant-page={route}")]).as_deref(), Some(route));
+    }
+    for invalid in ["icon", "tools/screenOff", "tools/start-recording", "files/C:/", "terminal/run"] {
+        assert!(page_argument([format!("--assistant-page={invalid}")]).is_none());
+    }
+}
+
 fn show_main_window(app: &AppHandle) {
     if let Err(error) = window_recovery::show(app) {
         eprintln!("恢复小助手失败：{error}");
@@ -806,10 +837,19 @@ pub fn run() {
     for window in &mut context.config_mut().app.windows {
         window.devtools = Some(cfg!(debug_assertions));
     }
+    if let Ok(mut target) = REQUESTED_PAGE.lock() {
+        *target = page_argument(std::env::args().skip(1));
+    }
     tauri::Builder::default()
         // Claim the desktop instance before initializing shortcuts, the tray or
         // any background services. The stdio bridge exits before this builder.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+            if let Some(page) = page_argument(argv) {
+                if let Ok(mut target) = REQUESTED_PAGE.lock() {
+                    *target = Some(page);
+                }
+                let _ = app.emit("assistant-navigate", ());
+            }
             show_main_window(app);
         }))
         .manage(tools::ToolState::default())
@@ -902,6 +942,7 @@ pub fn run() {
         })
         .invoke_handler({
         let handle_command: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+            take_requested_page,
             system_metrics::system_metrics,
             browser::browser_navigate,
             browser::browser_present,
