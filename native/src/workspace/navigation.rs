@@ -31,14 +31,8 @@ fn window_buttons(window: &Window) -> Div {
                 .active(|s| s.opacity(0.8))
                 .role(Role::Button)
                 .aria_label(palette::tr(label))
-                .when(id != "close", |button| button.window_control_area(area))
-                .when(id == "close", |button| {
-                    button.on_click(|_, window, _| {
-                        #[cfg(windows)]
-                        super::desktop::request_close(window);
-                    })
-                })
-                .w(px(34.))
+                .window_control_area(area)
+                .w(px(crate::corners::BUTTON_WIDTH))
                 .h_full()
                 .flex()
                 .items_center()
@@ -427,7 +421,7 @@ impl Workspace {
         // Keep the toggle outside the caption hit region.
         div()
             .flex()
-            .h(px(55.))
+            .h(px(crate::corners::TITLE_HEIGHT))
             .flex_shrink_0()
             .child(
                 div()
@@ -516,7 +510,7 @@ impl Workspace {
                         div().flex_1().min_w_0().child(
                             component::TitleBar::new()
                                 .window_controls(!cfg!(windows))
-                                .h(px(55.))
+                                .h(px(crate::corners::TITLE_HEIGHT))
                                 .pl_0()
                                 .bg(transparent_black())
                                 .text_color(palette::ink(INK))

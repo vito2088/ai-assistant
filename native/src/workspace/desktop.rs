@@ -54,6 +54,11 @@ unsafe extern "system" fn callback(
                 return hit;
             }
         }
+        if msg == WM_NCHITTEST {
+            if let Some(hit) = crate::corners::caption_hit(hwnd, l, draw_frame != 0) {
+                return hit;
+            }
+        }
         if msg != 0 && msg == *TASKBAR_CREATED {
             signal(RESTORE_TRAY);
         }
@@ -296,16 +301,6 @@ impl Drop for Desktop {
             }
         }
         SINK.with(|slot| slot.replace(None));
-    }
-}
-// Queue WM_CLOSE after GPUI finishes dispatching the click.
-pub(super) fn request_close(window: &Window) {
-    if let Ok(handle) = HasWindowHandle::window_handle(window) {
-        if let RawWindowHandle::Win32(win) = handle.as_raw() {
-            unsafe {
-                PostMessageW(win.hwnd.get() as HWND, WM_CLOSE, 0, 0);
-            }
-        }
     }
 }
 

@@ -11,6 +11,39 @@ use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const INSET: f32 = 16.;
+pub const BUTTON_WIDTH: f32 = 34.;
+pub const TITLE_HEIGHT: f32 = 55.;
+
+// WM_NCHITTEST supplies screen coordinates. GPUI's last hover target can
+// still be the draggable parent when the user presses a caption button.
+pub fn caption_hit(hwnd: HWND, position: isize, framed: bool) -> Option<isize> {
+    let mut point = POINT {
+        x: position as i16 as i32,
+        y: (position >> 16) as i16 as i32,
+    };
+    let mut bounds = RECT::default();
+    unsafe {
+        if GetClientRect(hwnd, &mut bounds) == 0 || ScreenToClient(hwnd, &mut point) == 0 {
+            return None;
+        }
+        let maximized = IsZoomed(hwnd) != 0;
+        let inset = if framed && !maximized { INSET } else { 0. };
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(windows::Win32::Foundation::HWND(hwnd));
+        let px = |value: f32| (value * dpi as f32 / 96.).round() as i32;
+        let top = if maximized { 0 } else { px(inset + 6.) };
+        if dpi == 0 || point.y < top || point.y >= px(inset + TITLE_HEIGHT) {
+            return None;
+        }
+        let right = bounds.right - px(inset);
+        if point.x >= right { return None; }
+        for (index, hit) in [HTCLOSE, HTMAXBUTTON, HTMINBUTTON].into_iter().enumerate() {
+            if point.x >= right - px(BUTTON_WIDTH * (index + 1) as f32) {
+                return Some(hit as isize);
+            }
+        }
+    }
+    None
+}
 
 // The transparent shadow lies inside the client area. Keep resizing available
 // at the visible edges, including across monitors with different scales.
