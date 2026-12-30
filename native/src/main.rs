@@ -1,28 +1,45 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod automation;
+#[cfg(windows)]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
+mod capture;
+#[cfg(windows)]
+mod corners;
+#[cfg(windows)]
+mod instance;
+#[path = "webview/mod.rs"]
+mod panels;
+#[cfg(windows)]
+mod position;
+mod services;
 mod workspace;
 
 use assistant_core::Store;
-use gpui_kit::{
-    component::{Theme, ThemeMode},
-    *,
-};
+use gpui_kit::*;
 use workspace::Workspace;
 
 fn main() -> anyhow::Result<()> {
     let controlled = std::env::args_os().any(|arg| arg == "--control-stdio");
-    let (db, title) = if std::env::args_os().any(|arg| arg == "--temporary") {
-        (Store::temporary()?, "桌面小助手 · 临时预览（关闭后不保存）")
+    let temporary = std::env::args_os().any(|arg| arg == "--temporary");
+    #[cfg(windows)]
+    if !controlled && !temporary && !instance::claim()? {
+        return Ok(());
+    }
+    let (mut db, title) = if temporary {
+        (
+            Store::temporary()?,
+            "桌面小助手 · 临时预览（使用临时数据库）",
+        )
     } else {
-        (Store::open()?, "桌面小助手 · 原生预览")
+        (Store::open()?, "桌面小助手")
     };
+    let restored = db.restore_on_start();
     gpui_kit::application()
         .with_assets(assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            component::set_locale("zh-CN");
-            Theme::change(ThemeMode::Light, None, cx);
+            workspace::appearance::init(&db, cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -42,9 +59,49 @@ fn main() -> anyhow::Result<()> {
                 }),
                 ..component::TitleBar::window_options()
             };
+            #[cfg(windows)]
+            let options = {
+                let mut options = options;
+                if !db.is_temporary() {
+                    position::restore(&mut options, cx);
+                }
+                options
+            };
             let open = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title(title);
-                cx.new(|cx| Workspace::new(db, window, cx))
+                #[cfg(windows)]
+                let placement = (!db.is_temporary()).then(position::Placement::default);
+                let view = cx.new(|cx| {
+                    #[cfg(windows)]
+                    if let Some(placement) = &placement {
+                        placement.install(window, cx);
+                    }
+                    let mut view = Workspace::new(db, window, cx);
+                    #[cfg(windows)]
+                    {
+                        view.draw_frame = corners::install(window, cx);
+                    }
+                    view.start_backups(restored, cx);
+                    if let Some(route) = std::env::args()
+                        .find_map(|arg| arg.strip_prefix("--assistant-page=").map(str::to_owned))
+                    {
+                        view.startup_page(&route, window, cx);
+                    }
+                    view
+                });
+                #[cfg(windows)]
+                view.update(cx, |this, cx| this.install_desktop(window, cx));
+                view.update(cx, |this, cx| this.start_metrics(window, cx));
+                let weak = view.downgrade();
+                window.on_window_should_close(cx, move |w, cx| {
+                    #[cfg(windows)]
+                    if let Some(placement) = &placement {
+                        placement.flush();
+                    }
+                    weak.update(cx, |this, cx| this.allow_close(w, cx))
+                        .unwrap_or(true)
+                });
+                view
             });
             cx.spawn(async move |cx| match open.await {
                 Ok((handle, view)) if controlled => automation::serve(handle, view, cx).await,

@@ -79,3 +79,20 @@ pub async fn serve(handle: AnyWindowHandle, view: Entity<Workspace>, cx: &mut As
     }
     cx.update(|cx| cx.quit());
 }
+
+#[cfg(all(test, windows))]
+pub(crate) async fn test_window_capture(raw: isize, cx: &mut gpui_kit::AsyncApp) {
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(420))
+        .await;
+    let result = cx
+        .background_executor()
+        .spawn(async move { screenshot::capture(raw) })
+        .await
+        .unwrap();
+    eprintln!("editor screenshot {result}");
+}
+#[cfg(all(test, windows))]
+pub(crate) fn test_window_handle(w: &gpui_kit::Window) -> isize {
+    screenshot::own_handle(w).unwrap()
+}

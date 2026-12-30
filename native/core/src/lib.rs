@@ -1,9 +1,15 @@
 //! Local document storage shared independently of desktop runtimes.
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
+pub mod assistant;
+pub mod backup;
+pub mod branch;
 mod calculator;
 pub mod collaboration;
+pub mod legacy;
+mod organize;
 mod planner;
+pub mod reminders;
 pub use calculator::calculate;
 mod projects;
 pub use planner::parse_day;
@@ -23,8 +29,50 @@ pub struct Entry {
     pub body: String,
     pub done: bool,
     pub starred: bool,
+    pub parent: Option<i64>,
+    pub depth: u8,
+    pub category: String,
+    pub labels: String,
+    pub image: bool,
+    pub image_count: usize,
     pub due: Option<chrono::NaiveDate>,
     pub time: i64,
+}
+
+impl Entry {
+    pub fn tags(&self) -> Vec<&str> {
+        self.body
+            .split_whitespace()
+            .chain(self.labels.split_whitespace())
+            .filter(|w| w.starts_with('#') && w.len() > 1 && !w.starts_with("##"))
+            .collect()
+    }
+}
+
+fn hierarchy(rows: Vec<Entry>) -> Vec<Entry> {
+    let mut groups = std::collections::HashMap::<Option<i64>, Vec<Entry>>::new();
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        groups.entry(row.parent).or_default().push(row);
+    }
+    fn append(
+        groups: &mut std::collections::HashMap<Option<i64>, Vec<Entry>>,
+        out: &mut Vec<Entry>,
+        parent: Option<i64>,
+        depth: u8,
+    ) {
+        for mut row in groups.remove(&parent).unwrap_or_default() {
+            let id = row.id;
+            row.depth = depth;
+            out.push(row);
+            if depth < 2 {
+                append(groups, out, Some(id), depth + 1)
+            }
+        }
+    }
+    append(&mut groups, &mut out, None, 0);
+    out.extend(groups.into_values().flatten());
+    out
 }
 
 pub struct Store(Connection);
@@ -52,17 +100,47 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS todos(
+            "PRAGMA foreign_keys=ON;
+             CREATE TABLE IF NOT EXISTS todos(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL,
                 completed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS notes(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL,
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS machine_profiles(name TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS machine_paths(profile TEXT NOT NULL,project_id INTEGER NOT NULL,directory TEXT NOT NULL,PRIMARY KEY(profile,project_id));
+             CREATE TABLE IF NOT EXISTS project_groups(project INTEGER PRIMARY KEY, machine TEXT NOT NULL, workspace TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE COLLATE NOCASE, favorite INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS project_launchers(
+                profile TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                display_name TEXT NOT NULL DEFAULT '', editor TEXT, last_opened INTEGER,
+                PRIMARY KEY(profile, project_id));
+             CREATE TRIGGER IF NOT EXISTS cleanup_machine_paths AFTER DELETE ON projects BEGIN DELETE FROM machine_paths WHERE project_id=old.id;END;
+             CREATE TRIGGER IF NOT EXISTS cleanup_project_groups AFTER DELETE ON projects BEGIN DELETE FROM project_groups WHERE project=OLD.id; END;
              CREATE TABLE IF NOT EXISTS imports(source TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL, at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS entry_details(note INTEGER NOT NULL,record INTEGER NOT NULL,category TEXT NOT NULL DEFAULT '',labels TEXT NOT NULL DEFAULT '',picture BLOB,position INTEGER,PRIMARY KEY(note,record));
+             CREATE TABLE IF NOT EXISTS entry_images(id INTEGER PRIMARY KEY AUTOINCREMENT,note INTEGER NOT NULL,record INTEGER NOT NULL,data BLOB NOT NULL);
+             CREATE INDEX IF NOT EXISTS entry_images_record ON entry_images(note,record);
+             CREATE TRIGGER IF NOT EXISTS clean_todo_images AFTER DELETE ON todos BEGIN DELETE FROM entry_images WHERE note=0 AND record=old.id;END;
+             CREATE TRIGGER IF NOT EXISTS clean_note_images AFTER DELETE ON notes BEGIN DELETE FROM entry_images WHERE note=1 AND record=old.id;END;
+             CREATE TRIGGER IF NOT EXISTS clean_todo_details AFTER DELETE ON todos BEGIN DELETE FROM entry_details WHERE note=0 AND record=old.id;END;
+             CREATE TRIGGER IF NOT EXISTS clean_note_details AFTER DELETE ON notes BEGIN DELETE FROM entry_details WHERE note=1 AND record=old.id;END;
              CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
+        organize::migrate(&conn)?;
+        assistant::migrate(&conn)?;
+        reminders::migrate(&conn)?;
         planner::migrate(&conn)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS legacy_schedule(
+                todo_id INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
+                timestamp_ms INTEGER NOT NULL);
+             CREATE TRIGGER IF NOT EXISTS clear_legacy_schedule AFTER UPDATE OF due ON todos
+             WHEN OLD.due IS NOT NEW.due BEGIN
+                DELETE FROM legacy_schedule WHERE todo_id=NEW.id;
+             END;"
+        )?;
         collaboration::migrate(&conn)?;
         Ok(Self(conn))
     }
@@ -81,6 +159,23 @@ impl Store {
             .optional()?)
     }
 
+    /// Replace a validated set of UI preferences atomically. A stale editor cannot
+    /// overwrite changes made by another window or process.
+    pub fn update_ui_preferences(&self, entries: &[(&str, Option<String>, String)]) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        for (key, expected, value) in entries {
+            ensure!(
+                matches!(*key, "appearance" | "compact" | "sidebar_collapsed" |
+                    "sidebar_metrics_visible" | "terminal_light" | "terminal_sidebar" | "todo_timeline"),
+                "不支持该界面偏好"
+            );
+            ensure!(self.preference(key)? == *expected, "偏好已被修改，请重新读取");
+            self.set_preference(key, value)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_preference(&self, key: &str, value: &str) -> Result<()> {
         self.0.execute(
             "INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)",
@@ -92,11 +187,11 @@ impl Store {
     pub fn list(&self, kind: Kind) -> Result<Vec<Entry>> {
         let query = match kind {
             Kind::Todo => {
-                "SELECT id,text,completed,created_at,starred,due FROM todos
-                          ORDER BY completed,starred DESC,due IS NULL,due,created_at DESC,id DESC"
+                "SELECT id,text,completed,created_at,starred,due,parent_id,coalesce(category,''),coalesce(labels,''),(picture IS NOT NULL)+(SELECT count(*) FROM entry_images i WHERE i.note=0 AND i.record=todos.id) FROM todos LEFT JOIN entry_details ON note=0 AND record=todos.id
+                          ORDER BY position IS NULL,position,completed,starred DESC,due IS NULL,due,created_at DESC,id DESC"
             }
             Kind::Note => {
-                "SELECT id,content,0,updated_at,0,NULL FROM notes ORDER BY updated_at DESC,id DESC"
+                "SELECT id,content,0,updated_at,0,NULL,NULL,coalesce(category,''),coalesce(labels,''),(picture IS NOT NULL)+(SELECT count(*) FROM entry_images i WHERE i.note=1 AND i.record=notes.id) FROM notes LEFT JOIN entry_details ON note=1 AND record=notes.id ORDER BY position IS NULL,position,updated_at DESC,id DESC"
             }
         };
         let mut stmt = self.0.prepare(query)?;
@@ -107,6 +202,12 @@ impl Store {
                 done: row.get(2)?,
                 time: row.get(3)?,
                 starred: row.get(4)?,
+                parent: row.get(6)?,
+                depth: 0,
+                category: row.get(7)?,
+                labels: row.get(8)?,
+                image: row.get::<_, usize>(9)? > 0,
+                image_count: row.get(9)?,
                 due: row
                     .get::<_, Option<String>>(5)?
                     .map(|s| s.parse())
@@ -120,7 +221,12 @@ impl Store {
                     })?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(if kind == Kind::Todo {
+            hierarchy(rows)
+        } else {
+            rows
+        })
     }
 
     pub fn save(&self, kind: Kind, id: Option<i64>, body: &str) -> Result<()> {

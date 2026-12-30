@@ -22,6 +22,7 @@ pub struct Thread {
     pub title: String,
     pub project: Option<i64>,
     pub draft: String,
+    pub roster: Vec<i64>,
     pub writer_id: Option<i64>,
     pub reviewer_id: Option<i64>,
     pub review: bool,
@@ -91,7 +92,7 @@ impl Store {
 
     pub fn threads(&self) -> Result<Vec<Thread>> {
         let mut stmt=self.0.prepare("SELECT s.id,s.title,s.project,s.draft,s.review,t.id,coalesce(t.phase,'idle'),
-        (t.answer IS NOT NULL)+(t.feedback IS NOT NULL),(t.id IS NOT NULL)+(t.reviewer IS NOT NULL),a.writer_id,a.reviewer_id
+        (t.answer IS NOT NULL)+(t.feedback IS NOT NULL),(t.id IS NOT NULL)+(t.reviewer IS NOT NULL),a.writer_id,a.reviewer_id,coalesce((SELECT group_concat(member) FROM ai_roster WHERE thread=s.id),'')
         FROM ai_threads s LEFT JOIN ai_assignments a ON a.thread=s.id LEFT JOIN ai_turns t ON t.id=(SELECT max(id) FROM ai_turns WHERE thread=s.id)
         ORDER BY s.touched DESC,s.id DESC")?;
         let rows = stmt.query_map([], |r| {
@@ -105,6 +106,11 @@ impl Store {
                 phase: r.get(6)?,
                 completed: r.get(7)?,
                 steps: r.get(8)?,
+                roster: r
+                    .get::<_, String>(11)?
+                    .split(',')
+                    .filter_map(|s| s.parse().ok())
+                    .collect(),
                 writer_id: r.get(9)?,
                 reviewer_id: r.get(10)?,
             })
@@ -118,6 +124,9 @@ impl Store {
         Ok(self.0.last_insert_rowid())
     }
     pub fn save_draft(&self, id: i64, text: &str, review: bool) -> Result<()> {
+        if review {
+            ensure!(!self.0.query_row("SELECT EXISTS(SELECT 1 FROM ai_roster WHERE thread=?1) AND NOT EXISTS(SELECT 1 FROM ai_assignments WHERE thread=?1 AND reviewer_id IS NOT NULL)",[id],|r|r.get::<_,bool>(0))?,"当前会话未指定复核者");
+        }
         ensure!(text.chars().count() <= 16000, "任务最多 16000 字");
         ensure!(
             self.0.execute(
@@ -244,6 +253,13 @@ impl Store {
     }
     pub fn stop_turn(&self, thread: i64, id: i64) -> Result<()> {
         ensure!(self.0.execute("UPDATE ai_turns SET phase='stopped',changed=? WHERE id=? AND thread=? AND phase IN ('writing','reviewing')",params![Utc::now().timestamp_millis(),id,thread])?==1,"任务不存在或已结束");
+        Ok(())
+    }
+    pub fn touch_worker(&self, id: i64) -> Result<()> {
+        self.0.execute(
+            "UPDATE ai_turns SET changed=? WHERE id=? AND phase IN ('writing','reviewing')",
+            params![Utc::now().timestamp_millis(), id],
+        )?;
         Ok(())
     }
     pub fn expire_turns(&self) -> Result<()> {

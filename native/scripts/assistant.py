@@ -9,7 +9,7 @@ class Assistant:
     def __init__(self, *, temporary=True, executable=None):
         target = Path(os.environ.get("CARGO_TARGET_DIR") or
                       Path(os.environ["LOCALAPPDATA"]) / "my-assistant-native" / "target")
-        exe = executable or target / "debug" / "assistant-native.exe"
+        exe = executable or os.environ.get("ASSISTANT_TEST_EXE") or target / "debug" / "assistant-native.exe"
         args = [str(exe), "--control-stdio"]
         if temporary:
             args.append("--temporary")

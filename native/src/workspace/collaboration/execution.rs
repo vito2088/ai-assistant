@@ -1,5 +1,6 @@
 use super::provider::Provider;
 use super::*;
+use crate::services::cli;
 
 struct Agent {
     name: Option<String>,
@@ -47,6 +48,7 @@ struct Step {
     turn: i64,
     service: Provider,
     messages: Vec<Value>,
+    review_history: Vec<Value>,
     reviewer: Option<Agent>,
     reviewing: bool,
 }
@@ -56,7 +58,10 @@ impl Step {
             .reviewer
             .take()
             .expect("review step requires a reviewer");
-        self.messages[0] = agent.system(true);
+        let task = self.messages.pop().expect("task");
+        self.messages = vec![agent.system(true)];
+        self.messages.append(&mut self.review_history);
+        self.messages.push(task);
         self.messages
             .push(json!({"role":"assistant","content":text}));
         self.messages
@@ -82,12 +87,9 @@ impl Workspace {
             .filter(|t| t.id == id)
             .context("请先选中这个会话")?;
         ensure!(!running(&thread.phase), "当前会话有任务在执行");
+        let writer_history = self.shares_history(id, thread.writer_id);
+        let reviewer_history = self.shares_history(id, thread.reviewer_id);
         let mut service = self.browser.provider.clone();
-        let url = service.endpoint()?;
-        ensure!(
-            !script || matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost")),
-            "远程模型请在界面中确认发送"
-        );
         ensure!(
             self.team.requests < 4,
             "最多同时处理 4 个模型请求，请稍后重试"
@@ -112,9 +114,42 @@ impl Workspace {
             let prompt = self.team.input.read(cx).value().to_string();
             self.store.save_draft(id, &prompt, review)?;
         }
+        if !thread.roster.is_empty() {
+            ensure!(
+                thread
+                    .writer_id
+                    .is_some_and(|id| thread.roster.contains(&id)),
+                "无权参与此会话"
+            );
+            ensure!(
+                !review
+                    || thread.reviewer_id.is_some_and(
+                        |id| thread.roster.contains(&id) && Some(id) != thread.writer_id
+                    ),
+                "请先选定复核成员"
+            );
+        }
         let reviewer = review
             .then(|| Agent::resolve(&self.team, thread.reviewer_id, review_model(&service.model)))
             .transpose()?;
+        for agent in std::iter::once(&writer).chain(reviewer.iter()) {
+            if cli::is_cli(&agent.model) {
+                ensure!(
+                    agent.model == "cli:claude",
+                    "该成员的 CLI 已停用，请先修改模型"
+                );
+                ensure!(
+                    !script && agent.name.is_some(),
+                    "CLI 仅允许在界面指定成员后手动发送"
+                );
+            } else {
+                let url = service.endpoint()?;
+                ensure!(
+                    !script || matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost")),
+                    "远程模型请在界面中确认发送"
+                );
+            }
+        }
         service.model = writer.model.clone();
         let turn = self.store.begin_assignment(
             id,
@@ -156,11 +191,20 @@ impl Workspace {
                 json!({"role":"assistant","content":answer.chars().take(6000).collect::<String>()}),
             );
         }
+        let review_history = if reviewer_history && reviewer.is_some() {
+            messages[1..].to_vec()
+        } else {
+            vec![]
+        };
+        if !writer_history {
+            messages.truncate(1)
+        }
         messages.push(json!({"role":"user","content":task.prompt}));
         let mut step = Step {
             turn,
             service,
             messages,
+            review_history,
             reviewer,
             reviewing: false,
         };
@@ -176,9 +220,37 @@ impl Workspace {
         self.team.requests += 1;
         let worker = step.service.clone();
         let payload = Value::Array(step.messages.clone());
+        let stop = if cli::is_cli(&worker.model) {
+            let (cancel, stop) = tokio::sync::oneshot::channel();
+            self.team.workers.insert(step.turn, cancel);
+            let turn = step.turn;
+            cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(30))
+                        .await;
+                    if !weak
+                        .update(cx, |this, _| {
+                            this.team.workers.contains_key(&turn)
+                                && this.store.touch_worker(turn).is_ok()
+                        })
+                        .unwrap_or(false)
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            Some(stop)
+        } else {
+            None
+        };
         std::thread::spawn(move || {
-            let result =
-                provider::complete(worker, payload).map_err(|e| format!("模型请求失败 · {e}"));
+            let result = match stop {
+                Some(stop) => cli::run(&worker.model, payload, stop),
+                None => provider::complete(worker, payload),
+            }
+            .map_err(|e| format!("模型请求失败 · {e}"));
             let _ = tx.send_blocking(result);
         });
         cx.spawn(async move |weak, cx| {
@@ -188,6 +260,7 @@ impl Workspace {
                 .unwrap_or_else(|_| Err("模型请求中断".into()));
             let _ = weak.update(cx, |this, cx| {
                 this.team.requests -= 1;
+                this.team.workers.remove(&step.turn);
                 if let Err(e) = this.receive_step(step, result, cx) {
                     this.team.error = Some(e.to_string());
                 }

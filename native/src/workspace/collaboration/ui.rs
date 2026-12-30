@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::appearance as palette;
 use assistant_core::collaboration::TaskSummary;
 
 const GREEN: u32 = 0x18785d;
@@ -13,12 +14,15 @@ fn status(phase: &str) -> (&'static str, u32) {
     }
 }
 pub(super) fn small(text: impl Into<SharedString>, color: u32) -> Div {
-    div().text_xs().text_color(rgb(color)).child(text.into())
+    div()
+        .text_xs()
+        .text_color(palette::ink(color))
+        .child(text.into())
 }
 pub(super) fn heading(text: impl Into<SharedString>) -> Div {
     div()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(INK))
+        .text_color(palette::ink(INK))
         .truncate()
         .child(text.into())
 }
@@ -108,12 +112,13 @@ impl Workspace {
                     .py_1()
                     .rounded_md()
                     .when(active, |d| {
-                        d.bg(rgb(TINT))
-                            .text_color(rgb(ACCENT))
+                        d.bg(palette::ink(TINT))
+                            .text_color(palette::ink(ACCENT))
                             .font_weight(FontWeight::SEMIBOLD)
                     })
                     .when(!active, |d| {
-                        d.text_color(rgb(MUTED)).hover(|s| s.bg(rgb(0xf5f7fc)))
+                        d.text_color(palette::ink(MUTED))
+                            .hover(|s| s.bg(palette::ink(0xf5f7fc)))
                     })
                     .child(format!("{label}  {count}"))
                     .on_click(cx.listener(move |this, _, w, cx| {
@@ -152,7 +157,7 @@ impl Workspace {
                         div().w(px(245.)).child(
                             Input::new(&self.team.task_query)
                                 .id("board-query")
-                                .aria_label("搜索任务")
+                                .aria_label(palette::tr("搜索任务"))
                                 .cleanable(true)
                                 .prefix(Icon::new(IconName::Search).size(px(14.))),
                         ),
@@ -202,9 +207,9 @@ impl Workspace {
                             .px_3()
                             .py_3()
                             .border_b_1()
-                            .border_color(rgb(LINE))
+                            .border_color(palette::ink(LINE))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(0xf5f7fc)))
+                            .hover(|s| s.bg(palette::ink(0xf5f7fc)))
                             .child(
                                 div()
                                     .flex_1()
@@ -294,9 +299,12 @@ impl Workspace {
                         .rounded_lg()
                         .mb_1()
                         .cursor_pointer()
-                        .when(selected, |d| d.bg(rgb(TINT)))
-                        .when(!selected, |d| d.hover(|s| s.bg(rgb(0xf3f6fb))))
-                        .child(heading(title(t)).when(selected, |d| d.text_color(rgb(ACCENT))))
+                        .when(selected, |d| d.bg(palette::ink(TINT)))
+                        .when(!selected, |d| d.hover(|s| s.bg(palette::ink(0xf3f6fb))))
+                        .child(
+                            heading(title(t))
+                                .when(selected, |d| d.text_color(palette::ink(ACCENT))),
+                        )
                         .child(
                             div()
                                 .mt_1()
@@ -327,7 +335,7 @@ impl Workspace {
             .w(px(188.))
             .flex_shrink_0()
             .border_r_1()
-            .border_color(rgb(LINE))
+            .border_color(palette::ink(LINE))
             .child(
                 div()
                     .flex()
@@ -357,7 +365,7 @@ impl Workspace {
             .child(
                 Input::new(&team.query)
                     .id("team-search")
-                    .aria_label("搜索项目或会话")
+                    .aria_label(palette::tr("搜索项目或会话"))
                     .cleanable(true)
                     .prefix(Icon::new(IconName::Search).size(px(14.))),
             )
@@ -429,7 +437,7 @@ impl Workspace {
             .pb_4()
             .mb_3()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(palette::ink(LINE))
             .child(
                 div()
                     .flex()
@@ -445,7 +453,12 @@ impl Workspace {
                     ))
                     .child(small(label, color).font_weight(FontWeight::SEMIBOLD)),
             )
-            .child(div().my_2().text_color(rgb(INK)).child(t.prompt.clone()));
+            .child(
+                div()
+                    .my_2()
+                    .text_color(palette::ink(INK))
+                    .child(t.prompt.clone()),
+            );
         for (name, model, text, phase) in [
             ("起草", Some(&t.author), t.answer.as_ref(), "writing"),
             (
@@ -480,7 +493,7 @@ impl Workspace {
                     .mt_2()
                     .p_3()
                     .rounded_lg()
-                    .bg(rgb(0xf5f7fc))
+                    .bg(palette::ink(0xf5f7fc))
                     .child(
                         div()
                             .flex()
@@ -490,7 +503,28 @@ impl Workspace {
                             .child(small(member, MUTED).flex_1().truncate())
                             .child(small(state, tone))
                             .when_some(copy, |d, content| {
-                                d.child(
+                                let preview = content.clone();
+                                let save = content.clone();
+                                let command = content.clone();
+                                d.child(action("另存", MUTED).on_click(cx.listener(
+                                    move |this, _, _, cx| this.save_answer(save.clone(), cx),
+                                )))
+                                .when(
+                                    !content.trim().contains(['\n', '\r']) && content.len() <= 1024,
+                                    |d| {
+                                        d.child(action("审阅命令", MUTED).on_click(cx.listener(
+                                            move |this, _, w, cx| {
+                                                this.review_answer(&command, w, cx)
+                                            },
+                                        )))
+                                    },
+                                )
+                                .child(action("预览", ACCENT).on_click(cx.listener(
+                                    move |this, _, w, cx| {
+                                        this.preview("AI 回复".into(), preview.clone(), w, cx)
+                                    },
+                                )))
+                                .child(
                                     div()
                                         .id((
                                             "copy-result",
@@ -498,8 +532,8 @@ impl Workspace {
                                         ))
                                         .cursor_pointer()
                                         .text_xs()
-                                        .text_color(rgb(ACCENT))
-                                        .child("复制")
+                                        .text_color(palette::ink(ACCENT))
+                                        .child(palette::tr("复制"))
                                         .on_click(cx.listener(move |_, _, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 content.clone(),
@@ -532,7 +566,7 @@ impl Workspace {
                             .id(("retry", id as usize))
                             .cursor_pointer()
                             .text_sm()
-                            .text_color(rgb(ACCENT))
+                            .text_color(palette::ink(ACCENT))
                             .child(label)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.error = None;
@@ -578,8 +612,8 @@ impl Workspace {
                         .rounded_lg()
                         .p_3()
                         .mb_2()
-                        .bg(rgb(0xf5f7fc))
-                        .hover(|s| s.bg(rgb(TINT)))
+                        .bg(palette::ink(0xf5f7fc))
+                        .hover(|s| s.bg(palette::ink(TINT)))
                         .child(heading(name))
                         .child(
                             small(
@@ -639,7 +673,13 @@ impl Workspace {
             } else {
                 format!("{label}   {}/{}", thread.completed, thread.steps)
             };
-            let ready = self.browser.provider.endpoint().is_ok();
+            let executor = |id| {
+                team.member(id)
+                    .filter(|m| crate::services::cli::is_cli(&m.model))
+            };
+            let ready = self.browser.provider.endpoint().is_ok()
+                || (executor(thread.writer_id).is_some()
+                    && (!review || executor(thread.reviewer_id).is_some()));
             let focus = team.focused;
             let header = div()
                 .flex()
@@ -671,22 +711,38 @@ impl Workspace {
                 } else {
                     LINE
                 };
-                div().flex_1().h(px(3.)).rounded_md().bg(rgb(color))
+                div()
+                    .flex_1()
+                    .h(px(3.))
+                    .rounded_md()
+                    .bg(palette::ink(color))
             }));
             let history=div().id(("turns",focus.unwrap_or(turn) as usize)).flex_1().min_h_0().overflow_y_scroll()
-                .when(team.turns.is_empty(),|d|d.child(div().py_5().px_3().rounded_lg().bg(rgb(0xf5f7fc))
+                .when(team.turns.is_empty(),|d|d.child(div().py_5().px_3().rounded_lg().bg(palette::ink(0xf5f7fc))
                     .child(heading("分配第一项任务"))
                     .child(small("起草角色先给出方案。开启复核后，第二个角色会检查草稿并给出建议。",MUTED).mt_2())
                     .child(small("只发送当前任务和本会话最近四轮已完成的文字。",MUTED).mt_2())))
                 .children(team.turns.iter().filter(|t|focus.is_none_or(|id|id==t.id)).map(|t|self.turn_view(t,cx)));
             let writer_name = team
                 .member(thread.writer_id)
-                .map(|m| m.name.as_str())
+                .map(|m| {
+                    if crate::services::cli::is_cli(&m.model) {
+                        m.model.as_str()
+                    } else {
+                        m.name.as_str()
+                    }
+                })
                 .unwrap_or(model);
             let default_reviewer = review_model(model);
             let reviewer_name = team
                 .member(thread.reviewer_id)
-                .map(|m| m.name.as_str())
+                .map(|m| {
+                    if crate::services::cli::is_cli(&m.model) {
+                        m.model.as_str()
+                    } else {
+                        m.name.as_str()
+                    }
+                })
                 .unwrap_or(&default_reviewer);
             let models = if !ready {
                 "请先配置模型服务".to_owned()
@@ -721,7 +777,57 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(review_toggle)
+                .child(
+                    action("添加文本", ACCENT).on_click(cx.listener(move |_, _, w, cx| {
+                        let picker = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some("附加文本到草稿 · 发送时交给模型".into()),
+                        });
+                        cx.spawn_in(w, async move |weak, cx| {
+                            if let Ok(Ok(Some(paths))) = picker.await
+                                && let Some(file) = paths.into_iter().next()
+                            {
+                                let doc = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        crate::services::documents::Document::open(file)
+                                    })
+                                    .await;
+                                let _ = weak.update_in(cx, |this, w, cx| {
+                                    if this.team.selected != Some(id) || this.page != Page::Ai {
+                                        return;
+                                    }
+                                    let result = doc.and_then(|doc| {
+                                        let text = format!(
+                                            "{}\n\n附件 · {}\n{}",
+                                            this.team.input.read(cx).value(),
+                                            doc.name,
+                                            doc.text
+                                        );
+                                        this.team_command(
+                                            Op::Draft {
+                                                id,
+                                                text,
+                                                review: this.team.review,
+                                            },
+                                            w,
+                                            cx,
+                                        )
+                                    });
+                                    this.error = result.err().map(|e| e.to_string());
+                                    cx.notify()
+                                });
+                            }
+                        })
+                        .detach()
+                    })),
+                )
+                .when(thread.roster.len() != 1, |d| d.child(review_toggle))
+                .when(thread.roster.len() == 1, |d| {
+                    d.child(small("单成员私聊", MUTED))
+                })
                 .when(running(&thread.phase), |d| {
                     if focus.is_some_and(|i| i != turn) {
                         d.child(action("查看进行中", ACCENT).on_click(cx.listener(
@@ -789,7 +895,11 @@ impl Workspace {
                             cx.listener(|this, _, w, cx| this.navigate(Page::AiMembers, w, cx)),
                         )),
                 )
-                .child(Textarea::new(&team.input).aria_label("任务内容").h(px(82.)))
+                .child(
+                    Textarea::new(&team.input)
+                        .aria_label(palette::tr("任务内容"))
+                        .h(px(82.)),
+                )
                 .child(controls);
         }
         div()

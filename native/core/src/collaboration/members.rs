@@ -5,6 +5,9 @@ pub(super) fn migrate(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS ai_members(
         id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         model TEXT NOT NULL, instructions TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ai_roster(
+            thread INTEGER NOT NULL REFERENCES ai_threads(id),member INTEGER NOT NULL REFERENCES ai_members(id),
+            PRIMARY KEY(thread,member));
         CREATE TABLE IF NOT EXISTS ai_assignments(
         thread INTEGER PRIMARY KEY REFERENCES ai_threads(id),
         writer_id INTEGER REFERENCES ai_members(id), reviewer_id INTEGER REFERENCES ai_members(id));
@@ -24,6 +27,54 @@ pub struct Member {
 }
 
 impl Store {
+    pub fn create_room(&mut self, members: &[i64], title: &str) -> Result<i64> {
+        ensure!(
+            (1..=16).contains(&members.len()),
+            "请选择 1 至 16 个不同成员"
+        );
+        ensure!(title.trim().chars().count() <= 65, "名称最多 65 字");
+        let tx = self.0.transaction()?;
+        let mut names = Vec::new();
+        for (i, id) in members.iter().enumerate() {
+            ensure!(!members[..i].contains(id), "成员重复");
+            names.push(
+                tx.query_row("SELECT name FROM ai_members WHERE id=?", [id], |r| {
+                    r.get::<_, String>(0)
+                })
+                .context("成员不存在")?,
+            );
+        }
+        let group = members.len() > 1;
+        let label = if group {
+            format!(
+                "群组 · {}",
+                if title.trim().is_empty() {
+                    names.join("、").chars().take(65).collect::<String>()
+                } else {
+                    title.trim().into()
+                }
+            )
+        } else {
+            format!("私聊 · {}", names[0])
+        };
+        tx.execute(
+            "INSERT INTO ai_threads(title,touched,review) VALUES(?,?,?)",
+            params![label, Utc::now().timestamp_millis(), group],
+        )?;
+        let thread = tx.last_insert_rowid();
+        for member in members {
+            tx.execute(
+                "INSERT INTO ai_roster(thread,member) VALUES(?,?)",
+                params![thread, member],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO ai_assignments(thread,writer_id,reviewer_id) VALUES(?,?,?)",
+            params![thread, members[0], members.get(1)],
+        )?;
+        tx.commit()?;
+        Ok(thread)
+    }
     pub fn members(&self) -> Result<Vec<Member>> {
         let mut stmt = self
             .0
@@ -54,6 +105,10 @@ impl Store {
             model.chars().count() <= 160 && !model.chars().any(char::is_control),
             "模型 ID 最多 160 字，不能换行"
         );
+        ensure!(
+            !model.starts_with("cli:") || model == "cli:claude",
+            "请选择可用的 CLI 成员模型"
+        );
         ensure!(instructions.chars().count() <= 4000, "角色说明最多 4000 字");
         if let Some(id) = id {
             let n = self.0.execute(
@@ -79,6 +134,21 @@ impl Store {
         review: bool,
     ) -> Result<()> {
         let tx = self.0.transaction()?;
+        let roster = tx
+            .prepare("SELECT member FROM ai_roster WHERE thread=?")?
+            .query_map([thread], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !roster.is_empty() {
+            ensure!(
+                writer.is_some_and(|id| roster.contains(&id)),
+                "仅可由会话成员起草"
+            );
+            ensure!(
+                reviewer.is_none_or(|id| roster.contains(&id) && Some(id) != writer),
+                "复核者必须为另一位会话成员"
+            );
+            ensure!(!review || reviewer.is_some(), "请指定会话内的复核者");
+        }
         for id in [writer, reviewer].into_iter().flatten() {
             ensure!(
                 tx.query_row(

@@ -1,0 +1,6 @@
+{
+  "request": {"v":1,"session":"view-1","id":1,"action":"preview.ready","payload":{}},
+  "reply": {"v":1,"session":"view-1","id":1,"ok":true,"result":{"loaded":true}},
+  "error": {"v":1,"session":"view-1","id":2,"ok":false,"error":{"code":"denied","message":"未授权"}},
+  "event": {"v":1,"session":"view-1","event":"preview.changed","seq":1,"payload":{"revision":3}}
+}

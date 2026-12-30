@@ -22,6 +22,11 @@ class Fixture(BaseHTTPRequestHandler):
 <p><a href="/next">Next page</a></p>"""
         if self.path == "/next":
             body = "<title>Next page</title><h1>Navigation confirmed</h1>"
+        if self.path == "/popup":
+            body = """<title>Popup demo</title>
+            <style>body {background:#e9f1f3; color:#254573; margin:24px}</style>
+            <h2>Local page</h2><p>Viewport position check</p>
+            <script>setTimeout(() => window.open('/next', '_blank'), 150)</script>"""
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -59,7 +64,65 @@ def scripted_browser():
 
         wait_for(loaded)
         app.browser("toggle_bookmark")
-        assert len(app.browser("bookmarks")) == 1
+        bookmark, = app.browser("bookmarks")
+        history = app.browser("history_state")
+        assert history["total"] == 1 and "127.0.0.1" not in str(history)
+        def reject_range(value):
+            try:
+                app.browser("filter_history", range=value)
+            except RuntimeError:
+                return
+            raise AssertionError("Unexpected history filter success")
+
+        reject_range("today")
+        app.browser("history")
+        assert app.browser("history_state")["range"] == "all"
+        for value in ("today", "last_7_days", "last_30_days"):
+            app.browser("filter_history", range=value)
+            state = app.browser("history_state")
+            assert state["range"] == value and state["matched"] == state["total"] == 1
+            assert "127.0.0.1" not in str(state) and "Native Demo" not in str(state)
+        reject_range("unlimited")
+        assert app.browser("history_state") == state
+        print("history", app.call("screenshot"), flush=True)
+        try:
+            app.browser("address_suggestions", open=True)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Address suggestions opened over history")
+        app.browser("prompt_clear_history")
+        assert app.browser("history_state")["confirming"]
+        reject_range("all")
+        app.browser("history")
+        app.browser("history")
+        assert app.browser("history_state")["range"] == "all"
+        app.browser("history")
+        assert app.browser("history_state")["total"] == 1
+        app.browser("create_bookmark_folder", name="资料")
+        app.browser("rename_bookmark", url=bookmark["url"], title="演示")
+        app.browser("bookmark_position", sidebar=True)
+        prefs = app.browser("preferences")
+        assert prefs["sidebar_bookmarks"] and "资料" in prefs["folders"]
+        assert app.browser("bookmarks")[0]["label"] == "演示"
+        app.browser("bookmark_position", sidebar=False)
+        app.browser("zoom",percent=120)
+        assert app.browser("preferences")["zoom"]==120
+        try:
+            app.browser("zoom",percent=250)
+            raise AssertionError("invalid zoom")
+        except RuntimeError:
+            pass
+        app.browser("zoom",percent=100)
+        app.browser("move_bookmark",url=bookmark["url"],folder="项目")
+        assert app.browser("bookmarks")[0]["folder"]=="项目"
+        try:
+            app.browser("move_bookmark",url=bookmark["url"],folder="x"*33)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Overlong folder name")
+        app.browser("move_bookmark",url=bookmark["url"],folder="")
         rev = app.browser("read")["revision"]
         wait_for(lambda: app.browser("snapshot", revision=rev)["ready"])
         clip = app.browser("clip_note", revision=rev)
@@ -86,6 +149,23 @@ def scripted_browser():
             pass
         else:
             raise AssertionError("Old snapshot survived a tab change")
+        app.browser("open", address="http://127.0.0.1:18827/popup")
+        def opened():
+            state = app.browser("tabs")
+            return len(state["tabs"]) == 3 and any(
+                t["id"] == state["active"] and t["url"].endswith("/next")
+                and t["title"] == "Next page" and not t["loading"]
+                for t in state["tabs"]
+            )
+
+        wait_for(opened)
+        before = app.browser("tabs")
+        app.browser("address_suggestions", open=True)
+        assert app.browser("tabs")["suggesting"]
+        print("suggestions", app.call("screenshot"), flush=True)
+        app.browser("address_suggestions", open=False)
+        assert app.browser("tabs") == before
+        print("restored", app.call("screenshot"), flush=True)
 
 
 if __name__ == "__main__":

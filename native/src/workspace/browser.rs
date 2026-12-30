@@ -1,5 +1,8 @@
+use crate::workspace::appearance as palette;
 mod assistant;
+mod clipping;
 mod commands;
+mod history;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -19,6 +22,8 @@ use webview::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Link {
+    #[serde(default)]
+    folder: String,
     label: String,
     url: String,
 }
@@ -28,10 +33,13 @@ struct Link {
 struct Prefs {
     home: String,
     bookmarks: Vec<Link>,
+    folders: Vec<String>,
+    sidebar_bookmarks: bool,
     vertical: bool,
     hide_bookmarks: bool,
     compact: bool,
     engine: usize,
+    zoom: Option<u16>,
 }
 
 const ENGINES: [(&str, &str); 3] = [
@@ -73,21 +81,25 @@ fn target(input: &str, engine: usize) -> Result<String> {
 }
 
 struct Tab {
+    clip: Rc<clipping::Clip>,
     id: usize,
     title: String,
     url: String,
     view: Option<Rc<WebView>>,
     loading: bool,
+    typed: String,
 }
 
 impl Tab {
     fn blank(id: usize) -> Self {
         Self {
+            clip: Default::default(),
             id,
             title: "新标签页".into(),
             url: String::new(),
             view: None,
             loading: false,
+            typed: String::new(),
         }
     }
     fn hide(&self) {
@@ -98,6 +110,7 @@ impl Tab {
 }
 
 enum Event {
+    Popup(usize, String),
     Url(usize, String, bool),
     Title(usize, String),
     Snapshot(u64, String),
@@ -108,6 +121,7 @@ enum Event {
 enum Panel {
     None,
     Settings,
+    History,
     Assistant,
 }
 
@@ -119,6 +133,10 @@ pub(super) struct Browser {
     prefs: Prefs,
     address: Entity<InputState>,
     start_search: Entity<InputState>,
+    visits: history::History,
+    bookmark_title: Entity<InputState>,
+    folder: Entity<InputState>,
+    active_folder: Option<String>,
     home: Entity<InputState>,
     prompt: Entity<InputState>,
     pub(super) provider: assistant::Provider,
@@ -134,6 +152,9 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    pub(super) fn rail_tabs(&self) -> impl Iterator<Item = (usize, &str, bool)> {
+        self.tabs.iter().enumerate().map(|(i,t)| (t.id, t.title.as_str(), self.active == i))
+    }
     pub(super) fn new(store: &Store, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let prefs = store
             .preference("browser")
@@ -141,9 +162,10 @@ impl Browser {
             .flatten()
             .and_then(|raw| serde_json::from_str::<Prefs>(&raw).ok())
             .unwrap_or_default();
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("搜索或输入网址"));
-        let start_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("输入网址或搜索关键词"));
+        let address =
+            cx.new(|cx| InputState::new(window, cx).placeholder(palette::tr("搜索或输入网址")));
+        let start_search = cx
+            .new(|cx| InputState::new(window, cx).placeholder(palette::tr("输入网址或搜索关键词")));
         cx.subscribe_in(
             &start_search,
             window,
@@ -158,25 +180,44 @@ impl Browser {
             },
         )
         .detach();
-        let home = cx.new(|cx| InputState::new(window, cx).placeholder("留空使用书签主页"));
+        let home =
+            cx.new(|cx| InputState::new(window, cx).placeholder(palette::tr("留空使用书签主页")));
         let provider = assistant::Provider::from_env();
         let base_url = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("服务地址，例如 http://localhost:11434/v1")
+            InputState::new(window, cx)
+                .placeholder(palette::tr("服务地址，例如 http://localhost:11434/v1"))
         });
-        let model = cx.new(|cx| InputState::new(window, cx).placeholder("模型名称"));
+        let model = cx.new(|cx| InputState::new(window, cx).placeholder(palette::tr("模型名称")));
         let key = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("API 密钥（可选，仅本次运行）")
+                .placeholder(palette::tr("API 密钥（可选，仅本次运行）"))
         });
         base_url.update(cx, |s, cx| s.set_value(provider.root.clone(), window, cx));
         model.update(cx, |s, cx| s.set_value(provider.model.clone(), window, cx));
         home.update(cx, |s, cx| s.set_value(prefs.home.clone(), window, cx));
-        let prompt =
-            cx.new(|cx| InputState::new(window, cx).placeholder("总结这一页，或打开某个链接"));
+        let prompt = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(palette::tr("总结这一页，或打开某个链接"))
+        });
         cx.subscribe_in(&address, window, |this, _, event: &InputEvent, w, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) && this.page == Page::Browser {
-                this.browser.go(w, cx);
+            if this.page != Page::Browser {
+                return;
+            }
+            let b = &mut this.browser;
+            match event {
+                InputEvent::PressEnter { .. } => b.go(w, cx),
+                InputEvent::Change | InputEvent::Focus => {
+                    let input = b.address.read(cx);
+                    b.visits.suggesting = b.panel == Panel::None
+                        && input.focus_handle(cx).is_focused(w)
+                        && (input.value().is_empty() || input.value().as_ref() != b.tab().url);
+                    b.visits.selected = None;
+                    cx.notify();
+                }
+                InputEvent::Blur => {
+                    b.visits.dismiss();
+                    cx.notify();
+                }
             }
         })
         .detach();
@@ -184,9 +225,11 @@ impl Browser {
         cx.spawn_in(window, async move |weak, cx| {
             while let Ok(event) = rx.recv().await {
                 if !matches!(
-                    cx.update(
-                        |w, cx| weak.update(cx, |this, cx| this.browser.receive(event, w, cx))
-                    ),
+                    cx.update(|w, cx| weak.update(cx, |this, cx| {
+                        if this.page == Page::Browser || !matches!(event, Event::Popup(..)) {
+                            this.browser.receive(event, &this.store, w, cx)
+                        }
+                    })),
                     Ok(Ok(()))
                 ) {
                     break;
@@ -202,6 +245,13 @@ impl Browser {
             prefs,
             address,
             start_search,
+            visits: history::History::new(store, window, cx),
+            bookmark_title: cx
+                .new(|cx| InputState::new(window, cx).placeholder("输入新的书签名称")),
+            folder: cx.new(|cx| {
+                InputState::new(window, cx).placeholder(palette::tr("文件夹名称，留空移回未分类"))
+            }),
+            active_folder: None,
             home,
             prompt,
             provider,
@@ -216,7 +266,8 @@ impl Browser {
             status: String::new(),
         }
     }
-    pub(super) fn hide(&self) {
+    pub(super) fn hide(&mut self) {
+        self.visits.dismiss();
         self.tab().hide();
     }
     fn tab(&self) -> &Tab {
@@ -228,16 +279,40 @@ impl Browser {
         self.snapshot = None;
         self.status.clear();
     }
-    fn receive(&mut self, event: Event, w: &mut Window, cx: &mut Context<Workspace>) {
+    fn receive(
+        &mut self,
+        event: Event,
+        store: &Store,
+        w: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         match event {
+            Event::Popup(id, url) => {
+                if self.tab().id != id
+                    || self.panel != Panel::None
+                    || self.tab().view.is_none()
+                    || !allowed(&url)
+                {
+                    return;
+                }
+                self.add_tab_with_url(url, w, cx);
+            }
             Event::Title(id, title) => {
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
                     tab.title = title.chars().take(120).collect();
+                    if !tab.loading {
+                        self.visits.title(store, &tab.url, &tab.title);
+                    }
                 }
             }
             Event::Url(id, url, loading) if allowed(&url) => {
                 if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
                     self.tabs[i].loading = loading;
+                    if !loading {
+                        let tab = &mut self.tabs[i];
+                        self.visits
+                            .record(store, &url, &tab.title, std::mem::take(&mut tab.typed));
+                    }
                     let old = std::mem::replace(&mut self.tabs[i].url, url.clone());
                     if i == self.active {
                         self.invalidate();
@@ -275,6 +350,7 @@ impl Browser {
     }
 
     fn create(&mut self, id: usize, url: &str, w: &Window) -> Result<Rc<WebView>> {
+        let popup = self.tx.clone();
         let load = self.tx.clone();
         let title = self.tx.clone();
         let ctx = self.web_context.get_or_insert_with(|| {
@@ -283,12 +359,19 @@ impl Browser {
             )
         });
         let v = WebViewBuilder::new_with_web_context(ctx)
+            .with_initialization_script(include_str!("browser/menu.js"))
             .with_url(url)
             .with_visible(false)
             .with_focused(false)
             .with_incognito(cfg!(test) || std::env::args_os().any(|a| a == "--temporary"))
             .with_navigation_handler(|url| allowed(&url))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(move |url, _| {
+                // Handle the request as a tab inside the workspace.
+                if url.len() <= 8192 && allowed(&url) {
+                    let _ = popup.try_send(Event::Popup(id, url));
+                }
+                NewWindowResponse::Deny
+            })
             .with_on_page_load_handler(move |event, url| {
                 let _ = load.try_send(Event::Url(
                     id,
@@ -300,11 +383,18 @@ impl Browser {
                 let _ = title.try_send(Event::Title(id, value));
             })
             .build_as_child(w)?;
+        v.zoom(f64::from(self.prefs.zoom.unwrap_or(100).clamp(50, 200)) / 100.)?;
         Ok(Rc::new(v))
     }
     fn go(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
-        match target(&self.address.read(cx).value(), self.prefs.engine) {
-            Ok(url) => self.open(url, w, cx),
+        let typed = self.address.read(cx).value().to_string();
+        match target(&typed, self.prefs.engine) {
+            Ok(url) => {
+                self.open(url, w, cx);
+                if self.status.is_empty() {
+                    self.tabs[self.active].typed = typed;
+                }
+            }
             Err(e) => {
                 self.status = e.to_string();
                 cx.notify();
@@ -313,6 +403,7 @@ impl Browser {
     }
     fn open(&mut self, url: String, w: &mut Window, cx: &mut Context<Workspace>) {
         self.invalidate();
+        self.visits.dismiss();
         self.panel = Panel::None;
         if url.is_empty() {
             self.tabs[self.active] = Tab::blank(self.next);
@@ -334,6 +425,7 @@ impl Browser {
                         .unwrap_or_default();
                     tab.url = url.clone();
                     tab.loading = true;
+                    tab.typed.clear();
                     tab.view = Some(v);
                 }
                 Err(e) => self.status = format!("无法加载网页 · {e}"),
@@ -347,20 +439,24 @@ impl Browser {
         self.active = index;
         self.start_search.update(cx, |s, cx| s.set_value("", w, cx));
         self.invalidate();
+        self.visits.dismiss();
         self.panel = Panel::None;
         self.address
             .update(cx, |s, cx| s.set_value(self.tab().url.clone(), w, cx));
         cx.notify();
     }
-    fn add_tab(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+    fn add_tab_with_url(&mut self, url: String, w: &mut Window, cx: &mut Context<Workspace>) {
         self.tabs.push(Tab::blank(self.next));
         self.next += 1;
         self.select(self.tabs.len() - 1, w, cx);
-        if !self.prefs.home.is_empty() {
-            self.open(self.prefs.home.clone(), w, cx);
+        if !url.is_empty() {
+            self.open(url, w, cx);
         } else {
             self.address.update(cx, |s, cx| s.focus(w, cx));
         }
+    }
+    fn add_tab(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
+        self.add_tab_with_url(self.prefs.home.clone(), w, cx);
     }
     fn close(&mut self, index: usize, w: &mut Window, cx: &mut Context<Workspace>) {
         self.hide();

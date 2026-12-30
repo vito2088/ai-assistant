@@ -14,7 +14,7 @@ pub fn calculate(expression: &str) -> Result<f64> {
         .collect();
     ensure!(!text.is_empty(), "请输入算式");
     ensure!(text.len() <= 256, "算式过长");
-    ensure!(text.is_ascii(), "仅支持数字、括号和四则运算");
+    ensure!(text.is_ascii(), "算式中有不支持的字符");
     let mut p = Parser(text.as_bytes());
     let result = p.expression(0, 0)?;
     ensure!(p.0.is_empty(), "算式格式有误");
@@ -47,6 +47,30 @@ impl Parser<'_> {
         }
     }
 
+    fn function(&mut self, depth: u8) -> Result<f64> {
+        let name = self.0;
+        while self.0.first().is_some_and(u8::is_ascii_alphabetic) {
+            self.0 = &self.0[1..];
+        }
+        let name = &name[..name.len() - self.0.len()];
+        ensure!(self.eat(b'('), "函数需要括号");
+        let x = self.expression(0, depth + 1)?;
+        ensure!(self.eat(b')'), "括号不匹配");
+        match name {
+            b"sqrt" => {
+                ensure!(x >= 0., "负数不能开平方");
+                Ok(x.sqrt())
+            }
+            b"sq" => finite(x * x),
+            b"abs" => Ok(x.abs()),
+            b"inv" => {
+                ensure!(x != 0., "不能除以零");
+                finite(1. / x)
+            }
+            _ => anyhow::bail!("不支持该函数"),
+        }
+    }
+
     fn number(&mut self) -> Result<f64> {
         let input = self.0;
         self.digits();
@@ -74,10 +98,24 @@ impl Parser<'_> {
         } else if self.eat(b'+') {
             self.expression(3, depth + 1)?
         } else {
-            self.number()?
+            if self.0.first().is_some_and(u8::is_ascii_alphabetic) {
+                self.function(depth)?
+            } else {
+                self.number()?
+            }
         };
         while self.eat(b'%') {
             value /= 100.;
+        }
+        // Recurse at unary precedence so 2^3^2 groups right and 2^-3 is valid.
+        if self.eat(b'^') {
+            let exponent = self.expression(3, depth + 1)?;
+            ensure!(value != 0. || exponent > 0., "零的指数必须为正数");
+            ensure!(
+                value >= 0. || exponent.fract() == 0.,
+                "负数的指数必须为整数"
+            );
+            value = finite(value.powf(exponent))?;
         }
         while let Some(&op) = self.0.first() {
             let priority = match op {
@@ -105,6 +143,34 @@ impl Parser<'_> {
 }
 
 #[test]
+fn calculator_powers() {
+    for (text, expected) in [
+        ("2^3^2", 512.),
+        ("2×3^2+1", 19.),
+        ("-2^2", -4.),
+        ("(-2)^2", 4.),
+        ("2^-3", 0.125),
+        ("9^50%", 3.),
+        ("(1+2)^sqrt(4)", 9.),
+        ("0^2", 0.),
+        ("5^0", 1.),
+    ] {
+        assert_eq!(calculate(text).unwrap(), expected, "{text}");
+    }
+    for text in [
+        "0^0",
+        "0^-1",
+        "(-2)^0.5",
+        "10^309",
+        "2^",
+        "2^^3",
+        &"1^".repeat(40),
+    ] {
+        assert!(calculate(text).is_err(), "{text}");
+    }
+}
+
+#[test]
 fn calculator_compatibility() {
     for (text, want) in [
         ("2+3*4", 14.),
@@ -118,6 +184,10 @@ fn calculator_compatibility() {
         ("1e3/4", 250.),
         ("8÷2×3−1", 11.),
         ("-0", 0.),
+        ("sqrt(sq(-3)+sq(4))", 5.),
+        ("2*abs(-1.5)+inv(4)", 3.25),
+        ("sq(50%)+sqrt(1e-4)", 0.26),
+        ("-sqrt(9)%", -0.03),
     ] {
         assert_eq!(calculate(text).unwrap(), want);
     }
@@ -130,6 +200,13 @@ fn calculator_compatibility() {
         "1..2",
         "1e999",
         "eval()",
+        "sqrt(-1)",
+        "inv(0)",
+        "sq(1e200)",
+        "sqrt9",
+        "abs(1",
+        "unknown(1)",
+        &format!("{}1{}", "abs(".repeat(33), ")".repeat(33)),
         "2**3",
         &"-".repeat(40),
         &"1".repeat(257),

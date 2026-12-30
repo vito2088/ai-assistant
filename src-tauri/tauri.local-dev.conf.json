@@ -1,7 +1,0 @@
-{
-  "productName": "Desktop Assistant (Dev)",
-  "build": {
-    "beforeDevCommand": "npm run dev -- --host 127.0.0.1 --port 1432",
-    "devUrl": "http://127.0.0.1:1432"
-  }
-}

@@ -75,6 +75,7 @@ fn browser_preferences(cx: &mut gpui_kit::TestAppContext) {
     cx.update_window(handle.into(), |_, w, cx| {
         w.render_frame(cx);
         w.click("浏览器", cx);
+        w.render_frame(cx);
         w.click("start-search", cx);
         w.input("file:///private", cx);
         w.click("前往", cx);
@@ -172,9 +173,20 @@ fn real_webview() {
                                         assert!(b.tab().view.is_none());
                                         b.close(1, w, cx);
                                         assert!(b.tab().url.ends_with("/next"));
+                                        b.open("http://127.0.0.1:18827/popup".into(), w, cx);
+                                        stage = 5;
+                                    }
+                                    5 if b.tabs.len() == 2 => {
+                                        assert!(b.tab().url.ends_with("/next"));
+                                        stage = 6;
+                                    }
+                                    6 if !b.tab().loading && b.tab().title == "Next page" => {
+                                        assert_eq!(b.tabs.len(), 2);
+                                        b.close(1, w, cx);
+                                        assert!(b.tab().url.ends_with("/popup"));
                                         b.close(0, w, cx);
                                         done.store(true, std::sync::atomic::Ordering::SeqCst);
-                                        stage = 5;
+                                        stage = 7;
                                     }
                                     _ => return,
                                 }
@@ -183,7 +195,7 @@ fn real_webview() {
                             })
                         })
                         .unwrap();
-                    if stage == 5 {
+                    if stage == 7 {
                         break;
                     }
                 }

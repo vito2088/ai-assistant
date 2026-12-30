@@ -1,11 +1,15 @@
 use super::super::{ACCENT, INK, LINE, MUTED, TINT, action, primary};
 use super::*;
+use crate::workspace::appearance as palette;
 use assistant_protocol::BrowserAction as Op;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::{
     component::{Icon, IconName, input::Input},
     prelude::*,
 };
 use webview::dpi::{PhysicalPosition, PhysicalSize};
+
+type MenuBounds = Rc<std::cell::Cell<Option<Bounds<Pixels>>>>;
 
 fn tool(
     name: &'static str,
@@ -23,16 +27,16 @@ fn tool(
         .justify_center()
         .size(px(30.))
         .flex_shrink_0()
-        .rounded_md()
+        .rounded_lg()
         .cursor_pointer()
-        .text_color(rgb(if active { ACCENT } else { MUTED }))
-        .when(active, |d| d.bg(rgb(TINT)))
-        .hover(|s| s.bg(rgb(TINT)))
+        .text_color(palette::ink(if active { ACCENT } else { MUTED }))
+        .when(active, |d| d.bg(palette::ink(TINT)))
+        .hover(|s| s.bg(palette::ink(TINT)))
         .child(Icon::new(icon).size(px(17.)))
 }
 
 impl Workspace {
-    fn run_browser(&mut self, action: Op, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_browser(&mut self, action: Op, w: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.browser_command(action, w, cx) {
             self.browser.status = e.to_string();
             cx.notify();
@@ -44,6 +48,7 @@ impl Workspace {
         let tabs = b.tabs.iter().enumerate().map(|(i, tab)| {
             let active = b.active == i;
             let id = tab.id;
+            let title = tab.title.clone();
             div()
                 .id(("tab", tab.id))
                 .flex()
@@ -51,8 +56,10 @@ impl Workspace {
                 .h(px(34.))
                 .flex_shrink_0()
                 .rounded_md()
-                .when(active, |d| d.bg(rgb(0xffffff)).text_color(rgb(ACCENT)))
-                .when(!active, |d| d.hover(|s| s.bg(rgb(0xe8edf5))))
+                .when(active, |d| {
+                    d.bg(palette::surface()).text_color(palette::ink(ACCENT))
+                })
+                .when(!active, |d| d.hover(|s| s.bg(palette::ink(0xe8edf5))))
                 .child(
                     div()
                         .id("select")
@@ -62,6 +69,9 @@ impl Workspace {
                         .text_sm()
                         .pl_2()
                         .cursor_pointer()
+                        .tooltip(move |w, cx| {
+                            component::tooltip::Tooltip::new(title.clone()).build(w, cx)
+                        })
                         .child(if tab.loading {
                             format!("… {}", tab.title)
                         } else {
@@ -80,7 +90,7 @@ impl Workspace {
             .flex()
             .flex_shrink_0()
             .gap_1()
-            .bg(rgb(0xf1f4fa))
+            .bg(palette::ink(0xf1f4fa))
             .p_1()
             .when(vertical, |d| d.flex_col().h_full())
             .when(!vertical, |d| d.items_center().w_full())
@@ -102,7 +112,7 @@ impl Workspace {
             )
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+    fn toolbar(&self, menu: MenuBounds, cx: &mut Context<Self>) -> Div {
         let b = &self.browser;
         let starred = b.prefs.bookmarks.iter().any(|l| l.url == b.tab().url);
         let mut bar = div()
@@ -112,9 +122,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_2()
-            .py(px(if b.prefs.compact { 3. } else { 8. }))
-            .border_b_1()
-            .border_color(rgb(LINE));
+            .py(px(if b.prefs.compact { 3. } else { 8. }));
         for (name, icon, op) in [
             ("后退", IconName::ArrowLeft, Op::Back {}),
             ("前进", IconName::ArrowRight, Op::Forward {}),
@@ -131,12 +139,30 @@ impl Workspace {
             })),
         )
         .child(
-            div().flex_1().min_w_0().child(
-                Input::new(&b.address)
-                    .id("address")
-                    .aria_label("地址栏")
-                    .cleanable(true),
-            ),
+            div()
+                .id("address-wrap")
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .capture_key_down(
+                    cx.listener(|this, e: &KeyDownEvent, w, cx| this.address_key(e, w, cx)),
+                )
+                .child(
+                    Input::new(&b.address)
+                        .id("address")
+                        .aria_label(palette::tr("地址栏"))
+                        .cleanable(true),
+                )
+                .when(b.panel == Panel::None && b.visits.suggesting, |d| {
+                    d.when_some(self.address_suggestions(cx), |d, panel| {
+                        d.child(deferred(
+                            // on_prepaint measures the padding box, inside the one-pixel border.
+                            panel.on_prepaint(move |bounds, _, _| {
+                                menu.set(Some(bounds.dilate(px(1.))))
+                            }),
+                        ))
+                    })
+                }),
         )
         .child(
             tool("访问", IconName::ChevronRight, false)
@@ -167,65 +193,121 @@ impl Workspace {
             })),
         )
         .child(
+            action(
+                "历史",
+                if b.panel == Panel::History {
+                    ACCENT
+                } else {
+                    MUTED
+                },
+            )
+            .on_click(cx.listener(|this, _, w, cx| this.run_browser(Op::History {}, w, cx))),
+        )
+        .child(
             tool("定制浏览器", IconName::Settings, b.panel == Panel::Settings)
                 .on_click(cx.listener(|this, _, w, cx| this.run_browser(Op::Settings {}, w, cx))),
         )
     }
 
     fn bookmarks(&self, manage: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let entries = self
-            .browser
-            .prefs
-            .bookmarks
-            .iter()
-            .enumerate()
-            .map(|(i, link)| {
-                let url = link.url.clone();
-                div()
-                    .id(("bookmark", i))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .id("open")
-                            .flex()
-                            .cursor_pointer()
-                            .text_sm()
-                            .gap_1()
-                            .items_center()
-                            .max_w(px(if manage { 280. } else { 146. }))
-                            .rounded_md()
-                            .p_1()
-                            .hover(|s| s.bg(rgb(TINT)))
-                            .child(
-                                Icon::new(IconName::Globe)
-                                    .size(px(14.))
-                                    .text_color(rgb(MUTED)),
-                            )
-                            .child(div().truncate().child(link.label.clone()))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.browser.open(url.clone(), w, cx)
-                            })),
-                    )
-                    .when(manage, |d| {
-                        d.child(action("置顶", ACCENT).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                let links = &mut this.browser.prefs.bookmarks;
-                                let top = links.remove(i);
-                                links.insert(0, top);
-                                this.save_browser(cx);
-                            },
-                        )))
-                        .child(action("移除", MUTED).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.browser.prefs.bookmarks.remove(i);
-                                this.save_browser(cx);
-                            },
-                        )))
-                    })
-            });
+        let entries =
+            self.browser
+                .prefs
+                .bookmarks
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| {
+                    manage
+                        || self
+                            .browser
+                            .active_folder
+                            .as_ref()
+                            .is_none_or(|f| *f == l.folder)
+                })
+                .map(|(i, link)| {
+                    let target = link.url.clone();
+                    let rename = link.url.clone();
+                    let url = link.url.clone();
+                    div()
+                        .id(("bookmark", i))
+                        .flex()
+                        .when(manage, |d| d.flex_wrap())
+                        .items_center()
+                        .gap_1()
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .id("open")
+                                .flex()
+                                .cursor_pointer()
+                                .text_sm()
+                                .gap_1()
+                                .items_center()
+                                .max_w(px(if manage { 280. } else { 146. }))
+                                .rounded_md()
+                                .p_1()
+                                .hover(|s| s.bg(palette::ink(TINT)))
+                                .child(
+                                    Icon::new(IconName::Globe)
+                                        .size(px(14.))
+                                        .text_color(palette::ink(MUTED)),
+                                )
+                                .child(div().truncate().child(
+                                    if manage && !link.folder.is_empty() {
+                                        format!("[{}] {}", link.folder, link.label)
+                                    } else {
+                                        link.label.clone()
+                                    },
+                                ))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.browser.open(url.clone(), w, cx)
+                                })),
+                        )
+                        .when(manage, |d| {
+                            d.child(action("移入", ACCENT).on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    let folder = this.browser.folder.read(cx).value().to_string();
+                                    this.run_browser(
+                                        Op::MoveBookmark {
+                                            url: target.clone(),
+                                            folder,
+                                        },
+                                        w,
+                                        cx,
+                                    )
+                                },
+                            )))
+                            .child(action("改名", ACCENT).on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    let title =
+                                        this.browser.bookmark_title.read(cx).value().to_string();
+                                    this.run_browser(
+                                        Op::RenameBookmark {
+                                            url: rename.clone(),
+                                            title,
+                                        },
+                                        w,
+                                        cx,
+                                    )
+                                },
+                            )))
+                            .child(action("置顶", ACCENT).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let links = &mut this.browser.prefs.bookmarks;
+                                    let top = links.remove(i);
+                                    links.insert(0, top);
+                                    this.save_browser(cx);
+                                },
+                            )))
+                            .child(action("移除", MUTED).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.browser.active_folder = None;
+                                    this.browser.prefs.bookmarks.remove(i);
+                                    this.save_browser(cx);
+                                },
+                            )))
+                        })
+                });
         div()
             .id(if manage { "manage" } else { "bookmarks" })
             .flex()
@@ -233,13 +315,51 @@ impl Workspace {
             .px_2()
             .flex_shrink_0()
             .when(manage, |d| d.flex_col())
-            .when(!manage, |d| {
+            .when(!manage && self.browser.prefs.sidebar_bookmarks, |d| {
+                d.flex_col()
+                    .w(px(142.))
+                    .h_full()
+                    .overflow_y_scroll()
+                    .py_2()
+                    .border_r_1()
+                    .border_color(palette::ink(LINE))
+            })
+            .when(!manage && !self.browser.prefs.sidebar_bookmarks, |d| {
                 d.w_full()
                     .h(px(35.))
                     .items_center()
                     .overflow_x_scroll()
                     .border_b_1()
-                    .border_color(rgb(LINE))
+                    .border_color(palette::ink(LINE))
+            })
+            .when(!manage, |d| {
+                let folders = self
+                    .browser
+                    .prefs
+                    .bookmarks
+                    .iter()
+                    .filter(|l| !l.folder.is_empty())
+                    .map(|l| l.folder.clone())
+                    .chain(self.browser.prefs.folders.iter().cloned())
+                    .collect::<std::collections::BTreeSet<_>>();
+                d.children(folders.into_iter().enumerate().map(|(i, name)| {
+                    let active = self.browser.active_folder.as_ref() == Some(&name);
+                    div()
+                        .id(("folder", i))
+                        .text_xs()
+                        .rounded_md()
+                        .px_2()
+                        .py_1()
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .bg(palette::ink(if active { ACCENT } else { TINT }))
+                        .text_color(palette::ink(if active { 0xffffff } else { ACCENT }))
+                        .child(format!("▸ {name}"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.browser.active_folder = (!active).then(|| name.clone());
+                            cx.notify()
+                        }))
+                }))
             })
             .children(entries)
     }
@@ -258,7 +378,7 @@ impl Workspace {
                     .font_weight(FontWeight::BOLD)
                     .text_xl()
                     .mb_4()
-                    .child("定制浏览器"),
+                    .child(palette::tr("定制浏览器")),
             );
         for (key, label, value) in [
             (0, "标签栏", if p.vertical { "左侧" } else { "顶部" }),
@@ -275,7 +395,7 @@ impl Workspace {
                     .justify_between()
                     .py_1()
                     .border_b_1()
-                    .border_color(rgb(LINE))
+                    .border_color(palette::ink(LINE))
                     .text_sm()
                     .child(label)
                     .child(
@@ -296,8 +416,28 @@ impl Workspace {
                     ),
             );
         }
+        let zoom = p.zoom.unwrap_or(100).clamp(50, 200);
         panel
-            .child(div().mt_5().mb_2().child("主页与新标签页"))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(format!("{}  {zoom}%", palette::tr("缩放")))
+                    .children(
+                        [
+                            ("−", zoom.saturating_sub(10).max(50)),
+                            ("重置", 100),
+                            ("+", (zoom + 10).min(200)),
+                        ]
+                        .map(|(label, percent)| {
+                            action(label, ACCENT).on_click(cx.listener(move |this, _, w, cx| {
+                                this.run_browser(Op::Zoom { percent }, w, cx)
+                            }))
+                        }),
+                    ),
+            )
+            .child(div().mt_5().mb_2().child(palette::tr("主页与新标签页")))
             .child(
                 div()
                     .flex()
@@ -325,18 +465,25 @@ impl Workspace {
                         );
                     }))),
             )
-            .child(div().mt_5().mb_2().child("页面 AI · 仅本次运行"))
+            .child(
+                div()
+                    .mt_5()
+                    .mb_2()
+                    .child(palette::tr("页面 AI · 仅本次运行")),
+            )
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(MUTED))
+                    .text_color(palette::ink(MUTED))
                     .mb_2()
-                    .child("使用兼容 OpenAI 的服务。应用配置时请重新输入密钥，留空将不发送密钥。"),
+                    .child(palette::tr(
+                        "使用兼容 OpenAI 的服务。应用配置时请重新输入密钥，留空将不发送密钥。",
+                    )),
             )
             .child(
                 Input::new(&b.base_url)
                     .id("model-server")
-                    .aria_label("模型服务地址"),
+                    .aria_label(palette::tr("模型服务地址")),
             )
             .child(
                 div()
@@ -379,15 +526,65 @@ impl Workspace {
                         })),
                     ),
             )
-            .child(div().mt_5().mb_2().child("书签管理"))
+            .child(div().mt_5().mb_2().child(palette::tr("书签管理")))
             .when(p.bookmarks.is_empty(), |d| {
                 d.child(
                     div()
                         .text_sm()
-                        .text_color(rgb(MUTED))
-                        .child("点击地址栏旁的星标，收藏当前网页。"),
+                        .text_color(palette::ink(MUTED))
+                        .child(palette::tr("点击地址栏旁的星标，收藏当前网页。")),
                 )
             })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_sm()
+                    .child("书签位置")
+                    .child(
+                        action(
+                            if p.sidebar_bookmarks {
+                                "左侧书签栏"
+                            } else {
+                                "顶部书签栏"
+                            },
+                            ACCENT,
+                        )
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.run_browser(
+                                Op::BookmarkPosition {
+                                    sidebar: !this.browser.prefs.sidebar_bookmarks,
+                                },
+                                w,
+                                cx,
+                            )
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&b.folder).id("bookmark-folder").cleanable(true)),
+                    )
+                    .child(
+                        action("创建文件夹", ACCENT).on_click(cx.listener(|this, _, w, cx| {
+                            let name = this.browser.folder.read(cx).value().to_string();
+                            this.run_browser(Op::CreateBookmarkFolder { name }, w, cx)
+                        })),
+                    ),
+            )
+            .child(
+                Input::new(&b.bookmark_title)
+                    .id("bookmark-title")
+                    .cleanable(true),
+            )
             .child(self.bookmarks(true, cx))
     }
 
@@ -400,7 +597,7 @@ impl Workspace {
             .w(px(300.))
             .overflow_y_scroll()
             .border_l_1()
-            .border_color(rgb(LINE))
+            .border_color(palette::ink(LINE))
             .p_3()
             .text_sm()
             .child(
@@ -408,7 +605,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("当前页面")
+                    .child(palette::tr("当前页面"))
                     .child(
                         action("重新读取", ACCENT).on_click(cx.listener(|this, _, _, cx| {
                             this.browser.capture();
@@ -435,11 +632,16 @@ impl Workspace {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(page.title.clone()),
                 )
-                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                    "{} 字 · {} 个链接",
-                    page.text.chars().count(),
-                    page.links.len()
-                )))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(palette::ink(MUTED))
+                        .child(format!(
+                            "{} 字 · {} 个链接",
+                            page.text.chars().count(),
+                            page.links.len()
+                        )),
+                )
                 .child(
                     div()
                         .flex()
@@ -464,7 +666,7 @@ impl Workspace {
                         .h(px(155.))
                         .overflow_y_scroll()
                         .p_2()
-                        .bg(rgb(0xf5f7fc))
+                        .bg(palette::ink(0xf5f7fc))
                         .text_xs()
                         .child(page.display()),
                 )
@@ -479,7 +681,12 @@ impl Workspace {
                         ))),
                 )
                 .child(div().my_2().child(Input::new(&b.prompt).id("task")))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(origin))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(palette::ink(MUTED))
+                        .child(origin),
+                )
                 .child(
                     div()
                         .flex()
@@ -516,10 +723,11 @@ impl Workspace {
         panel.child(b.status.clone())
     }
 
-    fn surface(&self, cx: &mut Context<Self>) -> Div {
+    fn surface(&self, menu: MenuBounds, cx: &mut Context<Self>) -> Div {
         let b = &self.browser;
         let area = div().flex_1().min_w_0().h_full();
         if let Some(view) = b.tab().view.clone() {
+            let clip = b.tab().clip.clone();
             return area.child(
                 canvas(
                     |_, _, _| (),
@@ -539,7 +747,7 @@ impl Workspace {
                             .into(),
                         };
                         let _ = view.set_bounds(rect);
-                        let _ = view.set_visible(true);
+                        clip.present(&view, bounds, menu.get(), scale);
                     },
                 )
                 .size_full(),
@@ -582,12 +790,15 @@ impl Workspace {
                 .gap_2()
                 .p_2()
                 .rounded_lg()
-                .bg(rgb(0xffffff))
+                .bg(palette::surface())
                 .border_1()
-                .border_color(rgb(LINE))
+                .border_color(palette::ink(LINE))
                 .w(px(169.))
                 .max_w_full()
-                .hover(|s| s.bg(rgb(TINT)).border_color(rgb(0xd5dbff)))
+                .hover(|s| {
+                    s.bg(palette::ink(TINT))
+                        .border_color(palette::ink(0xd5dbff))
+                })
                 .child(
                     div()
                         .size(px(32.))
@@ -595,8 +806,8 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(rgb(TINT))
-                        .text_color(rgb(ACCENT))
+                        .bg(palette::ink(TINT))
+                        .text_color(palette::ink(ACCENT))
                         .child(Icon::new(IconName::Globe).size(px(17.))),
                 )
                 .child(
@@ -608,7 +819,7 @@ impl Workspace {
                             div()
                                 .truncate()
                                 .text_xs()
-                                .text_color(rgb(MUTED))
+                                .text_color(palette::ink(MUTED))
                                 .child(host),
                         ),
                 )
@@ -626,7 +837,7 @@ impl Workspace {
             .id("start-page")
             .size_full()
             .overflow_y_scroll()
-            .bg(rgb(0xf6f8fc))
+            .bg(palette::ink(0xf6f8fc))
             .flex()
             .flex_col()
             .items_center()
@@ -647,7 +858,7 @@ impl Workspace {
                             .items_center()
                             .justify_between()
                             .overflow_hidden()
-                            .bg(rgb(0xf1f5fc))
+                            .bg(palette::ink(0xf1f5fc))
                             .rounded_xl()
                             .child(
                                 div()
@@ -657,11 +868,19 @@ impl Workspace {
                                         div()
                                             .text_xl()
                                             .font_weight(FontWeight::BOLD)
-                                            .child("新标签页"),
+                                            .child(palette::tr("新标签页")),
                                     )
-                                    .child(div().mt_1().text_xs().text_color(rgb(MUTED)).child(
-                                        chrono::Local::now().format("%-m月%-d日").to_string(),
-                                    )),
+                                    .child(
+                                        div()
+                                            .mt_1()
+                                            .text_xs()
+                                            .text_color(palette::ink(MUTED))
+                                            .child(
+                                                chrono::Local::now()
+                                                    .format("%-m月%-d日")
+                                                    .to_string(),
+                                            ),
+                                    ),
                             )
                             .child(
                                 img(self.harbor.clone())
@@ -677,16 +896,16 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .bg(rgb(0xffffff))
+                            .bg(palette::surface())
                             .border_1()
-                            .border_color(rgb(LINE))
+                            .border_color(palette::ink(LINE))
                             .rounded_xl()
                             .p_2()
                             .child(
                                 div().flex_1().min_w_0().child(
                                     Input::new(&b.start_search)
                                         .id("start-search")
-                                        .aria_label("新标签页搜索")
+                                        .aria_label(palette::tr("新标签页搜索"))
                                         .prefix(Icon::new(IconName::Search).size(px(16.)))
                                         .cleanable(true),
                                 ),
@@ -702,7 +921,7 @@ impl Workspace {
                             .justify_between()
                             .items_center()
                             .text_xs()
-                            .text_color(rgb(MUTED))
+                            .text_color(palette::ink(MUTED))
                             .child(format!("搜索引擎 · {engine}"))
                             .child(action("定制主页", ACCENT).on_click(cx.listener(
                                 |this, _, w, cx| this.run_browser(Op::Settings {}, w, cx),
@@ -712,29 +931,39 @@ impl Workspace {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("我的书签"),
+                            .child(palette::tr("我的书签")),
                     )
                     .when(links.is_empty(), |d| {
                         d.child(
                             div()
                                 .text_sm()
-                                .text_color(rgb(MUTED))
-                                .child("点击地址栏旁的星标，在这里快速打开常用网页。"),
+                                .text_color(palette::ink(MUTED))
+                                .child(palette::tr("点击地址栏旁的星标，在这里快速打开常用网页。")),
                         )
                     })
-                    .child(div().flex().flex_wrap().gap_2().children(shortcuts)),
+                    .child(div().flex().flex_wrap().gap_2().children(shortcuts))
+                    .when(!b.visits.rows.is_empty(), |d| {
+                        d.child(self.recent_sites(cx))
+                    }),
             )
     }
 
     pub(in crate::workspace) fn browser_panel(&self, cx: &mut Context<Self>) -> Div {
+        let menu = MenuBounds::default();
         let b = &self.browser;
+        let show_bookmarks = !b.prefs.hide_bookmarks
+            && (!b.prefs.bookmarks.is_empty() || !b.prefs.folders.is_empty());
         div()
             .flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .text_color(rgb(INK))
+            .text_color(palette::ink(INK))
             .when(b.prefs.vertical, |d| d.child(self.tab_bar(cx)))
+            .when(
+                show_bookmarks && b.prefs.sidebar_bookmarks && b.panel == Panel::None,
+                |d| d.child(self.bookmarks(false, cx)),
+            )
             .child(
                 div()
                     .flex()
@@ -743,28 +972,46 @@ impl Workspace {
                     .min_w_0()
                     .h_full()
                     .when(!b.prefs.vertical, |d| d.child(self.tab_bar(cx)))
-                    .child(self.toolbar(cx))
-                    .when(
-                        !b.prefs.hide_bookmarks && !b.prefs.bookmarks.is_empty(),
-                        |d| d.child(self.bookmarks(false, cx)),
+                    .child(self.toolbar(menu.clone(), cx))
+                    .child(
+                        div()
+                            .h(px(2.))
+                            .flex_shrink_0()
+                            .w_full()
+                            .bg(palette::ink(LINE))
+                            .when(b.tab().loading, |d| {
+                                d.child(
+                                    component::progress::Progress::new("page-loading")
+                                        .loading(true)
+                                        .h(px(2.))
+                                        .color(palette::ink(ACCENT))
+                                        .accessibility_label(palette::tr("正在加载网页…")),
+                                )
+                            }),
                     )
+                    .when(show_bookmarks && !b.prefs.sidebar_bookmarks, |d| {
+                        d.child(self.bookmarks(false, cx))
+                    })
                     .when(b.panel != Panel::Assistant && !b.status.is_empty(), |d| {
                         d.child(
                             div()
                                 .p_2()
                                 .text_sm()
-                                .text_color(rgb(MUTED))
+                                .text_color(palette::ink(MUTED))
                                 .child(b.status.clone()),
                         )
                     })
                     .when(b.panel == Panel::Settings, |d| d.child(self.settings(cx)))
-                    .when(b.panel != Panel::Settings, |d| {
+                    .when(b.panel == Panel::History, |d| {
+                        d.child(self.history_panel(cx))
+                    })
+                    .when(!matches!(b.panel, Panel::Settings | Panel::History), |d| {
                         d.child(
                             div()
                                 .flex()
                                 .flex_1()
                                 .min_h_0()
-                                .child(self.surface(cx))
+                                .child(self.surface(menu, cx))
                                 .when(b.panel == Panel::Assistant, |d| d.child(self.assistant(cx))),
                         )
                     }),

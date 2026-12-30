@@ -1,0 +1,263 @@
+小助手|Assistant|Asistente
+管理常用项目|Manage frequent projects|Gestionar proyectos frecuentes
+最多选择 3 个项目，按勾选顺序显示|Choose up to 3 projects in display order|Elige hasta 3 proyectos en orden
+跟随最近打开|Use recent projects|Usar proyectos recientes
+切换驱动器|Switch drive|Cambiar unidad
+最近打开 ↓|Recent ↓|Recientes ↓
+最近打开 ↑|Recent ↑|Recientes ↑
+常用项目|Frequent projects|Proyectos frecuentes
+当前分支|Branch|Rama
+最近打开|Last opened|Última apertura
+快捷操作|Actions|Acciones
+刷新状态|Refresh status|Actualizar estado
+排序与电脑档案|Sort and profiles|Orden y perfiles
+更多操作|More actions|Más acciones
+刚刚|Just now|Ahora
+分钟前|min ago|min antes
+小时前|h ago|h antes
+复制当前路径|Copy current path|Copiar ruta
+用系统打开当前文件夹|Open in system file manager|Abrir en el explorador
+筛选类型|Filter by type|Filtrar por tipo
+全部|All|Todo
+文件夹|Folders|Carpetas
+仅文件|Files|Archivos
+文档|Documents|Documentos
+图片|Images|Imágenes
+影音|Media|Multimedia
+压缩包|Archives|Comprimidos
+代码|Code|Código
+收藏优先|Favorites first|Favoritos primero
+最近启动|Last opened|Última apertura
+项目名称|Project name|Nombre del proyecto
+项目路径|Project path|Ruta del proyecto
+复制结果|Copy result|Copiar resultado
+搜索提醒|Search reminders|Buscar recordatorios
+无匹配提醒|No matching reminders|Sin coincidencias
+进行中|Running|En curso
+已到时间|Due|Vencidos
+已暂停|Paused|En pausa
+已处理|Handled|Atendidos
+所有提醒|All|Todos
+全部类型|All types|Todos los tipos
+批量暂停|Pause timers|Pausar temporizadores
+筛选内已到期|Due in current filter|Vencidos en el filtro
+批量标为已处理|Mark due as handled|Marcar vencidos como atendidos
+到期提醒超过 500 条，请缩小筛选范围|Over 500 due reminders. Narrow the filter.|Hay más de 500 avisos vencidos. Ajusta el filtro.
+批量继续|Resume timers|Reanudar temporizadores
+复制提醒|Duplicate|Duplicar
+开启弹窗|Show banner|Activar aviso
+关闭弹窗|Hide banner|Desactivar aviso
+5 分钟|5 min|5 min
+10 分钟|10 min|10 min
+15 分钟|15 min|15 min
+30 分钟|30 min|30 min
+1 小时|1 hour|1 hora
+延后5分|Snooze 5m|Posponer 5 min
+延后15分|Snooze 15m|Posponer 15 min
+延后30分|Snooze 30m|Posponer 30 min
+事项与笔记|Tasks & notes|Tareas y notas
+协作工作区|Workspace|Espacio de trabajo
+任务总览|Tasks|Tareas
+AI 成员|AI members|Miembros IA
+全部项目|All projects|Proyectos
+收藏项目|Favorites|Favoritos
+全部应用|All apps|Aplicaciones
+星标事项|Starred|Destacadas
+全部事项|All tasks|Todas las tareas
+待完成|Open|Pendientes
+已逾期|Overdue|Vencidas
+本地数据|Local data|Datos locales
+文件管理|Files|Archivos
+代码编辑器|Editor|Editor
+外观|Appearance|Apariencia
+深色|Dark|Oscuro
+浅色|Light|Claro
+临时预览 · 临时数据库|Preview · temporary data|Vista previa · datos temporales
+窗口置顶|Always on top|Siempre visible
+从旧版导入文字|Import legacy text|Importar texto anterior
+未找到当前用户的旧版数据库|No previous database found|No se encontró la base anterior
+导入一次|Import once|Importar una vez
+侧栏显示与顺序|Sidebar layout|Barra lateral
+项目编辑器|Project editor|Editor de proyectos
+选择程序|Select app|Elegir aplicación
+清除|Clear|Limpiar
+搜索当前列表|Search this list|Buscar en esta lista
+更多|More|Más
+今天|Today|Hoy
+全部时间|All time|Todo el historial
+近 7 天|Last 7 days|Últimos 7 días
+近 30 天|Last 30 days|Últimos 30 días
+未知日期|Unknown date|Fecha desconocida
+计划日期|Due date|Fecha límite
+子项|Subtask|Subtarea
+批量整理|Organize|Organizar
+结束整理|Finish|Terminar
+移动分组|Move to group|Mover al grupo
+保存分类|Save tags|Guardar etiquetas
+新分组，留空移出分组|New group or blank|Nuevo grupo o vacío
+保存分组|Save group|Guardar grupo
+打开工作区|Open workspace|Abrir espacio
+工作区|Workspace|Espacio
+刷新目录|Refresh tree|Actualizar árbol
+展开目录|Show tree|Mostrar árbol
+收起目录|Hide tree|Ocultar árbol
+打开文件|Open file|Abrir archivo
+新建|New|Nuevo
+新建目录|New folder|Nueva carpeta
+新目录|New folder|Nueva carpeta
+目录名称|Folder name|Carpeta
+上页|Previous|Anterior
+下页|Next|Siguiente
+移入|Move|Mover
+移出列表|Remove|Quitar
+确认删除|Delete permanently|Eliminar definitivamente
+确认移入|Confirm|Confirmar
+移入系统回收站？|Move to Recycle Bin?|¿Mover a la papelera?
+添加文本|Attach text|Adjuntar texto
+图形续聊|Resume chat|Continuar chat
+终端续聊|Resume in terminal|Abrir en terminal
+模型设置|Model settings|Modelo
+创建群组|Create group|Crear grupo
+私聊|Direct chat|Chat privado
+分配成员|Assign members|Asignar miembros
+保存成员|Save member|Guardar miembro
+清空图片|Clear images|Quitar imágenes
+＋ 新会话|New chat|Nuevo chat
+＋ 添加成员|Add member|Añadir miembro
+返回会话|Back to chat|Volver al chat
+返回会话列表|Chats|Chats
+搜索或输入网址|Search or enter URL|Buscar o escribir URL
+书签管理|Manage bookmarks|Gestionar marcadores
+我的书签|Bookmarks|Marcadores
+保存主页|Save home page|Guardar inicio
+主页|Home|Inicio
+主页与新标签页|Home and new tabs|Inicio y pestañas
+定制浏览器|Browser settings|Configuración
+应用模型配置|Apply model settings|Aplicar modelo
+页面 AI|Page AI|IA web
+复制网址|Copy URL|Copiar URL
+发送给 AI|Send to AI|Enviar a IA
+大文件清理|Large files|Archivos grandes
+自定义启动|Shortcuts|Accesos directos
+小助手窗口|Assistant window|Ventana del asistente
+保持显示|Keep visible|Mantener visible
+捕获时隐藏|Hide during capture|Ocultar al capturar
+鼠标指针|Pointer|Puntero
+录屏结果库|Recordings library|Biblioteca de grabaciones
+截图草稿库|Screenshot drafts|Borradores de capturas
+定位|Locate|Localizar
+录屏目录|Recordings|Grabaciones
+重新选择|Choose again|Volver a elegir
+返回|Back|Volver
+放弃|Discard|Descartar
+写下事项，按 Enter 添加|New task, Enter to add|Nueva tarea, Intro para añadir
+记下想法…|Write a note…|Escribe una nota…
+关闭时驻留系统托盘|Minimize to tray on close|Minimizar al cerrar
+登录 Windows 时启动|Start on sign-in|Iniciar al entrar
+全局快捷键|Global shortcuts|Atajos globales
+开启置顶|Pin window|Fijar ventana
+取消置顶|Unpin window|Desfijar ventana
+启用|Enable|Activar
+停用|Disable|Desactivar
+隐藏|Hide|Ocultar
+显示|Show|Mostrar
+原生版单独保存数据。导入会追加到当前列表，两个版本之间不会自动同步。|Imported entries are appended to the local database. The two versions do not sync.|Las entradas se añaden a la base local. Las versiones no se sincronizan.
+仅复制事项和笔记的文字、时间与完成状态。子事项将平铺显示，不复制标签、附件和计划时间，纯图片事项将跳过。|Only text, timestamps and completion status are copied. Subtasks become independent tasks. Tags, attachments, due dates and image-only entries are omitted.|Solo se copian texto, fechas de registro y estado. Las subtareas se separan. Se omiten etiquetas, adjuntos, plazos y entradas sin texto.
+可选择 VS Code 等本机程序|Choose a local editor such as VS Code|Elige un editor local como VS Code
+快捷键字母|Shortcut letters|Letras de atajos
+应用按键|Apply keys|Aplicar teclas
+缩放|Zoom|Zoom
+截图|Screenshot|Captura
+录屏|Recording|Grabación
+重置|Reset|Restablecer
+系统应用|System apps|Aplicaciones del sistema
+存储设置|Storage|Almacenamiento
+内置|Built in|Integrado
+计算器|Calculator|Calculadora
+取色|Color picker|Selector de color
+一键灭屏|Turn off display|Apagar pantalla
+绘画|Drawing|Dibujo
+显示全部轮次|All turns|Todos los turnos
+返回会话列表|Chats|Chats
+新对话|New chat|Nuevo chat
+图形聊天|Chat|Chat
+最近会话|Recent chats|Chats recientes
+更早|Older|Anteriores
+更新|Newer|Recientes
+收起连接|Hide connections|Ocultar conexiones
+SSH 连接|Connect via SSH|Conexión SSH
+从这里连接你的工作环境|Connect to your workspace|Conéctate a tu entorno
+创建本地终端，或通过 SSH 连接服务器。|Start a local terminal or connect to a server via SSH.|Abre una terminal local o conecta a un servidor por SSH.
+快速访问|Quick access|Acceso rápido
+此文件夹为空|This folder is empty|Carpeta vacía
+未找到匹配的文件|No matching files|Sin archivos coincidentes
+管理收藏|Manage favorites|Gestionar favoritos
+收藏子目录|Favorite folder|Añadir carpeta a favoritos
+取消子目录收藏|Unfavorite folder|Quitar carpeta de favoritos
+移除|Remove|Quitar
+上移|Move up|Subir
+下移|Move down|Bajar
+重命名|Rename|Renombrar
+批量重命名|Rename items|Renombrar en lote
+修改名称或移除收藏不会更改磁盘上的文件夹。|Editing favorites leaves folders on disk unchanged.|Editar favoritos no modifica las carpetas del disco.
+左侧是原名称，请在右侧填写新名称并保留所需扩展名。|Enter new names on the right. Keep any file extensions you need.|Escribe los nombres nuevos a la derecha. Conserva las extensiones necesarias.
+暂无收藏的文件夹|No favorite folders|Sin carpetas favoritas
+文件夹标签|Folder tabs|Pestañas de carpetas
+新建文件夹标签|New folder tab|Nueva pestaña de carpeta
+设备和驱动器|Devices and drives|Dispositivos y unidades
+本机|Local|Local
+单击选择，双击打开，Ctrl 多选|Click to select, double-click to open, Ctrl for multiple|Clic para seleccionar, doble clic para abrir, Ctrl para varios
+显示系统状态|Show system status|Mostrar estado del sistema
+隐藏系统状态|Hide system status|Ocultar estado del sistema
+磁盘|Disk|Disco
+内存|Memory|Memoria
+此电脑|This PC|Este equipo
+多选|Select multiple|Selección múltiple
+浏览|Browse|Explorar
+剪切|Cut|Cortar
+复制|Copy|Copiar
+粘贴|Paste|Pegar
+在新标签中打开|Open in new tab|Abrir en pestaña nueva
+收藏文件夹|Favorite folder|Añadir carpeta a favoritos
+复制路径|Copy path|Copiar ruta
+保留两份|Keep both|Conservar ambos
+跳过同名|Skip conflicts|Omitir duplicados
+确认粘贴|Confirm paste|Confirmar pegado
+移动到此处|Move here|Mover aquí
+复制到此处|Copy here|Copiar aquí
+同名|Conflict|Duplicado
+清空剪贴板|Clear clipboard|Vaciar portapapeles
+全部跳过同名|Skip all conflicts|Omitir todos los duplicados
+全部保留两份|Keep both for all|Conservar todas las copias
+跳过|Skip|Omitir
+压缩为 ZIP|Compress to ZIP|Comprimir en ZIP
+解压 ZIP|Extract ZIP|Extraer ZIP
+确认执行|Confirm|Confirmar
+目标已存在|Already exists|Ya existe
+文件名冲突|Name conflict|Conflicto de nombres
+已在当前文件夹|Already in this folder|Ya está en esta carpeta
+确认复制|Copy|Copiar
+确认移动|Move|Mover
+压缩|Compress|Comprimir
+解压|Extract|Extraer
+查找替换|Find and replace|Buscar y reemplazar
+自动换行|Word wrap|Ajustar líneas
+在此打开 CMD|Open CMD here|Abrir CMD aquí
+加入编辑器工作区|Add to editor workspace|Añadir al espacio del editor
+获取远程更新|Fetch updates|Obtener cambios
+快进更新|Fast-forward|Avance rápido
+加入工作区|Add to workspace|Añadir al espacio de trabajo
+网页请求打开 {0}|Page requests to open {0}|La página solicita abrir {0}
+在新标签打开|Open in new tab|Abrir en otra pestaña
+忽略|Dismiss|Ignorar
+结束外部编辑|Finish external editing|Finalizar edición externa
+通用|General|General
+侧栏|Sidebar|Barra lateral
+数据管理|Data|Datos
+窗口与系统|Window and system|Ventana y sistema
+重新标注|Edit annotations|Editar anotaciones
+下载并打开安装向导|Download and open installer|Descargar y abrir instalador
+保留复制前原图及标注（含遮挡内容）|Keep original and layers (includes hidden content)|Guardar original y capas (incluye contenido oculto)
+停止保留标注原图|Stop retaining originals|Dejar de guardar originales
+完整导入|Full import|Importación completa
+应用按键|Apply shortcuts|Aplicar atajos

@@ -18,6 +18,10 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
             "ALTER TABLE todos ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
         ),
         ("due", "ALTER TABLE todos ADD COLUMN due TEXT"),
+        (
+            "parent_id",
+            "ALTER TABLE todos ADD COLUMN parent_id INTEGER REFERENCES todos(id) ON DELETE SET NULL",
+        ),
     ] {
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('todos') WHERE name=?)",
@@ -67,6 +71,53 @@ impl Store {
         }
     }
 
+    pub fn add_subtask(
+        &self,
+        parent: i64,
+        text: &str,
+        due: Option<&str>,
+        starred: Option<bool>,
+    ) -> Result<i64> {
+        let tx = self.0.unchecked_transaction()?;
+        let grand: Option<i64> = tx
+            .query_row("SELECT parent_id FROM todos WHERE id=?", [parent], |r| {
+                r.get(0)
+            })
+            .context("上级事项不存在")?;
+        if let Some(id) = grand {
+            let ancestor: Option<i64> =
+                tx.query_row("SELECT parent_id FROM todos WHERE id=?", [id], |r| r.get(0))?;
+            ensure!(ancestor.is_none(), "事项最多支持三级");
+        }
+        let id = self.save_todo(None, text, due, starred)?;
+        tx.execute(
+            "UPDATE todos SET parent_id=? WHERE id=?",
+            params![parent, id],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub fn plan_todos(&self, ids: &[i64], due: &str) -> Result<()> {
+        ensure!(
+            (1..=500).contains(&ids.len())
+                && ids.iter().collect::<std::collections::HashSet<_>>().len() == ids.len(),
+            "请选择 1 至 500 条不同事项"
+        );
+        if !due.is_empty() {
+            parse_day(due)?;
+        }
+        let tx = self.0.unchecked_transaction()?;
+        {
+            let mut update = tx.prepare("UPDATE todos SET due=nullif(?1,'') WHERE id=?2")?;
+            for id in ids {
+                ensure!(update.execute(params![due, id])? == 1, "事项已不存在");
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn plan_todo(&self, id: i64, due: Option<&str>, starred: Option<bool>) -> Result<()> {
         ensure!(due.is_some() || starred.is_some(), "请提供日期或星标状态");
         self.update_todo(id, None, due, starred)
@@ -95,6 +146,44 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn batch_dates_are_atomic() -> Result<()> {
+        let db = Store::temporary()?;
+        let a = db.save_todo(None, "root", Some("2026-12-31"), Some(true))?;
+        let b = db.add_subtask(a, "child", None, None)?;
+        for bad in [vec![], vec![a, a], vec![a, -1], (1..=501).collect()] {
+            assert!(db.plan_todos(&bad, "2027-01-01").is_err());
+        }
+        assert!(db.plan_todos(&[a, b], "2027-02-29").is_err());
+        assert_eq!(db.list(Kind::Todo)?[0].due, Some(parse_day("2026-12-31")?));
+        db.plan_todos(&[a, b], "2028-02-29")?;
+        let rows = db.list(Kind::Todo)?;
+        assert!(rows[0].starred && rows[1].parent == Some(a));
+        let leap = parse_day("2028-02-29")?;
+        assert!(rows.iter().all(|e| e.due == Some(leap)));
+        db.plan_todos(&[a, b], "")?;
+        assert!(db.list(Kind::Todo)?.iter().all(|e| e.due.is_none()));
+        Ok(())
+    }
+
+    #[test]
+    fn hierarchy_and_tags() -> Result<()> {
+        let db = Store::temporary()?;
+        let a = db.save_todo(None, "root #工作", None, None)?;
+        let b = db.add_subtask(a, "child", None, None)?;
+        let c = db.add_subtask(b, "leaf", None, None)?;
+        assert!(db.add_subtask(c, "overflow", None, None).is_err());
+        assert!(db.add_subtask(999, "missing", None, None).is_err());
+        let rows = db.list(Kind::Todo)?;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].depth, 2);
+        assert_eq!(rows[0].tags(), vec!["#工作"]);
+        db.remove(Kind::Todo, a)?;
+        let rows = db.list(Kind::Todo)?;
+        assert_eq!(rows[0].parent, None);
+        assert_eq!(rows[1].depth, 1);
+        Ok(())
+    }
     #[test]
     fn upgrade_and_reschedule() -> Result<()> {
         let dir = tempfile::tempdir()?;

@@ -1,0 +1,15 @@
+.drawing-page {
+  box-sizing: border-box;
+  padding: 12px;
+  overflow: auto;
+}
+.drawing-page .drawing-toolbar {
+  padding: 10px 12px;
+  background: var(--line-soft);
+  border-radius: 10px;
+  justify-content: space-between;
+}
+.drawing-page .drawing-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}

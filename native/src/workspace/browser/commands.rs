@@ -15,10 +15,28 @@ impl Workspace {
         match action {
             Tabs {} => {
                 return Ok(
-                    json!({"active":b.tab().id,"tabs":b.tabs.iter().map(|t|json!({
+                    json!({"active":b.tab().id,
+                        "suggesting":b.panel == Panel::None && b.visits.suggesting,
+                        "tabs":b.tabs.iter().map(|t|json!({
                 "id":t.id,"title":t.title,"url":t.url,"loading":t.loading
             })).collect::<Vec<_>>() }),
                 );
+            }
+            AddressSuggestions { open } => {
+                ensure!(b.panel == Panel::None, "请先返回网页");
+                let address = if open {
+                    String::new()
+                } else {
+                    b.tab().url.clone()
+                };
+                b.address.update(cx, |s, cx| {
+                    s.set_value(address, w, cx);
+                    if open {
+                        s.focus(w, cx);
+                    }
+                });
+                b.visits.dismiss();
+                b.visits.suggesting = open;
             }
             NewTab {} => b.add_tab(w, cx),
             Select { id } | Close { id } => {
@@ -37,6 +55,7 @@ impl Workspace {
                 let url = target(&address, b.prefs.engine)?;
                 b.open(url, w, cx);
                 ensure!(b.status.is_empty(), "{}", b.status);
+                b.tabs[b.active].typed = address;
             }
             Back {} | Forward {} | Reload {} => {
                 let view = b.tab().view.as_ref().context("请先打开网页")?;
@@ -48,10 +67,104 @@ impl Workspace {
                 b.invalidate();
             }
             Home {} => b.open(b.prefs.home.clone(), w, cx),
+            FilterHistory { range } => {
+                ensure!(b.panel == Panel::History && !b.visits.clearing, "请先打开历史页并退出清空确认");
+                b.visits.range = range;
+            }
+            HistoryState {} => {
+                return Ok(json!({"open":b.panel == Panel::History,
+                "range":b.visits.range,"matched":b.visits.filtered(cx).count(),
+                "total":b.visits.rows.len(),"confirming":b.panel == Panel::History && b.visits.clearing,
+                "save_failed":b.visits.failed}));
+            }
+            History {} => {
+                b.hide();
+                b.invalidate();
+                b.visits.dismiss();
+                b.visits.clearing = false;
+                if b.panel == Panel::History {
+                    b.panel = Panel::None;
+                } else {
+                    b.panel = Panel::History;
+                    b.visits.range = Default::default();
+                    b.visits.query.update(cx, |s, cx| {
+                        s.set_value("", w, cx);
+                        s.focus(w, cx);
+                    });
+                }
+            }
+            PromptClearHistory {} => {
+                ensure!(
+                    b.panel == Panel::History && !b.visits.rows.is_empty(),
+                    "请先打开有记录的历史页"
+                );
+                b.visits.clearing = true;
+            }
             Bookmarks {} => return Ok(json!(b.prefs.bookmarks)),
+            CreateBookmarkFolder { .. } | RenameBookmark { .. } | BookmarkPosition { .. } => {
+                let mut prefs = b.prefs.clone();
+                match action {
+                    CreateBookmarkFolder { name } => {
+                        let name = name.trim();
+                        ensure!(
+                            !name.is_empty()
+                                && name.chars().count() <= 32
+                                && !name.chars().any(char::is_control),
+                            "文件夹名称限 1 至 32 字"
+                        );
+                        ensure!(
+                            !prefs.folders.iter().any(|v| v == name)
+                                && !prefs.bookmarks.iter().any(|v| v.folder == name),
+                            "书签文件夹已存在"
+                        );
+                        prefs.folders.push(name.into());
+                    }
+                    RenameBookmark { url, title } => {
+                        let title = title.trim();
+                        ensure!(
+                            !title.is_empty()
+                                && title.chars().count() <= 500
+                                && !title.chars().any(char::is_control),
+                            "书签名称限 1 至 500 字"
+                        );
+                        prefs
+                            .bookmarks
+                            .iter_mut()
+                            .find(|l| l.url == url)
+                            .context("书签不存在")?
+                            .label = title.into();
+                    }
+                    BookmarkPosition { sidebar } => prefs.sidebar_bookmarks = sidebar,
+                    _ => unreachable!(),
+                }
+                self.store
+                    .set_preference("browser", &serde_json::to_string(&prefs)?)?;
+                b.prefs = prefs;
+                b.status.clear();
+            }
+            MoveBookmark { url, folder } => {
+                let folder = folder.trim();
+                ensure!(
+                    folder.chars().count() <= 32 && !folder.chars().any(char::is_control),
+                    "文件夹名称最多 32 字"
+                );
+                let mut prefs = b.prefs.clone();
+                prefs
+                    .bookmarks
+                    .iter_mut()
+                    .find(|l| l.url == url)
+                    .context("书签不存在")?
+                    .folder = folder.into();
+                self.store
+                    .set_preference("browser", &serde_json::to_string(&prefs)?)?;
+                b.prefs = prefs;
+                b.active_folder = None;
+            }
             ToggleBookmark {} => {
+                b.active_folder = None;
                 let tab = b.tab();
                 let link = Link {
+                    folder: String::new(),
                     label: tab.title.clone(),
                     url: tab.url.clone(),
                 };
@@ -72,6 +185,29 @@ impl Workspace {
                 } else {
                     Panel::Settings
                 };
+            }
+            Zoom { percent } => {
+                ensure!((50..=200).contains(&percent), "缩放范围 50% 至 200%");
+                let mut p = b.prefs.clone();
+                p.zoom = Some(percent);
+                let result = (|| -> anyhow::Result<()> {
+                    for tab in &b.tabs {
+                        if let Some(view) = &tab.view {
+                            view.zoom(f64::from(percent) / 100.)?
+                        }
+                    }
+                    self.store
+                        .set_preference("browser", &serde_json::to_string(&p)?)
+                })();
+                if let Err(e) = result {
+                    for tab in &b.tabs {
+                        if let Some(view) = &tab.view {
+                            let _ = view.zoom(f64::from(b.prefs.zoom.unwrap_or(100)) / 100.);
+                        }
+                    }
+                    return Err(e);
+                }
+                b.prefs = p;
             }
             Preferences {} => return Ok(json!(b.prefs)),
             Configure {

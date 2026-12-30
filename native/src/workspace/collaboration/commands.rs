@@ -17,6 +17,14 @@ impl Workspace {
                 }
                 json!({"ids":self.match_tasks(cx).into_iter().filter(|(t,_)|super::ui::matches_status(t,status)).map(|(t,_)|t.id).collect::<Vec<_>>()})
             }
+            Op::CreateRoom{members,title}=>{
+                let id=self.store.create_room(&members,title.as_deref().unwrap_or(""))?;
+                self.team.reload(&self.store)?;
+                self.team.room_members.clear();
+                self.team.query.update(cx,|s,cx|s.set_value("",w,cx));
+                self.team.active_only=false;
+                return self.team_command(Op::Select{id},w,cx)
+            }
             Op::Members{}=> json!(self.team.members.iter().map(|m|json!({"id":m.id,"name":m.name,"model":m.model})).collect::<Vec<_>>()),
             Op::Member{id}=>{
                 let m=self.team.member(Some(id)).context("成员不存在")?;
@@ -58,7 +66,7 @@ impl Workspace {
             }
             Op::Threads {} => {
                 json!({"selected":self.team.selected,"previous":self.team.previous,"focused":self.team.focused,"threads":self.team.threads.iter().map(|t|json!({
-                "id":t.id,"project":t.project,"title":title(t),"phase":t.phase,"completed":t.completed,"steps":t.steps,
+                "id":t.id,"roster":t.roster,"history_members":t.roster.iter().filter(|&&id|self.shares_history(t.id,Some(id))).collect::<Vec<_>>(),"project":t.project,"title":title(t),"phase":t.phase,"completed":t.completed,"steps":t.steps,
                 "turn":t.latest,"writer":t.writer_id,"reviewer":t.reviewer_id,"has_draft":!t.draft.is_empty(),"review":t.review
             })).collect::<Vec<_>>()})
             }
@@ -111,6 +119,7 @@ impl Workspace {
             Op::Start { id } => json!({"turn":self.start_turn(id,None,true,w,cx)?}),
             Op::Stop { id, turn } => {
                 self.store.stop_turn(id, turn)?;
+                if let Some(stop)=self.team.workers.remove(&turn){let _=stop.send(());}
                 self.team.reload(&self.store)?;
                 json!({"turn":turn})
             }

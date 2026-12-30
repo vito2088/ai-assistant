@@ -1,0 +1,291 @@
+#root .basic-word .cm-gutters { display:none; }
+#root .basic-word .cm-scroller { background:var(--line-soft); font:16px/1.9 "Microsoft YaHei UI",sans-serif; }
+#root .basic-word .cm-content {
+  max-width:780px; min-width:0; width:100%; box-sizing:border-box;
+  margin:16px auto; padding:clamp(14px,5vw,56px); background:white;
+  border:1px solid var(--line); box-shadow:0 3px 12px #1325420a;
+}
+html.dark #root .basic-word .cm-content { background:#142135; }
+#root .cm-editor:has(.sheet-area:not([hidden])) > .cm-scroller { display:none; }
+#root .cm-panels-top:has(.sheet-area:not([hidden])) { height:100%; max-height:100%; }
+#root .sheet-panel { display:flex; flex-direction:column; height:100%; }
+#root .sheet-panel button {
+  font:inherit; border:1px solid var(--line); border-radius:5px;
+  margin-right:5px; padding:4px 9px; color:var(--accent); background:var(--cm-active);
+}
+#root .sheet-area { overflow:auto; flex:1; min-height:0; position:relative; }
+#root .values-only .ribbon-group:is([aria-label="字体"],[aria-label="对齐方式"],[aria-label="数字"]) { display:none; }
+#root .sheet-kind { align-self:center; padding:0 10px; white-space:nowrap; opacity:.75; }
+#root .sheet-grid { position:relative; font:13px system-ui,sans-serif; }
+#root .sheet-grid input, #root .sheet-label {
+  position:absolute; box-sizing:border-box; height:28px; width:112px;
+  padding:0 7px; color:inherit; background:transparent; font:inherit;
+  border:0; border-right:1px solid var(--line); border-bottom:1px solid var(--line); outline:none;
+}
+#root .sheet-label { text-align:center; line-height:27px; background:#eff3f6; z-index:2; user-select:none; }
+#root .sheet-label { overflow:hidden; white-space:nowrap; }
+#root .col-grip, #root .row-grip { position:absolute; z-index:3; right:0; bottom:0; }
+#root .col-grip { width:6px; height:100%; cursor:col-resize; }
+#root .row-grip { height:6px; width:100%; cursor:row-resize; }
+#root .col-grip:hover, #root .row-grip:hover { background:rgba(21,148,103,.45); }
+#root .col-guide, #root .row-guide { position:absolute; background:#159467; pointer-events:none; z-index:5; }
+#root .col-guide { height:100vh; width:2px; }
+#root .row-guide { width:100vw; height:2px; }
+html.dark #root .sheet-label { background:#223043; }
+#root .sheet-grid input.selected { background:rgba(38,156,110,.11); }
+#root .sheet-grid input.active { outline:2px solid #159467; outline-offset:-2px; }
+#root .sheet-tools, #root .sheet-tabs { display:flex; align-items:center; gap:4px; padding:5px; border-block:1px solid var(--line); }
+#root .sheet-tools input { width:82px; padding:4px; color:inherit; background:transparent; border:1px solid var(--line); }
+#root .sheet-tools input:last-of-type { flex:1; min-width:40px; }
+#root .sheet-footer { flex:none; display:flex; align-items:center; border-block:1px solid var(--line); min-width:0; }
+#root .sheet-tabs { overflow-x:auto; font-size:13px; border:0; min-width:72px; flex:1; scrollbar-width:thin; }
+#root .sheet-stats { display:flex; overflow-x:auto; scrollbar-width:thin; padding-right:6px; font:12px system-ui; font-variant-numeric:tabular-nums; }
+#root .sheet-stats button { white-space:nowrap; color:inherit; background:none; border:none; padding:4px 7px; margin:0; cursor:pointer; }
+#root .sheet-stats button:hover { color:#159467; background:var(--cm-active); }
+#root .sheet-tabs button { white-space:nowrap; }
+#root .sheet-tabs button.chosen { color:#159467; border-bottom:2px solid currentColor; font-weight:600; }
+#root .sheet-ribbon {
+  display:flex; align-items:stretch; overflow-x:auto; flex:none; gap:0; scrollbar-width:thin;
+  padding:6px 0 3px; border-top:1px solid var(--line); font:12px "Microsoft YaHei UI",sans-serif;
+}
+#root .ribbon-group { padding:0 9px; border-right:1px solid var(--line); display:grid; gap:3px; flex:none; }
+#root .ribbon-group:last-child { border:0; }
+#root .ribbon-row { display:flex; gap:2px; align-items:center; height:26px; justify-content:center; }
+#root .ribbon-caption { text-align:center; opacity:.67; font-size:11px; line-height:16px; user-select:none; }
+#root .sheet-ribbon button {
+  display:inline-flex; gap:4px; align-items:center; justify-content:center; cursor:pointer;
+  height:26px; min-width:26px; margin:0; padding:0 4px; border:1px solid transparent;
+  background:transparent; color:inherit; border-radius:4px; white-space:nowrap;
+}
+#root .sheet-ribbon button:hover { background:var(--cm-active); border-color:var(--line); }
+#root .sheet-ribbon button[aria-pressed=true] { background:#d5efe5; color:#095c42; border-color:#91cbb2; }
+#root .sheet-ribbon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+#root .ribbon-group:first-child .ribbon-row:first-child svg { color:#159467; }
+#root .sheet-ribbon select, #root .sheet-ribbon input[type=search] {
+  box-sizing:border-box; height:25px; border:1px solid var(--line); color:inherit;
+  border-radius:4px; padding:1px 4px; background:transparent; font:inherit; width:104px;
+}
+#root .sheet-ribbon select+select { width:52px; }
+html.dark #root .sheet-ribbon option { background:#223043; }
+#root .sheet-ribbon input[type=color] { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+#root .sheet-tools { font-size:12px; gap:9px; flex-shrink:0; }
+#root .sheet-tools input { border-radius:3px; font:13px system-ui,sans-serif; }
+#root .sheet-tools input:first-child { text-align:center; }
+#root .sheet-grid input.selected { box-shadow:inset 0 0 0 100vmax rgba(38,156,110,.10); }
+#root .sheet-grid input.active { box-shadow:none; }
+@media(max-width:660px) {
+  #root .ribbon-group { padding:0 4px; }
+  #root .sheet-ribbon select { width:92px; }
+  #root .sheet-ribbon select+select { width:46px; }
+  #root .sheet-ribbon input[type=search] { width:90px; }
+  #root .ribbon-group[aria-label="编辑"] button span { display:none; }
+}
+@media(max-width:600px) {
+  #root .ribbon-group { padding:0 3px; }
+  #root .sheet-ribbon input[type=search] { width:82px; }
+  #root .sheet-ribbon select { width:85px; }
+  #root .sheet-ribbon button { padding:0 3px; }
+}
+#root .sheet-ribbon select.sheet-borders { width:37px; padding:0 1px; border:none; font-size:16px; cursor:pointer; }
+#root .sheet-borders option { font-size:13px; }
+#root .sheet-grid.painting input { cursor:crosshair; }
+@media(max-width:735px) {
+  #root .ribbon-group { padding:0 3px; }
+  #root .ribbon-group[aria-label="编辑"] button span,
+  #root .ribbon-group[aria-label="剪贴板"] button span { display:none; }
+}
+@media(max-width:610px) {
+  #root .sheet-ribbon button { min-width:23px; padding:0 2px; }
+  #root .sheet-ribbon select.sheet-borders { width:32px; }
+  #root .sheet-ribbon input[type=search] { width:74px; }
+}
+#root .sheet-ribbon [aria-label="数字"] select { width:108px; }
+#root .sheet-ribbon [aria-label="数字"] button { padding:0 3px; font:600 12px system-ui; }
+#root .sheet-ribbon button:disabled { opacity:.45; cursor:default; }
+@media(max-width:850px) {
+  #root .ribbon-group { padding:0 3px; }
+  #root .sheet-ribbon [aria-label="数字"] select { width:78px; }
+  #root .sheet-ribbon [aria-label="数字"] button:nth-child(-n+2) { display:none; }
+}
+@media(max-width:690px) {
+  #root .ribbon-group[aria-label="文件"] button svg:has(+span) { display:none; }
+  #root .sheet-ribbon input[type=search] { width:62px; }
+  #root .sheet-ribbon [aria-label="数字"] select { width:70px; }
+  #root .ribbon-group[aria-label="查找"] button svg { display:none; }
+}
+@media(max-width:610px) {
+  #root .ribbon-group { padding:0 1px; }
+  #root .ribbon-row { gap:1px; }
+  #root .sheet-ribbon select:first-child { max-width:78px; }
+}
+#root .sheet-replace:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:5px 8px; font-size:12px; border-top:1px solid var(--line); }
+#root .sheet-replace > input { width:132px; border:1px solid var(--line); border-radius:4px; padding:4px; background:transparent; color:inherit; }
+#root .sheet-replace label { display:flex; align-items:center; white-space:nowrap; }
+#root .sheet-replace button { cursor:pointer; margin:0; padding:4px 6px; }
+#root .sheet-replace span { margin-left:auto; }
+#root .sheet-ribbon [aria-label="查找"] input[type=search] { width:70px; }
+#root .sheet-ribbon [aria-label="查找"] button svg { display:block; }
+@media(max-width:690px) {
+  #root .sheet-ribbon [aria-label="查找"] input[type=search] { width:54px; }
+  #root .sheet-ribbon [aria-label="查找"] button { padding:0 1px; }
+}
+@media(max-height:440px) {
+  #root .ribbon-caption { display:none; }
+  #root .sheet-ribbon { padding:2px 0; }
+}
+#root .line-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px 6px;
+  background: var(--line-soft);
+}
+#root .line-tools button {
+  font: 12px/22px system-ui, sans-serif;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 0 7px;
+  cursor: pointer;
+}
+#root .line-tools button:disabled { opacity: .5; cursor: default; }
+#root .line-tools button:enabled:hover, #root .line-tools button:focus-visible {
+  color: var(--accent);
+  background: var(--cm-active);
+}
+#root .cm-editor {
+  color: var(--ink);
+  --cm-active: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+#root .cm-content { padding: 0; caret-color: var(--accent); }
+#root .cm-line { padding: 0 8px; }
+#root .cm-scroller { line-height: 1.6; scrollbar-color: var(--line-strong) transparent; }
+#root .cm-gutters {
+  background: var(--line-soft);
+  border-color: var(--line);
+  color: #68768e;
+  font-variant-numeric: tabular-nums;
+}
+#root .cm-activeLine, #root .cm-activeLineGutter { background: var(--cm-active); }
+#root .cm-activeLineGutter { color: var(--accent); font-weight: 600; }
+#root .cm-cursor { border-left: 2px solid var(--accent); }
+#root .cm-foldGutter .cm-gutterElement { padding-inline: 4px; cursor: pointer; }
+#root .cm-selectionMatch { background: #70b9ac44; }
+#root .cm-searchMatch { background: #edb44155; outline: 1px solid #dd982c88; }
+#root .cm-searchMatch-selected { background: #ed982a88; outline-color: #da8420; }
+
+#root .cm-panels {
+  background: var(--line-soft);
+  color: var(--ink);
+  border-color: var(--line);
+  font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+#root .cm-panel.cm-search, #root .cm-panel.cm-goto-line {
+  background: inherit;
+  color: inherit;
+  padding: 4px 32px 4px 6px;
+}
+#root .cm-panel .cm-textfield, #root .cm-panel .cm-button {
+  font: inherit;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  margin: 3px;
+}
+#root .cm-panel .cm-textfield { width: clamp(112px, 26%, 280px); }
+#root .cm-panel button { cursor: pointer; }
+#root .cm-panel label { white-space: nowrap; }
+#root .cm-panel input[type=checkbox] { accent-color: var(--accent); vertical-align: middle; }
+html.dark #root .cm-panel .cm-textfield, html.dark #root .cm-panel .cm-button { background: #142135; }
+#root .cm-panel .cm-button:hover, #root .cm-panel .cm-textfield:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+#root .cm-panel.cm-search button[name=close] { top: 10px; right: 7px; color: inherit; }
+#root .cm-search .search-count {
+  display: inline-block;
+  padding-inline: 6px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#root .cm-search .search-count:empty { display: none; }
+#root .search-count button, #root .search-count input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 3px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#root .search-count button { text-decoration: underline dotted; text-underline-offset: 3px; }
+#root .search-count input { width: 9ch; border-color: var(--accent); text-align: center; }
+#root .search-count input[aria-invalid=true] { outline: 2px solid #dc5145; }
+#root .cm-search .search-warning { color: #a1352b; }
+html.dark #root .cm-search .search-warning { color: #ffb5a8; }
+
+@media (max-width: 720px) {
+  #root .cm-panel.cm-search {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 34px 34px 94px;
+    gap: 5px;
+    padding: 8px 28px 7px 9px;
+    align-items: center;
+    font-size: 12px;
+  }
+  #root .cm-search br { display:none }
+  #root .cm-search .search-count { grid-column: 1 / -1; grid-row: 4; min-height: 1.5em; }
+  #root .cm-search .cm-textfield { width:100%; min-width:0; box-sizing:border-box; }
+  #root .cm-search .cm-button, #root .cm-search .cm-textfield {
+    padding: 4px; margin: 0; min-height: 29px; box-sizing: border-box;
+  }
+  #root .cm-search .cm-button[name=next], #root .cm-search .cm-button[name=prev] {
+    font-size: 0;
+  }
+  #root .cm-search .cm-button[name=next]::after { content:"↓"; font-size:14px; }
+  #root .cm-search .cm-button[name=prev]::after { content:"↑"; font-size:14px; }
+  #root .cm-search label { grid-row: 3; display:flex; align-items:center; gap:2px; }
+  #root .cm-search label:nth-of-type(2), #root .cm-search button[name=replace] { grid-column: 2 / 4; }
+  #root .cm-search button[name=close] { right:4px; top:9px; }
+}
+
+#root .cm-search button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 420px) {
+  #root .cm-panel.cm-search {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 7px 8px;
+    max-height: 55vh;
+    overflow: auto;
+  }
+  #root .cm-search input[name=search] { grid-column: 1 / -1; width: calc(100% - 26px); }
+  #root .cm-search:has(.search-count:not(:empty)) input[name=search] {
+    grid-area: 1 / 1 / 2 / 3;
+    width: 100%;
+  }
+  #root .cm-search .search-count {
+    grid-area: 1 / 3 / 2 / -1;
+    padding: 0 23px 0 0;
+    text-align: center;
+    font-size: 11px;
+  }
+  #root .cm-search input[name=replace] { grid-area: 3 / 1 / 4 / -1; }
+  #root .cm-search button[name=replace] { grid-area: 4 / 1 / 5 / 2; }
+  #root .cm-search button[name=replaceAll] { grid-area: 4 / 2 / 5 / -1; }
+  #root .cm-search label, #root .cm-search label:nth-of-type(2) {
+    grid-row: 5;
+    grid-column: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #root .cm-search .cm-button { white-space: normal; overflow-wrap: anywhere; }
+}

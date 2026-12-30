@@ -1,5 +1,6 @@
 use super::ui::{heading, small};
 use super::*;
+use crate::workspace::appearance as palette;
 
 pub(super) struct MemberEditor {
     open: bool,
@@ -14,12 +15,14 @@ impl MemberEditor {
         Self {
             open: false,
             editing: None,
-            name: cx.new(|cx| InputState::new(w, cx).placeholder("例如  需求分析师")),
-            model: cx.new(|cx| InputState::new(w, cx).placeholder("留空沿用该步骤的默认模型")),
+            name: cx.new(|cx| InputState::new(w, cx).placeholder(palette::tr("例如  需求分析师"))),
+            model: cx.new(|cx| {
+                InputState::new(w, cx).placeholder(palette::tr("留空沿用该步骤的默认模型"))
+            }),
             instructions: cx.new(|cx| {
-                TextareaState::new(w, cx)
-                    .rows(4)
-                    .placeholder("例如  列出缺失的前提，按影响排序，并给出可验证的验收条件。")
+                TextareaState::new(w, cx).rows(4).placeholder(palette::tr(
+                    "例如  列出缺失的前提，按影响排序，并给出可验证的验收条件。",
+                ))
             }),
         }
     }
@@ -74,22 +77,25 @@ impl Workspace {
                             .child(
                                 Input::new(&form.name)
                                     .id("member-name")
-                                    .aria_label("成员名称"),
+                                    .aria_label(palette::tr("成员名称")),
                             )
                             .child(heading("模型 ID").mt_2())
+                            .child(div().flex().gap_2().items_center().children([("默认 API",""),("Claude CLI","cli:claude")].map(|(label,model)|action(label,ACCENT).on_click(cx.listener(move|this,_,w,cx|{
+                                this.team.editor.model.update(cx,|s,cx|s.set_value(model,w,cx));cx.notify()
+                            })))))
                             .child(
                                 Input::new(&form.model)
                                     .id("member-model")
-                                    .aria_label("模型 ID"),
+                                    .aria_label(palette::tr("模型 ID")),
                             )
                             .child(small(
-                                "所有成员共用当前模型服务。只填模型 ID，请勿填写密钥或地址。",
+                                "API 填模型 ID。CLI 使用本机登录账号，可能产生费用，任务和最近四轮文字会发给对应服务。",
                                 MUTED,
                             ))
                             .child(heading("角色说明").mt_2())
                             .child(
                                 Textarea::new(&form.instructions)
-                                    .aria_label("角色说明")
+                                    .aria_label(palette::tr("角色说明"))
                                     .h(px(108.)),
                             )
                             .child(small(
@@ -149,7 +155,13 @@ impl Workspace {
         };
         let id = thread.id;
         let writer = if review { thread.writer_id } else { m };
-        let reviewer = if review { m } else { thread.reviewer_id };
+        let reviewer = if review {
+            m
+        } else if !thread.roster.is_empty() && thread.reviewer_id == m {
+            thread.writer_id
+        } else {
+            thread.reviewer_id
+        };
         let enabled = if review { !selected } else { thread.review };
         div()
             .id((
@@ -170,9 +182,9 @@ impl Workspace {
             .w(px(76.))
             .rounded_md()
             .text_xs()
-            .bg(rgb(if selected { TINT } else { 0xf3f5fa }))
-            .text_color(rgb(if selected { ACCENT } else { MUTED }))
-            .hover(|s| s.bg(rgb(0xdce3ff)))
+            .bg(palette::ink(if selected { TINT } else { 0xf3f5fa }))
+            .text_color(palette::ink(if selected { ACCENT } else { MUTED }))
+            .hover(|s| s.bg(palette::ink(0xdce3ff)))
             .child(label)
             .on_click(cx.listener(move |this, _, w, cx| {
                 this.invoke(
@@ -220,15 +232,15 @@ impl Workspace {
                     .py_3()
                     .gap_2()
                     .border_b_1()
-                    .border_color(rgb(LINE))
+                    .border_color(palette::ink(LINE))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_center()
                             .rounded_lg()
-                            .bg(rgb(TINT))
-                            .text_color(rgb(ACCENT))
+                            .bg(palette::ink(TINT))
+                            .text_color(palette::ink(ACCENT))
                             .size(px(36.))
                             .flex_shrink_0()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -239,22 +251,100 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .child(heading(name.to_string()))
-                            .child(small(model.to_string(), MUTED).truncate().mt_1()),
+                            .child(small(model.to_string(), MUTED).truncate().mt_1())
+                            .when_some(
+                                current.filter(|t| id.is_some_and(|i| t.roster.contains(&i))),
+                                |d, t| {
+                                    let member = id.unwrap();
+                                    let room = t.id;
+                                    let share = self.shares_history(room, id);
+                                    d.child(
+                                        action(
+                                            if share {
+                                                "历史可见 · 点击限制"
+                                            } else {
+                                                "仅本轮 · 点击共享历史"
+                                            },
+                                            MUTED,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.team.error = this
+                                                    .store
+                                                    .set_preference(
+                                                        &format!("room_history_{room}_{member}"),
+                                                        if share { "false" } else { "true" },
+                                                    )
+                                                    .err()
+                                                    .map(|e| e.to_string());
+                                                cx.notify()
+                                            }),
+                                        ),
+                                    )
+                                },
+                            ),
                     )
-                    .when_some(current, |d, thread| {
-                        d.child(self.role_button(thread, id, false, cx))
-                            .child(self.role_button(thread, id, true, cx))
+                    .when_some(id, |d, id| {
+                        let selected = team.room_members.contains(&id);
+                        d.child(
+                            div()
+                                .id(("contact-actions", id as usize))
+                                .flex()
+                                .gap_1()
+                                .child(action("私聊", ACCENT).on_click(cx.listener(
+                                    move |this, _, w, cx| {
+                                        this.invoke(
+                                            Command::Collaboration {
+                                                action: Op::CreateRoom {
+                                                    members: vec![id],
+                                                    title: None,
+                                                },
+                                            },
+                                            w,
+                                            cx,
+                                        )
+                                    },
+                                )))
+                                .child(
+                                    action(
+                                        if selected { "已选" } else { "选入群组" },
+                                        if selected { ACCENT } else { MUTED },
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            if selected {
+                                                this.team.room_members.retain(|m| *m != id)
+                                            } else if this.team.room_members.len() < 16 {
+                                                this.team.room_members.push(id)
+                                            }
+                                            cx.notify()
+                                        },
+                                    )),
+                                ),
+                        )
                     })
+                    .when_some(
+                        current.filter(|t| {
+                            t.roster.is_empty()
+                                || t.roster.len() > 1 && id.is_some_and(|v| t.roster.contains(&v))
+                        }),
+                        |d, thread| {
+                            d.child(self.role_button(thread, id, false, cx))
+                                .when(thread.roster.is_empty() || thread.writer_id != id, |d| {
+                                    d.child(self.role_button(thread, id, true, cx))
+                                })
+                        },
+                    )
                     .child(div().w(px(44.)).when_some(id, |d, id| {
                         d.child(
                             div()
                                 .id(("edit-member", id as usize))
-                                .text_color(rgb(ACCENT))
+                                .text_color(palette::ink(ACCENT))
                                 .cursor_pointer()
                                 .text_center()
                                 .text_xs()
                                 .py_2()
-                                .child("编辑")
+                                .child(palette::tr("编辑"))
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     let member = this.team.member(Some(id)).cloned();
                                     this.team.editor.load(member.as_ref(), w, cx);
@@ -290,7 +380,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .bg(rgb(0xf4f6fd))
+                    .bg(palette::ink(0xf4f6fd))
                     .rounded_lg()
                     .p_3()
                     .child(heading(
@@ -303,13 +393,47 @@ impl Workspace {
                             if current.is_some() {
                                 "分工按会话保存。选择复核成员会开启第二次调用，再次点击可关闭。"
                             } else {
-                                "成员可以使用不同的模型和角色说明，所有成员共用同一个模型服务。"
+                                "成员可以使用不同的模型和角色说明，支持 API 和本机 CLI。"
                             },
                             MUTED,
                         )
                         .mt_1(),
                     ),
             )
+            .when(!team.room_members.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(small(
+                            format!("已选 {} 人 · 前两位依次起草、复核", team.room_members.len()),
+                            MUTED,
+                        ))
+                        .when(team.room_members.len() >= 2, |d| {
+                            d.child(action("创建群组", ACCENT).on_click(cx.listener(
+                                |this, _, w, cx| {
+                                    this.invoke(
+                                        Command::Collaboration {
+                                            action: Op::CreateRoom {
+                                                members: this.team.room_members.clone(),
+                                                title: None,
+                                            },
+                                        },
+                                        w,
+                                        cx,
+                                    )
+                                },
+                            )))
+                        })
+                        .child(
+                            action("清空", MUTED).on_click(cx.listener(|this, _, _, cx| {
+                                this.team.room_members.clear();
+                                cx.notify()
+                            })),
+                        ),
+                )
+            })
             .child(list)
             .when(team.members.is_empty(), |d| {
                 d.child(small(

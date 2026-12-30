@@ -169,6 +169,25 @@ def check(app):
     print(app.call("screenshot"))
     run("select", id=b)
     assert next(t for t in run("threads")["threads"] if t["id"] == b)["writer"] is None
+    reject("create_room", members=[writer,writer])
+    reject("create_room", members=[])
+    private = run("create_room",members=[writer])["id"]
+    reject("assign", id=private,writer=reviewer,review=False)
+    reject("draft", id=private,text="test",review=True)
+    run("draft", id=private,text="private",review=False)
+    group=run("create_room",members=[writer,reviewer],title="评审组")["id"]
+    reject("assign",id=group,writer=writer,reviewer=writer,review=True)
+    run("assign",id=group,writer=reviewer,reviewer=writer,review=True)
+    assert run("read", id=group)["draft"]==""
+    assert set(next(t for t in run("threads")["threads"] if t["id"]==group)["history_members"])=={writer,reviewer}
+    assert run("read", id=private)["draft"]=="private"
+    reject("save_member",name="removed",model="cli:codex",instructions="")
+    for kind in ("claude",):
+        worker=run("save_member",name=kind,model="cli:"+kind,instructions="")["id"]
+        cliroom=run("create_room",members=[worker])["id"]
+        run("draft",id=cliroom,text="test",review=False)
+        reject("start",id=cliroom)
+        assert run("read",id=cliroom)["draft"]=="test"
 
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
