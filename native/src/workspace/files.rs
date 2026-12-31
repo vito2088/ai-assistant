@@ -6,6 +6,7 @@ mod chrome;
 mod clipboard;
 mod dialog;
 mod drives;
+mod directory;
 mod editor;
 mod merge;
 mod office;
@@ -52,6 +53,7 @@ pub(super) struct Files {
     archive_cancelled: bool,
     skip_paste: std::collections::BTreeSet<PathBuf>,
     drives: drives::Drives,
+    directory: Option<directory::Picker>,
     pub(super) drive_picker: bool,
     tree: tree::Tree,
     editor_strip: gpui::ScrollHandle,

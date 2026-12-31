@@ -92,39 +92,8 @@ impl Capture {
                 "custom_recording_directory":p.video_dir.is_some()}})
     }
 }
-struct Pin(Arc<Image>);
-impl Render for Pin {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(palette::ink(0x172139))
-            .child(
-                div().flex_1().min_h_0().child(
-                    img(self.0.clone())
-                        .size_full()
-                        .object_fit(ObjectFit::Contain),
-                ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .bg(palette::surface())
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        action("复制图片", ACCENT).on_click(cx.listener(|this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_image(&this.0));
-                        })),
-                    )
-                    .child(
-                        action("关闭贴图", MUTED)
-                            .on_click(cx.listener(|_, _, w, _| w.remove_window())),
-                    ),
-            )
-    }
-}
+mod pin;
+use pin::Pin;
 impl Workspace {
     pub(super) fn start_capture(&mut self, record: bool, cx: &mut Context<Self>) {
         self.open_capture(record, None, cx)
@@ -154,7 +123,10 @@ impl Workspace {
             cx.notify();
             return;
         };
-        if self.capture.panel != CapturePanel::Home && display != self.capture.prefs.display {
+        if self.capture.panel != CapturePanel::Home
+            && self.capture.prefs.display != 0
+            && display != self.capture.prefs.display
+        {
             self.capture.displays = displays;
             self.capture.prefs.display = display;
             self.error = Some("显示器已变更，请确认后重新开始".into());

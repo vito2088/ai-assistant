@@ -155,7 +155,12 @@ impl Workspace {
     pub(super) fn scan_view(&self, scan: &Scan, cx: &mut Context<Self>) -> Div {
         let body = div().flex_1().min_h_0().flex().flex_col().gap_2().child(
             crate::workspace::tools::detail_bar()
-                .child(palette::tr("磁盘分析 · 最大的 100 个文件"))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(palette::tr("磁盘分析 · 最大的 100 个文件")),
+                )
+                .child(div().flex_1())
                 .child(
                     action("重新选择", ACCENT)
                         .on_click(cx.listener(|this, _, w, cx| this.choose_scan(w, cx))),
@@ -188,6 +193,11 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap_2()
+                .flex_wrap()
+                .px_2()
+                .py_1()
+                .rounded_lg()
+                .bg(palette::ink(0xf5f7fc))
                 .children(["全部", "日志", "临时与备份"].into_iter().enumerate().map(
                     |(i, label)| {
                         action(label, if scan.filter == i { ACCENT } else { MUTED }).on_click(

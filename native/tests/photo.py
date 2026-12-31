@@ -60,8 +60,16 @@ with tempfile.TemporaryDirectory() as folder, Assistant() as app:
     reject("set_photo_zoom", percent=401)
     assert app.call("set_photo_zoom", percent=125)["zoom"] == 125
     print("zoom", app.call("screenshot"))
+    reject("edit_photo", action="save")
+    reject("edit_photo", action="unknown")
+    app.call("edit_photo", action="right")
+    rotated = wait()
+    assert rotated["edited"] and (rotated["width"], rotated["height"]) == (1500, 2000)
+    app.call("edit_photo", action="reset")
+    assert not wait()["edited"] and (root / "01.png").read_bytes() == large
     app.call("move_photo", next=True)
     assert wait()["failed"]
+    reject("edit_photo", action="mono")
     reject("set_photo_zoom", percent=100)
     app.call("move_photo", next=True)
     state = wait()

@@ -228,7 +228,8 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_3()
+            .px_2()
             .text_sm()
             .child(
                 crate::workspace::tools::detail_bar()
@@ -240,7 +241,7 @@ impl Workspace {
                             .child(format!("自定义启动 · {profile}")),
                     )
                     .when(s.mode.is_none(), |d| {
-                        d.child(action("新增入口", ACCENT).on_click(
+                        d.child(primary("新增入口").on_click(
                             cx.listener(|this, _, w, cx| this.edit_shortcut(None, w, cx)),
                         ))
                     })
@@ -259,7 +260,13 @@ impl Workspace {
             .overflow_y_scroll();
         let Some(mode) = &s.mode else {
             if s.items.is_empty() {
-                body = body.child("添加本机程序、文档或文件夹，按电脑档案分别保存。")
+                body = body.child(
+                    div()
+                        .p_4()
+                        .rounded_lg()
+                        .bg(palette::ink(TINT))
+                        .child("添加本机程序、文档或文件夹，按电脑档案分别保存。"),
+                )
             }
             for (i, item) in s.items.iter().enumerate() {
                 body = body.child(

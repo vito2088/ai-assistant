@@ -315,7 +315,7 @@ impl Workspace {
                 #[cfg(not(windows))]
                 bail!("仅支持 Windows");
             }
-            PreviewPhoto { .. } | MovePhoto { .. } | SetPhotoZoom { .. }
+            PreviewPhoto { .. } | MovePhoto { .. } | SetPhotoZoom { .. } | EditPhoto { .. }
             | PhotoPreviewState {} | ClosePhotoPreview {} => return self.photo_command(command, w, cx),
             PreviewOffice { .. }
             | SelectWorksheet { .. }
@@ -751,6 +751,8 @@ impl Workspace {
                     "sidebar_collapsed",
                     if collapsed { "true" } else { "false" },
                 )?;
+                self.rail_menu = None;
+                self.rail_dismiss = None;
                 self.collapsed = collapsed;
             }
             Screenshot {} => bail!("截屏需要异步执行"),

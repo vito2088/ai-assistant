@@ -9,6 +9,13 @@ use windows_capture::{
 
 type CaptureError = Box<dyn std::error::Error + Send + Sync>;
 
+// Monitor::from_index takes a list position, while preferences store DISPLAYn.
+pub fn selected_monitor(id: usize) -> Result<Monitor, String> {
+    Monitor::enumerate().map_err(|e| e.to_string())?.into_iter()
+        .find(|monitor| monitor.index().ok() == Some(id))
+        .ok_or_else(|| "所选显示器已断开，请重新选择显示器".into())
+}
+
 pub fn displays() -> Result<Vec<DisplayInfo>, String> {
     Monitor::enumerate().map_err(|e| e.to_string())?.into_iter().map(|m| Ok(DisplayInfo {
         id: m.index().map_err(|e| e.to_string())?, name: m.name().unwrap_or_else(|_| "显示器".into()),
@@ -59,7 +66,7 @@ impl GraphicsCaptureApiHandler for Capture {
 }
 
 fn start(display_id: usize, path: PathBuf, region: Option<CaptureRegion>, fps: u32, show_cursor: bool) -> Result<CaptureControl<Capture, CaptureError>, String> {
-    let monitor = Monitor::from_index(display_id).map_err(|e| e.to_string())?;
+    let monitor = selected_monitor(display_id)?;
     let width = monitor.width().map_err(|e| e.to_string())?;
     let height = monitor.height().map_err(|e| e.to_string())?;
     let region = region.map(|r| r.checked(width, height)).transpose()?;
@@ -132,6 +139,16 @@ fn flip_rows(source: &[u8], stride: usize, output: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires a Windows desktop"]
+    fn capture_resolves_connected_displays() {
+        let displays = super::displays().unwrap();
+        assert!(!displays.is_empty());
+        for display in displays {
+            assert_eq!(super::selected_monitor(display.id).unwrap().index().unwrap(), display.id);
+        }
+        assert!(super::selected_monitor(usize::MAX).is_err());
+    }
     #[test]
     fn raw_video_rows_flip_without_swapping_pixels_or_channels() {
         let source: Vec<u8> = (0..16).collect();

@@ -280,18 +280,13 @@ impl Workspace {
     }
 
     pub(super) fn show_pin(&self, data: Vec<u8>, cx: &mut Context<Self>) {
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(460.), px(350.)),
-                cx,
-            ))),
-            ..Default::default()
-        };
+        let view = Pin::new(data);
+        let options = view.options(cx);
         let pin = cx.open_window(options, move |w, cx| {
             w.set_window_title("贴图");
+            view.install_resize(w);
             let _ = crate::corners::set_topmost(w, true);
-            cx.new(|_| Pin(Arc::new(Image::from_bytes(ImageFormat::Png, data))))
+            cx.new(|_| view)
         });
         cx.spawn(async move |weak, cx| {
             if let Err(e) = pin.await {

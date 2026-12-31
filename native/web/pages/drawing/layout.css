@@ -7,7 +7,28 @@
   padding: 10px 12px;
   background: var(--line-soft);
   border-radius: 10px;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 12px 18px;
+  border: 1px solid var(--line);
+}
+.drawing-page .drawing-history {
+  margin-inline-start: auto;
+}
+.drawing-page .drawing-tool {
+  max-width: 1320px;
+}
+.drawing-page .drawing-surface {
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 16px 16px;
+  padding: 12px;
+}
+.drawing-page canvas {
+  box-shadow: 0 2px 10px #16234418;
+}
+@media (max-width: 740px) {
+  .drawing-page .drawing-history { margin-inline-start: 0; }
+  .drawing-page .drawing-toolbar { gap: 8px; padding: 8px; }
+  .drawing-page .drawing-tools { flex-basis: 100%; }
 }
 .drawing-page .drawing-footer {
   border-top: 1px solid var(--line);

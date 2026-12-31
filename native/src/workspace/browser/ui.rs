@@ -11,6 +11,82 @@ use webview::dpi::{PhysicalPosition, PhysicalSize};
 
 type MenuBounds = Rc<std::cell::Cell<Option<Bounds<Pixels>>>>;
 
+pub(super) fn site_mark(host: &str) -> Div {
+    let initial = host
+        .trim_start_matches("www.")
+        .chars()
+        .next()
+        .unwrap_or('·')
+        .to_ascii_uppercase();
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .size(px(32.))
+        .rounded_lg()
+        .bg(palette::ink(TINT))
+        .text_color(palette::ink(ACCENT))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_sm()
+        .child(initial.to_string())
+}
+
+fn settings_card(title: &'static str, icon: IconName) -> Div {
+    div()
+        .mt_3()
+        .p_3()
+        .rounded_xl()
+        .border_1()
+        .border_color(palette::ink(LINE))
+        .bg(palette::surface())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .mb_2()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    Icon::new(icon)
+                        .size(px(17.))
+                        .text_color(palette::ink(ACCENT)),
+                )
+                .child(palette::tr(title)),
+        )
+}
+
+fn setting_row(label: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_1()
+        .py_1()
+        .text_sm()
+        .child(palette::tr(label))
+}
+
+fn options() -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_1()
+        .p(px(3.))
+        .rounded_lg()
+        .bg(palette::ink(0xf1f4fa))
+}
+
+fn choice(label: &'static str, selected: bool) -> impl StatefulInteractiveElement + IntoElement {
+    action(label, if selected { ACCENT } else { MUTED })
+        .h(px(26.))
+        .px_3()
+        .when(selected, |d| {
+            d.bg(palette::surface()).font_weight(FontWeight::SEMIBOLD)
+        })
+}
+
 fn tool(
     name: &'static str,
     icon: IconName,
@@ -53,11 +129,16 @@ impl Workspace {
                 .id(("tab", tab.id))
                 .flex()
                 .items_center()
-                .h(px(34.))
+                .h(px(if b.prefs.compact { 30. } else { 36. }))
+                .gap_1()
+                .pl_2()
+                .child(Icon::new(IconName::Globe).size(px(14.)))
                 .flex_shrink_0()
-                .rounded_md()
+                .rounded_lg()
                 .when(active, |d| {
-                    d.bg(palette::surface()).text_color(palette::ink(ACCENT))
+                    d.bg(palette::surface())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette::ink(ACCENT))
                 })
                 .when(!active, |d| d.hover(|s| s.bg(palette::ink(0xe8edf5))))
                 .child(
@@ -67,7 +148,6 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .text_sm()
-                        .pl_2()
                         .cursor_pointer()
                         .tooltip(move |w, cx| {
                             component::tooltip::Tooltip::new(title.clone()).build(w, cx)
@@ -84,13 +164,13 @@ impl Workspace {
                 .child(tool("关闭标签", IconName::Close, false).on_click(
                     cx.listener(move |this, _, w, cx| this.run_browser(Op::Close { id }, w, cx)),
                 ))
-                .w(px(if b.prefs.compact { 112. } else { 146. }))
+                .w(px(if b.prefs.compact { 124. } else { 166. }))
         });
         div()
             .flex()
             .flex_shrink_0()
             .gap_1()
-            .bg(palette::ink(0xf1f4fa))
+            .bg(palette::ink(0xedf1f8))
             .p_1()
             .when(vertical, |d| d.flex_col().h_full())
             .when(!vertical, |d| d.items_center().w_full())
@@ -122,6 +202,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_2()
+            .bg(palette::surface())
             .py(px(if b.prefs.compact { 3. } else { 8. }));
         for (name, icon, op) in [
             ("后退", IconName::ArrowLeft, Op::Back {}),
@@ -150,6 +231,7 @@ impl Workspace {
                 .child(
                     Input::new(&b.address)
                         .id("address")
+                        .prefix(Icon::new(IconName::Search).size(px(15.)))
                         .aria_label(palette::tr("地址栏"))
                         .cleanable(true),
                 )
@@ -181,7 +263,15 @@ impl Workspace {
             .on_click(cx.listener(|this, _, w, cx| this.run_browser(Op::ToggleBookmark {}, w, cx))),
         )
         .child(
-            action("页面 AI", ACCENT).on_click(cx.listener(|this, _, _, cx| {
+            action(
+                "页面 AI",
+                if b.panel == Panel::Assistant {
+                    ACCENT
+                } else {
+                    MUTED
+                },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
                 let b = &mut this.browser;
                 if b.panel == Panel::Assistant {
                     b.panel = Panel::None;
@@ -367,77 +457,121 @@ impl Workspace {
     fn settings(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let b = &self.browser;
         let p = &b.prefs;
-        let mut panel = div()
+        let frame = div()
             .id("settings")
+            .bg(palette::ink(0xf6f8fc))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p_5()
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_xl()
-                    .mb_4()
-                    .child(palette::tr("定制浏览器")),
-            );
-        for (key, label, value) in [
-            (0, "标签栏", if p.vertical { "左侧" } else { "顶部" }),
-            (1, "标签和地址栏", if p.compact { "紧凑" } else { "标准" }),
-            (2, "书签栏", if p.hide_bookmarks { "隐藏" } else { "显示" }),
-            (3, "地址栏搜索引擎", ENGINES[p.engine % 3].0),
+            .p_4();
+        let panel = div().w_full().max_w(px(740.)).mx_auto().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_xl()
+                        .child(palette::tr("定制浏览器")),
+                )
+                .child(action("返回网页", ACCENT).on_click(
+                    cx.listener(|this, _, w, cx| this.run_browser(Op::Settings {}, w, cx)),
+                )),
+        );
+        let mut appearance = settings_card("外观与布局", IconName::Settings);
+        for (key, label, values, current) in [
+            (0usize, "标签栏位置", ["顶部", "左侧"], p.vertical),
+            (1, "界面密度", ["标准", "紧凑"], p.compact),
+            (2, "书签栏", ["显示", "隐藏"], p.hide_bookmarks),
         ] {
-            panel = panel.child(
-                div()
-                    .id(("pref", key as usize))
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(palette::ink(LINE))
-                    .text_sm()
-                    .child(label)
-                    .child(
-                        action(value, ACCENT).on_click(cx.listener(move |this, _, w, cx| {
-                            let p = &this.browser.prefs;
+            appearance = appearance.child(setting_row(label).id(("pref", key)).child(
+                options().children(values.into_iter().enumerate().map(|(i, value)| {
+                    let enabled = i == 1;
+                    choice(value, current == enabled).on_click(cx.listener(
+                        move |this, _, w, cx| {
                             this.run_browser(
                                 Op::Configure {
-                                    vertical: (key == 0).then_some(!p.vertical),
-                                    compact: (key == 1).then_some(!p.compact),
-                                    hide_bookmarks: (key == 2).then_some(!p.hide_bookmarks),
-                                    engine: (key == 3).then_some((p.engine + 1) % ENGINES.len()),
+                                    vertical: (key == 0).then_some(enabled),
+                                    compact: (key == 1).then_some(enabled),
+                                    hide_bookmarks: (key == 2).then_some(enabled),
+                                    engine: None,
                                     home: None,
                                 },
                                 w,
                                 cx,
-                            );
-                        })),
-                    ),
-            );
+                            )
+                        },
+                    ))
+                })),
+            ));
         }
         let zoom = p.zoom.unwrap_or(100).clamp(50, 200);
-        panel
+        let appearance = appearance.child(
+            setting_row("网页缩放").child(
+                options()
+                    .child(action("−", ACCENT).h(px(26.)).on_click(cx.listener(
+                        move |this, _, w, cx| {
+                            this.run_browser(
+                                Op::Zoom {
+                                    percent: zoom.saturating_sub(10).max(50),
+                                },
+                                w,
+                                cx,
+                            )
+                        },
+                    )))
+                    .child(
+                        div()
+                            .w(px(54.))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .child(format!("{zoom}%")),
+                    )
+                    .child(action("+", ACCENT).h(px(26.)).on_click(cx.listener(
+                        move |this, _, w, cx| {
+                            this.run_browser(
+                                Op::Zoom {
+                                    percent: (zoom + 10).min(200),
+                                },
+                                w,
+                                cx,
+                            )
+                        },
+                    )))
+                    .child(action("重置", MUTED).h(px(26.)).on_click(cx.listener(
+                        |this, _, w, cx| this.run_browser(Op::Zoom { percent: 100 }, w, cx),
+                    ))),
+            ),
+        );
+        let home = settings_card("搜索与主页", IconName::Search)
+            .child(setting_row("默认搜索引擎").child(options().children(
+                ENGINES.iter().enumerate().map(|(i, &(label, _))| {
+                    choice(label, i == p.engine % ENGINES.len()).on_click(cx.listener(
+                        move |this, _, w, cx| {
+                            this.run_browser(
+                                Op::Configure {
+                                    engine: Some(i),
+                                    vertical: None,
+                                    compact: None,
+                                    hide_bookmarks: None,
+                                    home: None,
+                                },
+                                w,
+                                cx,
+                            )
+                        },
+                    ))
+                }),
+            )))
             .child(
                 div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .child(format!("{}  {zoom}%", palette::tr("缩放")))
-                    .children(
-                        [
-                            ("−", zoom.saturating_sub(10).max(50)),
-                            ("重置", 100),
-                            ("+", (zoom + 10).min(200)),
-                        ]
-                        .map(|(label, percent)| {
-                            action(label, ACCENT).on_click(cx.listener(move |this, _, w, cx| {
-                                this.run_browser(Op::Zoom { percent }, w, cx)
-                            }))
-                        }),
-                    ),
+                    .mt_2()
+                    .mb_1()
+                    .text_sm()
+                    .child(palette::tr("新标签页网址")),
             )
-            .child(div().mt_5().mb_2().child(palette::tr("主页与新标签页")))
             .child(
                 div()
                     .flex()
@@ -464,20 +598,15 @@ impl Workspace {
                             cx,
                         );
                     }))),
-            )
-            .child(
-                div()
-                    .mt_5()
-                    .mb_2()
-                    .child(palette::tr("页面 AI · 仅本次运行")),
-            )
+            );
+        let ai=settings_card("页面 AI", IconName::Globe)
             .child(
                 div()
                     .text_xs()
                     .text_color(palette::ink(MUTED))
                     .mb_2()
                     .child(palette::tr(
-                        "使用兼容 OpenAI 的服务。应用配置时请重新输入密钥，留空将不发送密钥。",
+                        "配置仅本次运行有效。使用兼容 OpenAI 的服务，每次应用时需重新输入密钥，留空将不发送密钥。",
                     )),
             )
             .child(
@@ -526,7 +655,8 @@ impl Workspace {
                         })),
                     ),
             )
-            .child(div().mt_5().mb_2().child(palette::tr("书签管理")))
+            ;
+        let bookmarks = settings_card("书签管理", IconName::Star)
             .when(p.bookmarks.is_empty(), |d| {
                 d.child(
                     div()
@@ -535,33 +665,15 @@ impl Workspace {
                         .child(palette::tr("点击地址栏旁的星标，收藏当前网页。")),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_sm()
-                    .child("书签位置")
-                    .child(
-                        action(
-                            if p.sidebar_bookmarks {
-                                "左侧书签栏"
-                            } else {
-                                "顶部书签栏"
-                            },
-                            ACCENT,
-                        )
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.run_browser(
-                                Op::BookmarkPosition {
-                                    sidebar: !this.browser.prefs.sidebar_bookmarks,
-                                },
-                                w,
-                                cx,
-                            )
-                        })),
-                    ),
-            )
+            .child(setting_row("书签位置").mb_2().child(options().children(
+                [("顶部书签栏", false), ("左侧书签栏", true)].map(|(label, sidebar)| {
+                    choice(label, p.sidebar_bookmarks == sidebar).on_click(cx.listener(
+                        move |this, _, w, cx| {
+                            this.run_browser(Op::BookmarkPosition { sidebar }, w, cx)
+                        },
+                    ))
+                }),
+            )))
             .child(
                 div()
                     .flex()
@@ -580,18 +692,30 @@ impl Workspace {
                         })),
                     ),
             )
-            .child(
-                Input::new(&b.bookmark_title)
-                    .id("bookmark-title")
-                    .cleanable(true),
-            )
-            .child(self.bookmarks(true, cx))
+            .when(!p.bookmarks.is_empty(), |d| {
+                d.child(
+                    div().mt_2().child(
+                        Input::new(&b.bookmark_title)
+                            .id("bookmark-title")
+                            .cleanable(true),
+                    ),
+                )
+            })
+            .child(self.bookmarks(true, cx));
+        frame.child(
+            panel
+                .child(appearance)
+                .child(home)
+                .child(bookmarks)
+                .child(ai),
+        )
     }
 
     fn assistant(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let b = &self.browser;
         let mut panel = div()
             .id("page-assistant")
+            .bg(palette::ink(0xf6f8fc))
             .flex_shrink_0()
             .h_full()
             .w(px(300.))
@@ -605,7 +729,11 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(palette::tr("当前页面"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(palette::tr("当前页面")),
+                    )
                     .child(
                         action("重新读取", ACCENT).on_click(cx.listener(|this, _, _, cx| {
                             this.browser.capture();
@@ -629,6 +757,9 @@ impl Workspace {
                 .child(
                     div()
                         .mt_2()
+                        .p_2()
+                        .rounded_lg()
+                        .bg(palette::surface())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(page.title.clone()),
                 )
@@ -728,6 +859,7 @@ impl Workspace {
         let area = div().flex_1().min_w_0().h_full();
         if let Some(view) = b.tab().view.clone() {
             let clip = b.tab().clip.clone();
+            let rail = self.rail_bounds.clone();
             return area.child(
                 canvas(
                     |_, _, _| (),
@@ -747,7 +879,7 @@ impl Workspace {
                             .into(),
                         };
                         let _ = view.set_bounds(rect);
-                        clip.present(&view, bounds, menu.get(), scale);
+                        clip.present(&view, bounds, rail.get().or(menu.get()), scale);
                     },
                 )
                 .size_full(),
@@ -793,23 +925,13 @@ impl Workspace {
                 .bg(palette::surface())
                 .border_1()
                 .border_color(palette::ink(LINE))
-                .w(px(169.))
+                .w(px(202.))
                 .max_w_full()
                 .hover(|s| {
                     s.bg(palette::ink(TINT))
                         .border_color(palette::ink(0xd5dbff))
                 })
-                .child(
-                    div()
-                        .size(px(32.))
-                        .rounded_lg()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(palette::ink(TINT))
-                        .text_color(palette::ink(ACCENT))
-                        .child(Icon::new(IconName::Globe).size(px(17.))),
-                )
+                .child(site_mark(&host))
                 .child(
                     div()
                         .min_w_0()
@@ -847,18 +969,18 @@ impl Workspace {
                 div()
                     .flex_shrink_0()
                     .w_full()
-                    .max_w(px(532.))
+                    .max_w(px(660.))
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .mt_5()
+                    .mt_2()
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_between()
                             .overflow_hidden()
-                            .bg(palette::ink(0xf1f5fc))
+                            .bg(palette::ink(0xeaf0fc))
                             .rounded_xl()
                             .child(
                                 div()
@@ -885,8 +1007,8 @@ impl Workspace {
                             .child(
                                 img(self.harbor.clone())
                                     .min_w_0()
-                                    .w(px(390.))
-                                    .h(px(80.))
+                                    .flex_1()
+                                    .h(px(104.))
                                     .rounded_r_xl()
                                     .object_fit(ObjectFit::Cover),
                             ),
@@ -989,9 +1111,10 @@ impl Workspace {
                                 )
                             }),
                     )
-                    .when(show_bookmarks && !b.prefs.sidebar_bookmarks, |d| {
-                        d.child(self.bookmarks(false, cx))
-                    })
+                    .when(
+                        show_bookmarks && !b.prefs.sidebar_bookmarks && b.panel == Panel::None,
+                        |d| d.child(self.bookmarks(false, cx)),
+                    )
                     .when(b.panel != Panel::Assistant && !b.status.is_empty(), |d| {
                         d.child(
                             div()

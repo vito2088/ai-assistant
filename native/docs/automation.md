@@ -94,7 +94,7 @@ with Assistant() as app:
 | `snooze_reminder` | 传已到期的提醒 `id`，可选参数 `minutes` 支持 5、15、30，省略时从当前时间起延后 5 分钟。例如 `{"op":"snooze_reminder","id":1,"minutes":15}`，返回完整列表。暂停中或未到期的提醒不可延后。 |
 | `set_reminder_paused` | 传 `id` 和布尔值 `paused` 暂停或继续，返回提醒列表。列表提供 `paused` 和 `remaining_seconds`，暂停时 `at` 为 null。拒绝已到期和重复操作。 |
 | `add_reminder` / `list_reminders` | 传入 `text` 和 `minutes` 添加提醒，查询时无需参数 |
-| `navigation` | 返回当前主栏目 `active`、当前页 `page` 和有序 `groups`。每组的 `pages` 列出可用子页，`visible` 表示是否在侧栏展示。隐藏只影响显示 |
+| `navigation` | 返回当前主栏目 `active`、当前页 `page` 和有序 `groups`。每组的 `pages` 列出可用子页，`visible` 表示是否在侧栏展示。隐藏只影响显示。opened 数组提供 group、count 和 expanded。折叠时 expanded 表示右侧菜单可见，调用 set_open_group 指定 group 可显示菜单，传 null 关闭，未知分组会被拒绝。 |
 | `set_open_group` | 传入 `navigation.opened` 中的 `group` 展开该组，传入 null 收起。查询只返回分组、数量和展开状态 |
 | `set_file_places` | 在文件页传入布尔值 `visible` 切换快速访问，结果见 `navigation.file_places` |
 | `pin_application` | 传入 `group` 和布尔值 `pinned` 修改快捷应用，结果见 `navigation.groups` 的 `pinned` 字段 |
@@ -112,7 +112,8 @@ with Assistant() as app:
 | `project_change_page` | 在分支弹窗中传 `page`，从 1 开始，每页 6 条，0 返回分支列表。`project_branches.status` 提供 `change_count`、`change_pages`、`change_page`，文件名与路径仅在界面显示。未跟踪目录展开到文件。 |
 | `filter_project_branches` / `project_branch_page` | 用 `text` 按名称忽略大小写搜索，传空串恢复。用 `page` 跳转至从 1 开始的页码，每页 6 行。筛选和翻页会清除选择。 |
 | `select_project_branch` / `close_project_branches` | 按结果中的完整 `reference` 预选分支，拒绝 `disabled` 或不在当前筛选中的分支。关闭弹窗无需参数。最终切换或创建跟踪分支需用户在界面确认。 |
-| `refresh_project_branch` | 按项目 `id` 异步读取当前 Git 分支，使用 `list_projects` 查看结果 |
+| `refresh_project_branch` | 对应项目行的「刷新分支」，按项目 `id` 异步读取当前 Git 分支，使用 `list_projects` 查看结果 |
+| `refresh_project_status` | 对应项目页工具栏的「刷新状态」。仅刷新当前列表中符合筛选条件的项目，跳过正在读取的项目，返回排队数量 `queued`。两种刷新均只读取本机 Git 状态，不拉取远端 |
 | `add_project` | `path` 为已存在的本地文件夹绝对路径。添加成功返回 `id`，拒绝重复路径 |
 | `favorite_project` / `unlink_project` | 按 `id` 设置 `favorite` 或移出列表。后者只删除快捷入口。打开系统文件夹由用户在界面点击 |
 | `list_todos` / `list_notes` | 返回全部对应记录。界面搜索不影响此结果 |
@@ -552,6 +553,8 @@ with Assistant() as app:
 新建时 name 可省略。仅允许当前目录中的单个合法名称，拒绝同名条目。file_names_state 的 mode 为 create_file 或 create_folder。创建成功后选中新项目，只有搜索条件会隐藏新项目时才清空搜索。回收预览只接受当前目录已列出的直接子项，file_selection 的 confirming 表示正在等待确认。取消保留选择。脚本无法提交创建或回收。测试见 [file_dialogs.py](../tests/file_dialogs.py)。
 
 ### 图片预览
+
+滚轮围绕指针缩放，按住左键拖动查看。调用 `{"op":"edit_photo","action":"right"}` 顺时针旋转 90°，也可用 left、mirror、mono、lighter、darker、reset 左转、水平镜像、转黑白、提亮、调暗或还原。轮询 `photo_preview_state` 至 loading 为 false，edited 表示已应用编辑。切图或关闭会丢弃未保存的修改。仅界面可在原目录保存完整分辨率的 PNG 副本，自动编号，不覆盖已有文件。缩放和平移不影响导出。
 
 在文件列表中双击 PNG、JPEG 或 WebP，或调用 `preview_photo(name="01.png")`。只接受当前页可见的文件名，预览不设文件大小或像素数上限，实际可打开的尺寸受解码器、内存和显卡约束。按左右方向键或调用 `move_photo(next=True)`、`move_photo(next=False)` 在本页筛选后的图片之间切换。到达首尾时停止。损坏的图片可以跳过。
 

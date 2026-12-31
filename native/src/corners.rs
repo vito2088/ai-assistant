@@ -11,8 +11,9 @@ use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const INSET: f32 = 16.;
-pub const BUTTON_WIDTH: f32 = 34.;
-pub const TITLE_HEIGHT: f32 = 55.;
+pub const BUTTON_WIDTH: f32 = 46.;
+pub const CAPTION_END_PADDING: f32 = 8.;
+pub const TITLE_HEIGHT: f32 = 44.;
 
 // WM_NCHITTEST supplies screen coordinates. GPUI's last hover target can
 // still be the draggable parent when the user presses a caption button.
@@ -37,7 +38,7 @@ pub fn caption_hit(hwnd: HWND, position: isize, framed: bool) -> Option<isize> {
         let right = bounds.right - px(inset);
         if point.x >= right { return None; }
         for (index, hit) in [HTCLOSE, HTMAXBUTTON, HTMINBUTTON].into_iter().enumerate() {
-            if point.x >= right - px(BUTTON_WIDTH * (index + 1) as f32) {
+            if point.x >= right - px(CAPTION_END_PADDING + BUTTON_WIDTH * (index + 1) as f32) {
                 return Some(hit as isize);
             }
         }
@@ -48,6 +49,10 @@ pub fn caption_hit(hwnd: HWND, position: isize, framed: bool) -> Option<isize> {
 // The transparent shadow lies inside the client area. Keep resizing available
 // at the visible edges, including across monitors with different scales.
 pub fn resize_hit(hwnd: HWND, position: isize) -> Option<isize> {
+    resize_hit_at(hwnd, position, INSET + 2.)
+}
+
+pub fn resize_hit_at(hwnd: HWND, position: isize, margin: f32) -> Option<isize> {
     let mut p = POINT {
         x: position as i16 as i32,
         y: (position >> 16) as i16 as i32,
@@ -63,7 +68,7 @@ pub fn resize_hit(hwnd: HWND, position: isize) -> Option<isize> {
         }
         let dpi =
             windows::Win32::UI::HiDpi::GetDpiForWindow(windows::Win32::Foundation::HWND(hwnd));
-        let edge = ((INSET + 2.) * dpi as f32 / 96.).round() as i32;
+        let edge = (margin * dpi as f32 / 96.).round() as i32;
         let hit = match (
             p.x < edge,
             p.x >= rect.right - edge,

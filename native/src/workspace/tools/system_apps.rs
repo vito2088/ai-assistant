@@ -345,7 +345,8 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .gap_2()
-            .child(detail_bar().child(self.apps_header(true, cx).flex_1().min_w_0()))
+            .child(self.apps_header(true, cx))
+            .px_2()
             .child(
                 div()
                     .flex()

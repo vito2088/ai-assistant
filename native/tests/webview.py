@@ -1,4 +1,6 @@
 """Windows integration test. Uses only a loopback web fixture and a fake model."""
+import ctypes
+from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -54,10 +56,35 @@ def wait_for(query, timeout=15):
     raise TimeoutError("WebView2 did not become ready")
 
 
+def submit_address(app, url):
+    """Exercise the focused input and its blink timer on first WebView creation."""
+    app.browser("address_suggestions", open=True)
+    # Wait for the focused input to render before posting native character events.
+    app.call("screenshot")
+    user = ctypes.windll.user32
+    windows = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def collect(hwnd, _):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == app.process.pid and user.IsWindowVisible(hwnd):
+            windows.append(hwnd)
+        return True
+
+    user.EnumWindows(collect, 0)
+    hwnd, = windows
+    for char in url:
+        user.PostMessageW(hwnd, 0x102, ord(char), 1)  # WM_CHAR
+    time.sleep(0.4)
+    user.PostMessageW(hwnd, 0x100, 13, 0x001C0001)  # Enter down
+    user.PostMessageW(hwnd, 0x101, 13, 0xC01C0001)  # Enter up
+
+
 def scripted_browser():
     with Assistant() as app:
         app.call("navigate", page="browser")
-        app.browser("open", address="http://127.0.0.1:18827/")
+        submit_address(app, "http://127.0.0.1:18827/")
         def loaded():
             tab = app.browser("tabs")["tabs"][0]
             return not tab["loading"] and tab["title"] == "Native Demo"

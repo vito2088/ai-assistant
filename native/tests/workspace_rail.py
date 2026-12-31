@@ -54,6 +54,13 @@ def main():
         assert temp not in str(nav)
         assert {"group": "workbench", "count": 2, "expanded": True} in nav["opened"]
         print("projects", app.call("screenshot"))
+        app.call("set_sidebar", collapsed=True)
+        assert not any(g["expanded"] for g in app.call("navigation")["opened"])
+        nav = app.call("set_open_group", group="workbench")
+        assert {"group": "workbench", "count": 2, "expanded": True} in nav["opened"]
+        assert app.call("state")["sidebar_collapsed"]
+        time.sleep(.25)
+        print("collapsed", app.call("screenshot"))
         app.call("close_file_tab", id=tabs[0])
         app.call("navigate", page="browser")
         app.browser("new_tab")

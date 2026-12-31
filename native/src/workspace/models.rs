@@ -251,6 +251,10 @@ impl Models {
         }
     }
 
+    pub(super) fn editing(&self) -> bool {
+        self.editor.is_some()
+    }
+
     pub(super) fn choices(&self) -> Vec<(String, String)> {
         self.env
             .iter()
@@ -504,9 +508,9 @@ impl Workspace {
             }
             input
         };
-        let label = field("配置名称", profile.map(|p| &p.label));
+        let label = field("例如：日常对话", profile.map(|p| &p.label));
         let root = field("https://服务地址/v1", profile.map(|p| &p.root));
-        let model = field("模型 ID", profile.map(|p| &p.model));
+        let model = field("输入 ID 或从下方获取模型列表", profile.map(|p| &p.model));
         let retained = profile.is_some_and(Profile::has_key);
         let key = cx.new(|cx| {
             InputState::new(w, cx)
@@ -517,7 +521,13 @@ impl Workspace {
                     "API 密钥（本机服务可留空）"
                 })
         });
-        let mut watch = Vec::new();
+        let mut watch = vec![
+            cx.subscribe_in(&label, w, |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) && this.models.error.take().is_some() {
+                    cx.notify();
+                }
+            }),
+        ];
         for (field, clear_names, address) in [
             (&root, true, true),
             (&key, true, false),
@@ -558,54 +568,248 @@ impl Workspace {
 
     pub(super) fn model_settings(&self, cx: &mut Context<Self>) -> Div {
         let models = &self.models;
+        let panel = div().flex().flex_col().gap_3().text_sm();
+        let title = |text: &'static str| {
+            div()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text)
+        };
+        let hint = |text: &'static str| div().text_xs().text_color(palette::ink(MUTED)).child(text);
+        let error = |d: Div| {
+            d.when_some(models.error.clone(), |d, e| {
+                d.child(div().text_color(palette::ink(RED)).child(e))
+            })
+        };
+        if let Some(edit) = &models.editor {
+            let saved = models
+                .data
+                .profiles
+                .iter()
+                .find(|p| Some(&p.id) == edit.id.as_ref() && p.has_key());
+            let changed = saved
+                .is_some_and(|p| p.root != edit.root.read(cx).value().trim().trim_end_matches('/'));
+            let field = |label: &'static str, input: &Entity<InputState>, id: &'static str| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .min_w_0()
+                    .child(label)
+                    .child(Input::new(input).id(id))
+            };
+            let address_hint = "填写兼容 Chat Completions 的基础地址，例如 http://localhost:11434/v1。远程服务须使用 HTTPS。";
+            let header = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    title(if edit.id.is_some() {
+                        "编辑模型"
+                    } else {
+                        "添加模型"
+                    })
+                    .flex_1()
+                    .min_w(px(85.)),
+                )
+                .child(
+                    action("取消", MUTED).on_click(cx.listener(|this, _, _, cx| {
+                        this.models.editor = None;
+                        this.models.error = None;
+                        cx.notify();
+                    })),
+                )
+                .child(primary("保存配置").on_click(cx.listener(|this, _, _, cx| {
+                    this.models.error = this
+                        .models
+                        .save(&this.store, cx)
+                        .err()
+                        .map(|e| e.to_string());
+                    cx.notify();
+                })));
+            return error(panel.child(header))
+                .child(field("配置名称", &edit.label, "model-label"))
+                .child(field("服务地址", &edit.root, "model-root"))
+                .child(hint(address_hint))
+                .child(field("API 密钥", &edit.key, "model-key"))
+                .child(hint(if self.store.is_temporary() {
+                    "临时实例关闭后，配置和密钥都会清除。"
+                } else {
+                    "密钥由当前 Windows 账户加密保护。"
+                }))
+                .when(changed, |d| {
+                    d.child(hint("服务地址已更改，请重新输入密钥或清除原密钥。"))
+                })
+                .when(saved.is_some(), |d| {
+                    d.child(
+                        component::checkbox::Checkbox::new("forget-model-key")
+                            .checked(edit.clear_key)
+                            .label("清除已保存的密钥")
+                            .on_change(cx.listener(|this, clear: &bool, _, cx| {
+                                if let Some(edit) = &mut this.models.editor {
+                                    this.models.error = None;
+                                    edit.clear_key = *clear;
+                                    edit.check.invalidate(true);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                })
+                .child(field("模型 ID", &edit.model, "model-name"))
+                .child(
+                    self.model_checks(edit, cx)
+                        .p_2()
+                        .rounded_lg()
+                        .bg(palette::ink(0xf6f8fc)),
+                );
+        }
         let selected = models.selected();
         let choices = models.choices();
-        let idle = models.editor.is_none() && !models.load_failed;
-        div().flex().flex_col().gap_2().text_sm()
-            .child(div().flex().items_center().justify_between()
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_base().child("AI 模型"))
-                .when(idle,|d|d.child(action("＋ 添加模型",ACCENT).on_click(cx.listener(|this,_,w,cx|this.edit_shared_model(None,w,cx))))))
-            .child(div().text_xs().text_color(palette::ink(MUTED)).child("AI 对话和桌面宠物共用当前模型。切换后，下一次发送会将当前会话上下文交给所选服务。"))
-            .when(choices.is_empty() && idle,|d|d.child(div().py_2().text_color(palette::ink(MUTED)).child(palette::tr("还没有模型，点击「添加模型」开始配置。"))))
-            .children(choices.into_iter().enumerate().map(|(i,(id,name))|{
-                let active=selected.as_ref()==Some(&id);
-                let deleting=models.deleting.as_ref()==Some(&id);
-                let use_id=id.clone();
-                let edit_id=id.clone();
-                let delete_id=id.clone();
-                div().id(("model-item",i)).flex().items_center().gap_1().px_2().py_1().rounded_lg()
-                    .bg(palette::ink(if active{TINT}else{0xf6f8fc}))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .when(active,|d|d.child(div().text_xs().px_2().text_color(palette::ink(ACCENT)).child(palette::tr("当前"))))
-                    .when(!active && idle && !deleting,|d|d.child(action("使用",ACCENT).on_click(cx.listener(move|this,_,_,cx|{
-                        this.models.error=this.models.select(&use_id,&this.store).err().map(|e|e.to_string());cx.notify();
-                    }))))
-                    .when(id!=ENV && idle && !deleting,|d|d.child(action("编辑模型",ACCENT).on_click(cx.listener(move|this,_,w,cx|this.edit_shared_model(Some(&edit_id),w,cx))))
-                      .child(action("删除",MUTED).on_click(cx.listener(move|this,_,_,cx|{this.models.deleting=Some(delete_id.clone());cx.notify();}))))
-                    .when(deleting,|d|d.child(action("取消",MUTED).on_click(cx.listener(|this,_,_,cx|{this.models.deleting=None;cx.notify();})))
-                      .child(action("确认删除配置和密钥",RED).on_click(cx.listener(move|this,_,_,cx|{
-                          this.models.error=this.models.delete(&id,&this.store).err().map(|e|e.to_string());cx.notify();
-                      }))))
-            }))
-            .when_some(models.editor.as_ref(),|d,edit|{
-                let has_key=models.data.profiles.iter().any(|p|Some(&p.id)==edit.id.as_ref() && p.has_key());
-                d.child(div().flex().flex_col().gap_2().p_3().border_1().border_color(palette::ink(LINE)).rounded_lg()
-                  .child(div().flex().gap_2()
-                      .child(div().flex_1().min_w_0().child(Input::new(&edit.label).id("model-label")))
-                      .child(div().flex_1().min_w_0().child(Input::new(&edit.model).id("model-name"))))
-                  .child(Input::new(&edit.root).id("model-root"))
-                  .child(div().text_xs().text_color(palette::ink(MUTED)).child("兼容 Chat Completions。使用 HTTPS 或本地 HTTP，例如 http://localhost:11434/v1。"))
-                  .child(Input::new(&edit.key).id("model-key"))
-                  .when(has_key,|d|d.child(component::checkbox::Checkbox::new("forget-model-key").checked(edit.clear_key).label("清除已保存的密钥")
-                    .on_change(cx.listener(|this,clear:&bool,_,cx|{if let Some(edit)=&mut this.models.editor{edit.clear_key=*clear;edit.check.invalidate(true);}cx.notify();}))))
-                  .child(self.model_checks(edit,cx))
-                  .child(div().text_xs().text_color(palette::ink(MUTED)).child(if self.store.is_temporary(){"临时实例关闭后，模型和密钥都会清除。"}else{"密钥由当前 Windows 账户加密保护。更换地址后需重新填写或清除密钥。"}))
-                  .child(div().flex().items_center().justify_end().gap_2()
-                    .child(action("取消",MUTED).on_click(cx.listener(|this,_,_,cx|{this.models.editor=None;this.models.error=None;cx.notify();})))
-                    .child(primary("保存配置").on_click(cx.listener(|this,_,_,cx|{
-                        this.models.error=this.models.save(&this.store,cx).err().map(|e|e.to_string());cx.notify();
-                    })))))
-            })
-            .when_some(models.error.clone(), |d,e|d.child(div().text_sm().text_color(palette::ink(RED)).child(e)))
+        let idle = !models.load_failed;
+        let add = || {
+            primary("＋ 添加模型")
+                .on_click(cx.listener(|this, _, w, cx| this.edit_shared_model(None, w, cx)))
+        };
+        error(
+            panel
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(title("模型配置"))
+                        .when(idle && !choices.is_empty(), |d| d.child(add())),
+                )
+                .child(hint(
+                    "AI 对话和桌面宠物共用当前模型。切换后，下次发送时会将会话上下文交给新服务。",
+                ))
+                .when(choices.is_empty() && idle, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .py_6()
+                            .gap_3()
+                            .rounded_lg()
+                            .bg(palette::ink(0xf6f8fc))
+                            .child(title("连接第一个模型"))
+                            .child(hint("准备好服务地址和模型 ID。本机服务可留空密钥。"))
+                            .child(add()),
+                    )
+                })
+                .when(!choices.is_empty() && selected.is_none(), |d| {
+                    d.child(hint("尚未选择模型，点击「使用」启用一项配置。"))
+                })
+                .children(choices.into_iter().enumerate().map(|(i, (id, name))| {
+                    let active = selected.as_ref() == Some(&id);
+                    let deleting = models.deleting.as_ref() == Some(&id);
+                    let use_id = id.clone();
+                    let edit_id = id.clone();
+                    let delete_id = id.clone();
+                    let detail = models
+                        .data
+                        .profiles
+                        .iter()
+                        .find(|p| p.id == id)
+                        .map(|p| format!("{}  ·  {}", p.model, p.root));
+                    div()
+                        .id(("model-item", i))
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .p_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(palette::ink(if active { ACCENT } else { LINE }))
+                        .bg(if active {
+                            palette::ink(TINT)
+                        } else {
+                            palette::surface()
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(160.))
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(palette::ink(MUTED))
+                                        .truncate()
+                                        .child(
+                                            detail
+                                                .unwrap_or_else(|| "由环境变量提供 · 只读".into()),
+                                        ),
+                                ),
+                        )
+                        .when(active, |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .px_2()
+                                    .text_color(palette::ink(ACCENT))
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(Icon::new(Glyph::CircleCheck).size(px(15.)))
+                                    .child(palette::tr("当前")),
+                            )
+                        })
+                        .when(!active && idle && !deleting, |d| {
+                            d.child(action("使用", ACCENT).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.models.error = this
+                                        .models
+                                        .select(&use_id, &this.store)
+                                        .err()
+                                        .map(|e| e.to_string());
+                                    cx.notify();
+                                },
+                            )))
+                        })
+                        .when(id != ENV && idle && !deleting, |d| {
+                            d.child(action("编辑模型", ACCENT).on_click(cx.listener(
+                                move |this, _, w, cx| this.edit_shared_model(Some(&edit_id), w, cx),
+                            )))
+                            .child(action("删除", MUTED).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.models.deleting = Some(delete_id.clone());
+                                    cx.notify();
+                                },
+                            )))
+                        })
+                        .when(deleting, |d| {
+                            d.child(action("取消", MUTED).on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.models.deleting = None;
+                                    cx.notify();
+                                },
+                            )))
+                            .child(
+                                action("确认删除配置和密钥", RED).on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.models.error = this
+                                            .models
+                                            .delete(&id, &this.store)
+                                            .err()
+                                            .map(|e| e.to_string());
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        })
+                })),
+        )
     }
 }

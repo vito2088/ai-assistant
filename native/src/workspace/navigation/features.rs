@@ -73,6 +73,54 @@ impl OrderItem {
                 self.place(target, this, w, cx)
             }))
     }
+    pub(super) fn controls(self, shown: bool, cx: &Context<Workspace>) -> Div {
+        let shift = |label, icon, target: Option<usize>| {
+            div().size(px(29.)).when_some(target, |d, index| {
+                d.child(
+                    icon_button(label, icon, MUTED)
+                        .on_click(cx.listener(move |ws, _, w, cx| self.place(index, ws, w, cx))),
+                )
+            })
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .child(shift("上移", Glyph::ChevronUp, self.index.checked_sub(1)))
+            .child(shift(
+                "下移",
+                Glyph::ChevronDown,
+                (self.index + 1 < self.count).then_some(self.index + 1),
+            ))
+            .child(
+                div().ml_3().child(
+                    settings::toggle(if shown { "隐藏" } else { "显示" }, shown)
+                        .aria_label(format!(
+                            "{}{}",
+                            if shown { "隐藏" } else { "显示" },
+                            self.label
+                        ))
+                        .on_click(cx.listener(move |ws, _, w, cx| {
+                            let visible = Some(!shown);
+                            let cmd = if self.parent.is_some() {
+                                Command::ConfigureFeature {
+                                    feature: self.id.into(),
+                                    visible,
+                                    position: None,
+                                }
+                            } else {
+                                Command::ConfigureGroup {
+                                    group: self.id.into(),
+                                    visible,
+                                    position: None,
+                                }
+                            };
+                            ws.invoke(cmd, w, cx)
+                        })),
+                ),
+            )
+    }
     pub(super) fn row(self, cx: &Context<Workspace>) -> Stateful<Div> {
         div()
             .id(self.id)
@@ -280,47 +328,27 @@ impl Workspace {
             .enumerate()
             .map(|(i, (id, title))| {
                 let shown = self.layout.feature(id);
-                let button = |label, visible, position| {
-                    action(label, if shown { ACCENT } else { MUTED }).on_click(cx.listener(
-                        move |this, _, w, cx| {
-                            this.invoke(
-                                Command::ConfigureFeature {
-                                    feature: id.into(),
-                                    visible,
-                                    position,
-                                },
-                                w,
-                                cx,
-                            )
-                        },
-                    ))
+                let item = OrderItem {
+                    parent: owner(id),
+                    id,
+                    label: title,
+                    index: i,
+                    count,
                 };
-                div().pl_5().child(
-                    OrderItem {
-                        parent: owner(id),
-                        id,
-                        label: title,
-                        index: i,
-                        count,
-                    }
-                    .row(cx)
-                    .gap_2()
-                    .text_sm()
-                    .child(
-                        div()
-                            .w(px(112.))
-                            .text_color(palette::ink(if shown { INK } else { MUTED }))
-                            .child(palette::tr(title)),
-                    )
-                    .child(button(
-                        if shown { "隐藏" } else { "显示" },
-                        Some(!shown),
-                        None,
-                    ))
-                    .when(i > 0, |d| d.child(button("上移", None, Some(i - 1))))
-                    .when(i + 1 < count, |d| {
-                        d.child(button("下移", None, Some(i + 1)))
-                    }),
+                div().pl_8().pr_3().bg(palette::ink(0xf6f8fc)).child(
+                    item.row(cx)
+                        .test_support()
+                        .h(px(42.))
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(palette::ink(if shown { INK } else { MUTED }))
+                                .child(palette::tr(title)),
+                        )
+                        .child(item.controls(shown, cx)),
                 )
             })
             .collect()

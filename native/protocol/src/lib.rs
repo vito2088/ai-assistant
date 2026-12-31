@@ -194,6 +194,7 @@ pub enum Command {
     MovePhoto { next: bool },
     /// Zero fits the panel. Otherwise 25 through 400 percent.
     SetPhotoZoom { percent: u32 },
+    EditPhoto { action: String },
     PhotoPreviewState {},
     ClosePhotoPreview {},
     PreviewOffice {
@@ -892,6 +893,7 @@ mod tests {
             "preview_photo",
             "move_photo",
             "set_photo_zoom",
+            "edit_photo",
             "photo_preview_state",
             "close_photo_preview",
             "preview_office",

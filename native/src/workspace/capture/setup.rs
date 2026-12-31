@@ -4,6 +4,8 @@ use anyhow::{Result, ensure};
 pub(super) fn selected_display(displays: &[capture::DisplayInfo], saved: usize) -> Option<usize> {
     if displays.iter().any(|d| d.id == saved) {
         Some(saved)
+    } else if saved == 0 {
+        displays.first().map(|d| d.id)
     } else if let [one] = displays {
         Some(one.id)
     } else {
@@ -75,7 +77,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_3()
-            .p_4()
+            .p_3()
             .rounded_xl()
             .border_1()
             .border_color(palette::ink(LINE))
@@ -174,7 +176,13 @@ impl Workspace {
                         .items_center()
                         .flex_wrap()
                         .gap_2()
-                        .child(div().w(px(110.)).text_sm().child(palette::tr(label)))
+                        .child(
+                            div()
+                                .w(px(124.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_sm()
+                                .child(palette::tr(label)),
+                        )
                         .children(values.iter().map(|&v| {
                             let text = if delay {
                                 if v == 0 {
@@ -206,7 +214,13 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .flex_wrap()
-                    .child(div().w(px(110.)).text_sm().child(palette::tr("鼠标指针")))
+                    .child(
+                        div()
+                            .w(px(124.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_sm()
+                            .child(palette::tr("鼠标指针")),
+                    )
                     .children([(true, "显示"), (false, "隐藏")].map(|(cursor, label)| {
                         option(
                             ("cursor", cursor as usize),
@@ -225,7 +239,13 @@ impl Workspace {
                 .gap_2()
                 .items_center()
                 .flex_wrap()
-                .child(div().w(px(110.)).text_sm().child(palette::tr("小助手窗口")))
+                .child(
+                    div()
+                        .w(px(124.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_sm()
+                        .child(palette::tr("小助手窗口")),
+                )
                 .children(
                     [(false, "保持显示"), (true, "捕获时隐藏")].map(|(hide, label)| {
                         option(
@@ -243,8 +263,10 @@ impl Workspace {
             div()
                 .flex()
                 .gap_3()
-                .pt_3()
-                .border_t_1()
+                .p_3()
+                .rounded_lg()
+                .bg(palette::ink(0xf5f7fc))
+                .border_1()
                 .border_color(palette::ink(LINE))
                 .flex_col()
                 .child(self.capture_keys(record, cx))
@@ -256,7 +278,8 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_1()
+                .px_2()
                 .child(
                     crate::workspace::tools::detail_bar()
                         .child(
@@ -372,6 +395,7 @@ mod tests {
             height: 600,
         };
         assert_eq!(selected_display(&[], 1), None);
+        assert_eq!(selected_display(&[monitor(3), monitor(7)], 0), Some(3));
         assert_eq!(selected_display(&[monitor(0)], 1), Some(0));
         assert_eq!(selected_display(&[monitor(2), monitor(3)], 1), None);
         assert_eq!(selected_display(&[monitor(2), monitor(3)], 3), Some(3));

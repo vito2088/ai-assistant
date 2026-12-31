@@ -15,15 +15,15 @@ fn card() -> Div {
         .flex_col()
         .flex_shrink_0()
         .gap_3()
-        .px_4()
-        .py_3()
+        .px_5()
+        .py_4()
         .rounded_xl()
         .border_1()
         .border_color(palette::ink(LINE))
         .bg(palette::surface())
 }
 
-fn heading(icon: Glyph, label: &'static str) -> Div {
+pub(super) fn heading(icon: Glyph, label: &'static str) -> Div {
     div()
         .flex()
         .items_center()
@@ -51,11 +51,14 @@ pub(super) fn row(label: &'static str) -> Div {
         .items_center()
         .justify_between()
         .gap_2()
-        .min_h(px(32.))
+        .min_h(px(38.))
         .child(palette::tr(label))
 }
 
-pub(super) fn toggle(label: &'static str, on: bool) -> impl StatefulInteractiveElement + IntoElement + Styled {
+pub(super) fn toggle(
+    label: &'static str,
+    on: bool,
+) -> impl StatefulInteractiveElement + IntoElement + Styled {
     div()
         .id(label)
         .role(Role::Button)
@@ -127,7 +130,8 @@ impl Workspace {
             .id("settings-tabs")
             .flex()
             .flex_shrink_0()
-            .h(px(42.))
+            .h(px(52.))
+            .items_center()
             .px_4()
             .gap_1()
             .border_b_1()
@@ -151,17 +155,17 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .flex_shrink_0()
-                        .h_full()
+                        .h(px(32.))
+                        .rounded_lg()
                         .px_3()
                         .text_sm()
                         .cursor_pointer()
                         .text_color(palette::ink(MUTED))
-                        .hover(|s| s.text_color(palette::ink(ACCENT)))
+                        .hover(|s| s.bg(palette::ink(TINT)).text_color(palette::ink(ACCENT)))
                         .when(selected, |d| {
                             d.text_color(palette::ink(ACCENT))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .border_b_2()
-                                .border_color(palette::ink(ACCENT))
+                                .bg(palette::ink(TINT))
                         })
                         .child(palette::tr(label))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -262,7 +266,16 @@ impl Workspace {
     }
 
     pub(super) fn settings_content(&self, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_col().gap_3().pt_1().pb_4().text_sm();
+        let body = div()
+            .w_full()
+            .max_w(px(880.))
+            .mx_auto()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pt_3()
+            .pb_6()
+            .text_sm();
         match self.settings_tab {
             Tab::General => {
                 let system = card().child(heading(Glyph::AppWindow, "窗口与系统")).child(
@@ -280,16 +293,22 @@ impl Workspace {
                 );
                 #[cfg(windows)]
                 let system = system.child(self.desktop_options(cx));
-                body.child(self.appearance_options(cx))
-                    .child(system)
-                    .child(card().child(self.editor_settings(cx)))
+                body.child(self.appearance_options(cx)).child(system).child(
+                    card()
+                        .child(heading(Glyph::FolderCode, "项目"))
+                        .child(self.editor_settings(cx)),
+                )
             }
             Tab::Sidebar => body.child(card().child(self.layout_settings(cx))),
             Tab::Models => body.child(card().child(self.model_settings(cx))),
             // Buttons use their labels as IDs. Both import panels have “导入预览”.
             Tab::Data => body
                 .child(card().id("data-backups").child(self.backup_options(cx)))
-                .child(card().id("data-preferences").child(self.preference_options(cx)))
+                .child(
+                    card()
+                        .id("data-preferences")
+                        .child(self.preference_options(cx)),
+                )
                 .child(card().id("data-legacy").child(self.legacy_options(cx))),
             Tab::About => body.child(card().child(self.update_options(cx))),
         }
@@ -330,6 +349,23 @@ mod tests {
                 w.click(tab, cx);
                 w.render_frame(cx);
                 assert!(w.try_find(control).is_some(), "{tab}");
+                if tab == "侧栏" {
+                    w.click("expand-document", cx);
+                    w.render_frame(cx);
+                    assert!(w.try_find("todo").is_some());
+                    w.click("expand-document", cx);
+                    w.render_frame(cx);
+                    assert!(w.try_find("todo").is_none());
+                }
+                if tab == "AI 模型" {
+                    w.click("＋ 添加模型", cx);
+                    w.render_frame(cx);
+                    assert!(w.try_find("保存配置").is_some());
+                    assert!(w.try_find("＋ 添加模型").is_none());
+                    w.click("取消", cx);
+                    w.render_frame(cx);
+                    assert!(w.try_find("＋ 添加模型").is_some());
+                }
                 if tab == "数据管理" {
                     for panel in ["data-backups", "data-preferences"] {
                         assert_eq!(w.within(panel).find_all("导入预览").len(), 1);

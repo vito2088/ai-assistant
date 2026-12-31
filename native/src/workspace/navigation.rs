@@ -17,14 +17,23 @@ fn window_buttons(window: &Window) -> Div {
         maximize,
         ("close", "关闭", Close, IconName::WindowClose),
     ];
-    div().flex().h_full().flex_shrink_0().children(
-        buttons.into_iter().map(|(id, label, area, icon)| {
+    div()
+        .flex()
+        .h_full()
+        .ml_2()
+        .flex_shrink_0()
+        .children(buttons.into_iter().map(|(id, label, area, icon)| {
             let (bg, fg) = if id == "close" {
                 (rgb(0xc42b1c), rgb(0xffffff))
             } else {
                 (palette::ink(TINT), palette::ink(ACCENT))
             };
-            // Keep the full Windows caption hit area around the smaller highlight.
+            // Include the trailing space in Close so the screen corner still works.
+            let end = if id == "close" {
+                crate::corners::CAPTION_END_PADDING
+            } else {
+                0.
+            };
             div()
                 .id(id)
                 .group(id)
@@ -32,24 +41,25 @@ fn window_buttons(window: &Window) -> Div {
                 .role(Role::Button)
                 .aria_label(palette::tr(label))
                 .window_control_area(area)
-                .w(px(crate::corners::BUTTON_WIDTH))
+                .w(px(crate::corners::BUTTON_WIDTH + end))
+                .pr(px(end))
                 .h_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(palette::ink(INK))
+                .text_color(palette::ink(NAV_TEXT))
                 .child(
                     div()
-                        .size(px(28.))
-                        .rounded(px(7.))
+                        .w(px(36.))
+                        .h(px(32.))
+                        .rounded(px(8.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .group_hover(id, |s| s.bg(bg).text_color(fg))
                         .child(Icon::new(icon).size(px(16.))),
                 )
-        }),
-    )
+        }))
 }
 
 const NAV: u32 = 0xfafaff;
@@ -278,96 +288,174 @@ impl Layout {
 }
 impl Workspace {
     pub(super) fn layout_settings(&self, cx: &mut Context<Self>) -> Div {
-        div()
+        let metrics = self.metrics.read(cx).visible;
+        let header = div()
             .flex()
-            .flex_col()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap_2()
-            .pb_4()
+            .child(settings::heading(Glyph::PanelLeft, "侧栏显示与顺序"))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(palette::tr("侧栏显示与顺序"))
+                    .gap_2()
+                    .text_sm()
+                    .pr_3()
+                    .child(palette::tr("系统状态"))
                     .child(
-                        action(
-                            if self.metrics.read(cx).visible {
+                        settings::toggle(
+                            if metrics {
                                 "隐藏系统状态"
                             } else {
                                 "显示系统状态"
                             },
-                            ACCENT,
+                            metrics,
                         )
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            let visible = !this.metrics.read(cx).visible;
-                            this.invoke(Command::SetSystemMetrics { visible }, w, cx)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.invoke(Command::SetSystemMetrics { visible: !metrics }, w, cx)
                         })),
                     ),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(header)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(palette::ink(MUTED))
+                    .child("拖动左侧手柄或点击上下箭头排序。展开栏目可单独设置子项。"),
             )
-            .children(
-                self.layout
-                    .groups()
-                    .into_iter()
-                    .take(self.layout.order.len())
-                    .enumerate()
-                    .map(|(i, g)| {
-                        let leaves = self.layout.leaves(g.id);
-                        let n = leaves.iter().filter(|v| self.layout.feature(v.0)).count();
-                        let show = self.layout.visible(g.id) && n == leaves.len();
-                        let button = |label, visible, position| {
-                            let group = g.id;
-                            action(label, ACCENT).on_click(cx.listener(move |this, _, w, cx| {
-                                this.invoke(
-                                    Command::ConfigureGroup {
-                                        group: group.into(),
-                                        visible,
-                                        position,
-                                    },
-                                    w,
-                                    cx,
-                                )
-                            }))
-                        };
-                        let row = features::OrderItem {
-                            parent: None,
-                            id: g.id,
-                            label: g.title,
-                            index: i,
-                            count: self.layout.order.len(),
-                        }
-                        .row(cx)
-                        .gap_3()
-                        .child(
-                            div()
-                                .w(px(132.))
-                                .child(super::appearance::tr(g.title))
-                                .when(leaves.len() > 1, |d| {
-                                    d.child(format!("  {n}/{}", leaves.len()))
-                                }),
-                        )
-                        .child(button(
-                            if show {
-                                "隐藏"
-                            } else if n > 0 {
-                                "全选"
-                            } else {
-                                "显示"
-                            },
-                            Some(!show),
-                            None,
-                        ))
-                        .when(i > 0, |d| d.child(button("上移", None, Some(i - 1))))
-                        .when(i + 1 < self.layout.order.len(), |d| {
-                            d.child(button("下移", None, Some(i + 1)))
-                        });
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(row)
-                            .children(self.feature_rows(g.id, cx))
-                    }),
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .rounded_lg()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(palette::ink(LINE))
+                    .children(
+                        self.layout
+                            .groups()
+                            .into_iter()
+                            .take(self.layout.order.len())
+                            .enumerate()
+                            .map(|(i, g)| {
+                                let leaves = self.layout.leaves(g.id);
+                                let n = leaves.iter().filter(|v| self.layout.feature(v.0)).count();
+                                let shown = self.layout.visible(g.id);
+                                let item = features::OrderItem {
+                                    parent: None,
+                                    id: g.id,
+                                    label: g.title,
+                                    index: i,
+                                    count: self.layout.order.len(),
+                                };
+                                let group = g.id;
+                                let expanded = self.expanded_sidebar_group == Some(group);
+                                let label = div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .size(px(30.))
+                                            .rounded_lg()
+                                            .bg(palette::ink(if shown { TINT } else { 0xf6f8fc }))
+                                            .text_color(palette::ink(if shown {
+                                                ACCENT
+                                            } else {
+                                                MUTED
+                                            }))
+                                            .child(Icon::default().data(g.icon).size(px(17.))),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(palette::ink(if shown {
+                                                INK
+                                            } else {
+                                                MUTED
+                                            }))
+                                            .child(palette::tr(g.title)),
+                                    );
+                                let row = item
+                                    .row(cx)
+                                    .px_3()
+                                    .h(px(52.))
+                                    .gap_2()
+                                    .hover(|s| s.bg(palette::ink(0xf6f8fc)))
+                                    .when(i > 0, |d| {
+                                        d.border_t_1().border_color(palette::ink(LINE))
+                                    })
+                                    .child(if leaves.len() > 1 {
+                                        label
+                                            .id(if group == "document" {
+                                                "expand-document"
+                                            } else {
+                                                "expand-tools"
+                                            })
+                                            .role(Role::Button)
+                                            .test_support()
+                                            .aria_label(g.title)
+                                            .cursor_pointer()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(palette::ink(MUTED))
+                                                    .child(format!("{n}/{}", leaves.len())),
+                                            )
+                                            .child(
+                                                Icon::new(if expanded {
+                                                    Glyph::ChevronDown
+                                                } else {
+                                                    Glyph::ChevronRight
+                                                })
+                                                .size(px(15.))
+                                                .text_color(palette::ink(MUTED)),
+                                            )
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.expanded_sidebar_group =
+                                                    (!expanded).then_some(group);
+                                                cx.notify();
+                                            }))
+                                            .into_any_element()
+                                    } else {
+                                        label.into_any_element()
+                                    })
+                                    .when(n > 0 && n < leaves.len(), |d| {
+                                        d.child(action("全选", ACCENT).on_click(cx.listener(
+                                            move |this, _, w, cx| {
+                                                this.invoke(
+                                                    Command::ConfigureGroup {
+                                                        group: group.into(),
+                                                        visible: Some(true),
+                                                        position: None,
+                                                    },
+                                                    w,
+                                                    cx,
+                                                )
+                                            },
+                                        )))
+                                    })
+                                    .child(item.controls(shown, cx));
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_shrink_0()
+                                    .child(row)
+                                    .when(expanded, |d| d.children(self.feature_rows(group, cx)))
+                            }),
+                    ),
             )
     }
     fn group(&self) -> Group {
@@ -416,8 +504,46 @@ impl Workspace {
         px(if self.collapsed { 56. } else { self.rail })
     }
 
+    pub(super) fn submit_title_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let text = self.title_search.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let matches = |label: &'static str| {
+            label == text || palette::tr(label).eq_ignore_ascii_case(&text)
+        };
+        let target = self.layout.groups().iter().find_map(|group| {
+            let pages = self.layout.pages(group);
+            pages.iter().copied().find(|p| matches(p.title())).or_else(|| {
+                pages.first().copied().filter(|_| matches(group.title))
+            })
+        });
+        let page = target.unwrap_or(Page::Tools);
+        self.invoke(Command::Navigate { page }, w, cx);
+        if self.page != page || self.error.is_some() {
+            return;
+        }
+        if page == Page::Tools {
+            self.utility.apps.leave();
+            self.utility.shortcuts = None;
+            #[cfg(windows)]
+            {
+                self.capture.leave();
+                self.utility.cleanup.leave();
+            }
+            if target.is_none() {
+                self.invoke(Command::Search { text }, w, cx);
+            }
+        }
+        self.title_search.update(cx, |input, cx| input.set_value("", w, cx));
+    }
+
     pub(super) fn title_bar(&self, radius: Pixels, window: &Window, cx: &mut Context<Self>) -> Div {
         let compact = self.collapsed;
+        let width = f32::from(window.viewport_size().width - self.rail_width()) - 32.;
+        let short = width < 720.;
+        let search_width = (width * 0.33).clamp(120., 360.);
+        let left = ((width - search_width) / 2.).min(width - search_width - if short { 290. } else { 350. });
         // Keep the toggle outside the caption hit region.
         div()
             .flex()
@@ -445,7 +571,7 @@ impl Workspace {
                                 .items_center()
                                 .gap_1()
                                 .window_control_area(WindowControlArea::Drag)
-                                .child(img(self.logo.clone()).size(px(38.)))
+                                .child(img(self.logo.clone()).size(px(32.)))
                                 .child(
                                     div()
                                         .text_lg()
@@ -491,7 +617,9 @@ impl Workspace {
                             .items_center()
                             .border_b_1()
                             .border_color(palette::ink(LINE))
-                            .pl_5()
+                            .w(px(left.max(52.)))
+                            .overflow_hidden()
+                            .pl_4()
                             .gap_2()
                             .child(
                                 div()
@@ -500,12 +628,23 @@ impl Workspace {
                                     .gap_2()
                                     .h_full()
                                     .window_control_area(WindowControlArea::Drag)
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_sm()
                                     .text_color(palette::ink(NAV_TEXT))
                                     .child(Icon::default().data(self.group().icon).size(px(16.)))
-                                    .child(super::appearance::tr(self.group().title)),
+                                    .when(left >= 100., |d| d.child(div().truncate().child(palette::tr(self.group().title)))),
                             ),
                     )
+                    .when(width >= 510., |d| d.child(
+                        div().w(px(search_width)).flex_shrink_0().flex().items_center()
+                            .border_b_1().border_color(palette::ink(LINE))
+                            .child(Input::new(&self.title_search)
+                                .id("title-search")
+                                .aria_label(palette::tr("搜索应用或页面"))
+                                .prefix(Icon::new(Glyph::Search).size(px(15.)))
+                                .cleanable(true))
+                    ))
                     .child(
                         div().flex_1().min_w_0().child(
                             component::TitleBar::new()
@@ -536,14 +675,14 @@ impl Workspace {
                                 .when(self.store.is_temporary(), |bar| {
                                     bar.child(
                                         div()
-                                            .mr_4()
+                                            .mr_1()
                                             .rounded_full()
                                             .px_2()
                                             .py(px(2.))
                                             .bg(palette::ink(TINT))
                                             .text_color(palette::ink(ACCENT))
                                             .text_xs()
-                                            .child(palette::tr("临时预览 · 临时数据库")),
+                                            .child(palette::tr(if short { "临时预览" } else { "临时预览 · 临时数据库" })),
                                     )
                                 })
                                 .when(cfg!(windows), |bar| bar.child(window_buttons(window))),

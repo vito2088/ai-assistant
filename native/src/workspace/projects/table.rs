@@ -161,17 +161,41 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(
-                div().w(px(if narrow { 148. } else { 214. })).child(
-                    Input::new(&self.search)
-                        .id("project-search")
-                        .aria_label(palette::tr("搜索电脑、工作区、路径或分支"))
-                        .prefix(Icon::new(IconName::Search).size(px(15.)))
-                        .cleanable(true),
-                ),
+                div()
+                    .min_w_0()
+                    .w(px(if narrow { 148. } else { 214. }))
+                    .child(
+                        Input::new(&self.search)
+                            .id("project-search")
+                            .aria_label(palette::tr("搜索电脑、工作区、路径或分支"))
+                            .prefix(Icon::new(IconName::Search).size(px(15.)))
+                            .cleanable(true),
+                    ),
             )
-            .child(button("刷新状态", REFRESH).on_click(
-                cx.listener(|this, _, w, cx| this.invoke(Command::RefreshProjectStatus {}, w, cx)),
-            ))
+            .child(
+                div()
+                    .id("刷新状态")
+                    .role(Role::Button)
+                    .test_support()
+                    .aria_label("刷新状态")
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .px_2()
+                    .h(px(30.))
+                    .rounded_md()
+                    .bg(palette::ink(TINT))
+                    .text_color(palette::ink(ACCENT))
+                    .cursor_pointer()
+                    .text_sm()
+                    .hover(|d| d.bg(palette::ink(0xdde3ff)))
+                    .child(Icon::default().data(REFRESH).size(px(15.)))
+                    .child(palette::tr(if narrow { "刷新" } else { "刷新状态" }))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.invoke(Command::RefreshProjectStatus {}, w, cx)
+                    })),
+            )
             .child(
                 button("排序与电脑档案", SLIDERS).on_click(cx.listener(|this, _, _, cx| {
                     this.project_options = !this.project_options;
@@ -339,7 +363,7 @@ impl Workspace {
             .child(div().flex_1().child(palette::tr("项目名称")))
             .child(
                 div()
-                    .w(px(if narrow { 100. } else { 142. }))
+                    .w(px(if narrow { 129. } else { 171. }))
                     .child(palette::tr("当前分支")),
             )
             .when(!narrow, |d| {
@@ -470,8 +494,20 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .w(px(if narrow { 100. } else { 142. }))
-                            .child(self.branch_badge(id, false, cx)),
+                            .w(px(if narrow { 129. } else { 171. }))
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(self.branch_badge(id, false, cx)),
+                            )
+                            .child(button("刷新分支", REFRESH).on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    this.invoke(Command::RefreshProjectBranch { id }, w, cx)
+                                },
+                            ))),
                     )
                     .when(!narrow, |d| {
                         d.child(

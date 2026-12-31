@@ -19,7 +19,7 @@
 | [src/webview](../src/webview/) 和 [web-bridge](../packages/web-bridge/) | 内嵌资源、消息来源及文档授权、请求响应和事件 |
 | [src/main.rs](../src/main.rs) | 进程入口、窗口、配置和可选控制通道 |
 | [src/workspace.rs](../src/workspace.rs) | 页面路由、公共布局、事项与笔记视图 |
-| [src/workspace/writing.rs](../src/workspace/writing.rs) | 事项和笔记共用 Markdown 工具栏与 GPUI TextView。列表和全文预览禁用外部图片，预览时保留编辑器状态，不创建 WebView2 子窗口。事项行的日历按钮可通过 `plan_todo` 改到今天、明天、下周一或清除日期。笔记可用 `prepare_todo_from_note` 生成待确认的事项草稿。新事项按正文起始日期自动填写计划日，保留原文，手动选择或清除日期及日程页的日期优先。列表工具栏可撤销最后一次勾选或恢复。事项用 Enter 保存、Shift+Enter 换行。笔记编辑区用 Ctrl+Enter 保存，Ctrl+F 聚焦当前列表搜索，macOS 使用 Command。格式工具和预览位于输入区下方，标签筛选行仅在有标签、分组或子事项等内容时显示。 |
+| [src/workspace/writing.rs](../src/workspace/writing.rs) | 事项和笔记共用 Markdown 工具栏与 GPUI TextView。列表和全文预览禁用外部图片，预览时保留编辑器状态，不创建 WebView2 子窗口。事项行的日历按钮可通过 `plan_todo` 改到今天、明天、下周一或清除日期。笔记可用 `prepare_todo_from_note` 生成待确认的事项草稿。新事项按正文起始日期自动填写计划日，保留原文，手动选择或清除日期及日程页的日期优先。列表工具栏可撤销最后一次勾选或恢复。事项用 Enter 保存、Shift+Enter 换行。笔记编辑区用 Ctrl+Enter 保存，Ctrl+F 聚焦当前列表搜索，macOS 使用 Command。宽屏笔记左侧显示列表，右侧显示编辑器，格式工具和预览位于编辑器顶部。窄屏、批量整理和详情模式使用上下布局，格式工具位于输入区下方。事项的次要操作在悬停行时显示，标签筛选行仅在有标签、分组或子事项等内容时显示。 |
 | [src/workspace/navigation.rs](../src/workspace/navigation.rs) | 自绘标题栏、主导航、二级页签、侧栏偏好、脚本可见的导航清单 |
 | [src/workspace/projects.rs](../src/workspace/projects.rs) 和 [core/src/projects.rs](../core/src/projects.rs) | 本机项目快捷入口、收藏、文件夹选择与本地保存。后台调用 [branch.rs](../core/src/branch.rs) 查询当前分支，按项目 ID 暂存结果，移出列表时清除 |
 | [AI 页](../src/workspace/assistant.rs) 与 [模型设置](../src/workspace/models.rs) | [共享模型与会话接口](assistant-pet.md)，实际请求由后台线程处理，密钥只在本机解密 |
@@ -51,7 +51,7 @@ Windows 版在 [position.rs](../src/position.rs) 中单独管理主窗口位置�
 
 纯逻辑测试 `position::tests` 覆盖负坐标、副屏移位、缩放改变、断屏与越界。手动验证可将普通窗口拖到不同缩放的副屏并关闭，重新打开后检查标题栏和大小，再断开副屏重启检查主屏位置。临时实例拖动后关闭，确认日常实例的位置记录保持不变。
 
-Windows 主窗口使用 GPUI Kit 的 TitleBar 和配套窗口选项绘制标题、当前页面与临时标记。窗口按钮和拖动区域使用平台命中测试。品牌区的侧栏开关与拖动区域分开。主侧栏分为工作区、快捷应用和已打开，「事项与笔记」共用一个侧栏入口。内容区按设置顺序切换两类记录，事项保留最近访问的筛选页和所选日程日期，笔记在顶部显示搜索框。底部的桌宠和设置共用一行图标，悬停可查看名称。新页面在 navigation.rs 的 groups() 登记。[已打开列表](../src/workspace/navigation/opened.rs)按类型汇总各模块的标签与会话，同一时间在侧栏内展开一组，避免浮层遮挡原生浏览器。WebView2 子窗口的物理边界由下方内容区重新计算。
+Windows 主窗口使用 GPUI Kit 的 TitleBar 和配套窗口选项绘制标题、当前页面与临时标记。窗口按钮和拖动区域使用平台命中测试。品牌区的侧栏开关与拖动区域分开。主侧栏分为工作区、快捷应用和已打开，「事项与笔记」共用一个侧栏入口。内容区按设置顺序切换两类记录，事项保留最近访问的筛选页和所选日程日期，笔记在顶部显示搜索框。底部的桌宠和设置共用一行图标，悬停可查看名称。新页面在 navigation.rs 的 groups() 登记。[已打开列表](../src/workspace/navigation/opened.rs)按类型汇总各模块的标签与会话，展开侧栏时在栏内展开一组。折叠时图标角标显示数量，悬停或单击后在右侧弹出列表，移出或选择后关闭。浏览器按菜单范围裁剪原生网页。WebView2 子窗口的物理边界由下方内容区重新计算。
 
 原生版启动时在事务中检查 todos 的字段，仅补充缺失的 due、starred 和 parent_id 列。已有事项默认没有计划日和星标。日期按本地日历存储，与毫秒时间戳分开。旧版 Tauri 的源库不参与迁移。
 

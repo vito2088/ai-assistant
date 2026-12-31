@@ -415,6 +415,7 @@ impl Workspace {
                     .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:storagesense"))),
             );
         let body = div()
+            .px_2()
             .flex_1()
             .min_h_0()
             .flex()
@@ -436,37 +437,45 @@ impl Workspace {
         };
         let body = body
             .when(!s.reviewing, |d| {
-                d.child(div().flex().items_center().gap_1().flex_wrap().children(
-                    s.drives.iter().enumerate().map(|(index, drive)| {
-                        let active = index == s.drive;
-                        div()
-                            .id(("cleanup-drive", index))
-                            .cursor_pointer()
-                            .rounded_md()
-                            .px_3()
-                            .py_1()
-                            .text_sm()
-                            .bg(palette::ink(if active { TINT } else { 0xf6f8fc }))
-                            .text_color(palette::ink(if active { ACCENT } else { MUTED }))
-                            .child(if drive.system {
-                                format!("{} 系统盘", drive.id)
-                            } else {
-                                drive.id.clone()
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let s = &mut this.utility.cleanup;
-                                if !s.removing
-                                    && !s.reviewing
-                                    && index != s.drive
-                                    && index < s.drives.len()
-                                {
-                                    s.reset();
-                                    s.drive = index;
-                                    cx.notify();
-                                }
-                            }))
-                    }),
-                ))
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .p_2()
+                        .rounded_lg()
+                        .bg(palette::ink(0xf5f7fc))
+                        .flex_wrap()
+                        .children(s.drives.iter().enumerate().map(|(index, drive)| {
+                            let active = index == s.drive;
+                            div()
+                                .id(("cleanup-drive", index))
+                                .cursor_pointer()
+                                .rounded_md()
+                                .px_3()
+                                .py_1()
+                                .text_sm()
+                                .bg(palette::ink(if active { TINT } else { 0xf6f8fc }))
+                                .text_color(palette::ink(if active { ACCENT } else { MUTED }))
+                                .child(if drive.system {
+                                    format!("{} 系统盘", drive.id)
+                                } else {
+                                    drive.id.clone()
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let s = &mut this.utility.cleanup;
+                                    if !s.removing
+                                        && !s.reviewing
+                                        && index != s.drive
+                                        && index < s.drives.len()
+                                    {
+                                        s.reset();
+                                        s.drive = index;
+                                        cx.notify();
+                                    }
+                                }))
+                        })),
+                )
             })
             .child(
                 div()

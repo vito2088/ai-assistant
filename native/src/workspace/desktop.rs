@@ -350,7 +350,7 @@ impl Workspace {
                 .is_ok();
             for (key, on) in [("tray", 0), ("hotkeys", 1)] {
                 let enabled = self.store.preference(key).ok().flatten();
-                if enabled.as_deref().map_or(key == "tray", |v| v == "true") {
+                if enabled.as_deref().is_none_or(|v| v == "true") {
                     let result = if on == 0 {
                         self.desktop.tray(true)
                     } else {

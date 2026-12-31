@@ -158,6 +158,7 @@ pub struct Workspace {
     branch_request: u64,
     branches: std::collections::HashMap<i64, Option<assistant_core::branch::Branch>>,
     search: Entity<InputState>,
+    title_search: Entity<InputState>,
     todo: Entity<TextareaState>,
     entry_preview: Option<writing::Preview>,
     due: Entity<DatePickerState>,
@@ -167,6 +168,9 @@ pub struct Workspace {
     subtask: Option<i64>,
     layout: navigation::Layout,
     open_group: Option<String>,
+    rail_menu: Option<String>,
+    rail_dismiss: Option<Task<()>>,
+    rail_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     visited_pages: Vec<Page>,
     show_places: bool,
     #[cfg(windows)]
@@ -179,6 +183,7 @@ pub struct Workspace {
     undo_toggle: Option<(i64, bool)>,
     imported: bool,
     import_busy: bool,
+    expanded_sidebar_group: Option<&'static str>,
     settings_tab: settings::Tab,
     import_mode: Option<bool>,
     import_report: Option<String>,
@@ -190,6 +195,14 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let title_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(palette::tr("搜索应用或页面"))
+        });
+        cx.subscribe_in(&title_search, window, |this, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
+                this.submit_title_search(w, cx);
+            }
+        }).detach();
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(palette::tr("搜索当前列表")));
         let todo = cx.new(|cx| {
@@ -319,6 +332,9 @@ impl Workspace {
             profile_input: cx.new(|cx| InputState::new(window, cx).placeholder("新电脑档案")),
             layout: navigation::Layout::load(&store),
             open_group: None,
+            rail_menu: None,
+            rail_dismiss: None,
+            rail_bounds: Default::default(),
             visited_pages: vec![Page::All],
             show_places: false,
             compact: store.preference("compact").ok().flatten().as_deref() == Some("true"),
@@ -344,6 +360,7 @@ impl Workspace {
             branch_input,
             branch_request: 0,
             search,
+            title_search,
             todo,
             entry_preview: None,
             due,
@@ -358,6 +375,7 @@ impl Workspace {
             undo_toggle: None,
             imported: false,
             import_busy: false,
+            expanded_sidebar_group: None,
             settings_tab: settings::Tab::General,
             import_mode: None,
             import_report: None,
@@ -640,9 +658,11 @@ impl Workspace {
             .w_full()
             .flex()
             .flex_shrink_0()
-            .gap_3()
-            .items_center()
-            .py(px(if self.compact { 2. } else { 9. }))
+            .gap_2()
+            .when(!is_todo, |d| d.flex_col().gap_1())
+            .when(is_todo && self.compact, |d| d.items_center())
+            .when(is_todo && !self.compact, |d| d.items_start())
+            .py(px(if self.compact { 2. } else { 12. }))
             .px_2()
             .when(self.page == Page::All, |d| {
                 d.pl(px(8. + 20. * entry.depth as f32))
@@ -681,7 +701,7 @@ impl Workspace {
                             "标记为已完成"
                         })
                         .cursor_pointer()
-                        .size(px(24.))
+                        .size(px(24.)).flex_shrink_0().when(!self.compact, |d| d.mt(px(2.)))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -702,7 +722,7 @@ impl Workspace {
             })
             .child(
                 div()
-                    .flex_1()
+                    .when(is_todo, |d| d.flex_1())
                     .min_w_0()
                     .flex()
                     .flex_col()
@@ -710,6 +730,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_size(px(15.))
+                            .when(is_todo && !self.compact, |d| d.pt(px(2.)))
                             .line_height(px(24.))
                             .whitespace_normal()
                             .when(done, |d| d.text_color(palette::ink(MUTED)).line_through())
@@ -738,24 +759,14 @@ impl Workspace {
                                 .when(entry.image,|d|d.child(format!("图片 × {}",entry.image_count))))
                         },
                     )
-                    .when(!is_todo || entry.due.is_some(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .items_center()
-                                .when_some(entry.due, |d, date| {
-                                    d.child(planner::due_badge(date, done))
-                                })
-                                .when(!is_todo, |d| {
-                                    d.child(
-                                        div().text_xs().text_color(palette::ink(MUTED)).child(time),
-                                    )
-                                }),
-                        )
+                    .when_some(entry.due, |d, date| {
+                        d.child(div().flex().child(planner::due_badge(date, done)))
                     }),
             )
-            .child(div().flex().items_center().gap_1().flex_shrink_0().when(
+            .child(div().flex().items_center().gap_1().flex_shrink_0()
+                .when(!is_todo, |d| d.child(div().flex_1().min_w_0().truncate().text_xs()
+                    .text_color(palette::ink(MUTED)).child(time)))
+                .when(
                 self.editing.is_none() && !self.details.batch,
                 |d| {
                     if confirming {
@@ -808,7 +819,7 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .opacity(0.68)
+                                .opacity(if is_todo { 0. } else { 0.72 })
                                 .group_hover("entry-actions", |d| d.opacity(1.))
                                 .when(is_todo, |d| d.child(icon_button("快速改期", Glyph::Calendar, MUTED)
                                     .on_click(cx.listener(move |this,_,_,cx| {
@@ -911,7 +922,7 @@ impl Workspace {
                 Page::Starred => "点击事项旁的星标，把重要的事放在这里",
                 Page::Overdue => "没有逾期事项",
                 Page::Open if !self.todos.is_empty() => "事项都完成了",
-                Page::Notes => "在上方写下第一篇笔记",
+                Page::Notes => "写下并保存第一篇笔记",
                 _ => "在上方添加第一条事项",
             }
         };
@@ -920,12 +931,16 @@ impl Workspace {
             .flex_col()
             .flex_1()
             .min_h_0()
+            .border_1().border_color(palette::ink(LINE)).rounded_xl().overflow_hidden()
+            .bg(palette::ink(0xffffff))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .py_2()
+                    .flex_shrink_0()
+                    .px_2().h(px(48.))
+                    .bg(palette::ink(0xf8faff))
                     .border_b_1()
                     .border_color(palette::ink(LINE))
                     .child(
@@ -1005,7 +1020,7 @@ impl Workspace {
                     .track_scroll(&self.details.scroll)
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .px_1().overflow_y_scroll()
                     .when(visible.is_empty(), |d| {
                         d.child(
                             div()
@@ -1033,7 +1048,20 @@ impl Workspace {
             )
     }
 
-    fn composer(&self, cx: &mut Context<Self>) -> Div {
+    fn document_body(&self, split: bool, cx: &mut Context<Self>) -> Div {
+        let body = div().flex().flex_1().min_h_0().mt_3().gap_3();
+        if split {
+            body.child(div().w(relative(0.44)).min_w_0().flex().flex_col().child(self.list(cx)))
+                .child(self.composer(true, cx))
+        } else {
+            body.flex_col()
+                .child(self.composer(false, cx))
+                .children(self.details_panel(cx))
+                .child(self.list(cx))
+        }
+    }
+
+    fn composer(&self, split: bool, cx: &mut Context<Self>) -> Div {
         let label = if self.subtask.is_some() && self.page.kind() == Kind::Todo {
             "添加子项"
         } else if self.editing.is_some() {
@@ -1047,17 +1075,21 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .mt_2()
-            .px_2()
-            .py_2()
+            .gap_2()
+            .p_2()
+            .when(split, |d| d.flex_1().min_w_0())
+            .when(!split, |d| d.flex_shrink_0())
             .rounded_xl()
             .border_1()
             .border_color(palette::ink(LINE))
             .bg(palette::ink(0xf6f8fc))
-            .flex_shrink_0()
+            .when(split, |d| d.child(div().flex().items_center().justify_between().h(px(34.))
+                .child(self.writing_toolbar(cx))
+                .child(div().min_w_0().truncate().text_xs().text_color(palette::ink(MUTED)).pr_2()
+                    .child(if cfg!(target_os = "macos") { "⌘ Enter 保存" } else { "Ctrl + Enter 保存" }))))
             .child(
                 div()
+                    .when(split, |d| d.flex_1().min_h_0())
                     .id(if note { "note-body" } else { "todo-body" })
                     .test_support()
                     .when(note, |d| d.capture_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
@@ -1075,7 +1107,8 @@ impl Workspace {
                             } else {
                                 "事项内容"
                             }))
-                            .h(px(if note { 86. } else { 60. })),
+                            .when(split, |t| t.h_full())
+                            .when(!split, |t| t.h(px(if note { 92. } else { 56. }))),
                     ),
             )
             .child(
@@ -1084,9 +1117,9 @@ impl Workspace {
                     .items_center()
                     .gap_1()
                     .flex_wrap()
-                    .child(self.writing_toolbar(cx))
+                    .when(!split, |d| d.child(self.writing_toolbar(cx)))
                     .child(div().flex_1())
-                    .when(note, |d| d.child(div().text_xs().text_color(palette::ink(MUTED)).mr_2()
+                    .when(note && !split, |d| d.child(div().text_xs().text_color(palette::ink(MUTED)).mr_2()
                         .child(if cfg!(target_os = "macos") { "⌘ Enter 保存" } else { "Ctrl + Enter 保存" })))
                     .when(!note, |d| {
                         d.child(
@@ -1314,6 +1347,7 @@ fn confirmation_button(
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rail_bounds.set(None);
         if self.details.batch && !self.details.selected.is_empty() {
             let visible: std::collections::HashSet<_> =
                 self.visible(cx).into_iter().map(|e| e.id).collect();
@@ -1328,8 +1362,9 @@ impl Render for Workspace {
         let width = window.viewport_size().width - inset * 2.;
         self.rail = (f32::from(width) * 0.172).clamp(176., 216.);
         let narrow = width < px(if self.collapsed { 860. } else { 990. });
-        let show_banner = !self.compact && self.page != Page::Agenda
-            && window.viewport_size().height >= px(750.);
+        let split_notes = self.page == Page::Notes
+            && width >= px(if self.collapsed { 805. } else { 940. })
+            && self.details.active.is_none() && !self.details.manager && !self.details.batch;
         let content = div()
             .flex()
             .size_full()
@@ -1341,9 +1376,10 @@ impl Render for Workspace {
                     spread_radius: px(0.),
                     inset: false,
                 };
+                // Leave room for the blur to fade inside the transparent 16 px inset.
                 d.rounded(radius).shadow(vec![
-                    shadow(0x10182840, 2., 9.),
-                    shadow(0x10182824, 0., 3.),
+                    shadow(0x10182830, 1., 5.5),
+                    shadow(0x10182820, 0., 2.5),
                 ])
             })
             .text_color(palette::ink(INK))
@@ -1428,9 +1464,6 @@ impl Render for Workspace {
                                                                     w.dispatch_action(Box::new(component::input::SelectAll), cx);
                                                                 }
                                                             }))
-                                                            .when(show_banner, |d| {
-                                                                d.child(self.header())
-                                                            })
                                                             .child(self.secondary(cx))
                                                             .when_some(
                                                                 self.subtask.filter(|_| {
@@ -1466,14 +1499,12 @@ impl Render for Workspace {
                                                             .when(self.page == Page::Agenda, |d| {
                                                                 d.child(self.week(cx))
                                                             })
-                                                            .child(self.composer(cx))
-                                                            .children(self.details_panel(cx))
-                                                            .child(self.list(cx))
+                                                            .child(self.document_body(split_notes, cx))
                                                         })
                                                         .when(self.page == Page::Data, |d| {
                                                             d.child(
                                                                 div()
-                                                                    .id(("settings-scroll", self.settings_tab as usize))
+                                                                    .id((if self.settings_tab == settings::Tab::Models && self.models.editing() { "model-form-scroll" } else { "settings-scroll" }, self.settings_tab as usize))
                                                                     .flex_1()
                                                                     .min_h_0()
                                                                     .overflow_y_scroll()
@@ -1492,10 +1523,13 @@ impl Render for Workspace {
                                                             d.child(self.tool_home(width, cx))
                                                         })
                                                         .when(self.page == Page::Reminders, |d| {
-                                                            d.child(self.app_heading(Glyph::AlarmClock, "提醒", cx)).child(self.reminders_view(cx))
+                                                            d.child(self.reminders_view(cx))
                                                         })
                                                         .when(self.page == Page::Calculator, |d| {
-                                                            d.child(self.calculator(cx))
+                                                            let available = f32::from(width) - if self.collapsed { 56. } else { self.rail } - 40.;
+                                                            d.when(window.viewport_size().height >= px(620.), |d| {
+                                                                d.child(self.app_heading(Glyph::Calculator, "计算器", cx))
+                                                            }).child(self.calculator(available < 440., cx))
                                                         })
                                                         .when(self.page == Page::Assistant, |d| {
                                                             d.child(self.assistant_view(narrow,cx))
@@ -1841,6 +1875,30 @@ mod tests {
             w.input("后天安排出差", cx);
             w.click("添加事项", cx);
             assert!(view.read(cx).todos.iter().any(|e| e.body == "后天安排出差" && e.due == Some(manual)));
+        }).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn wide_note_edit_and_cancel(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mut workspace = None;
+        let handle = cx.open_window(size(px(1100.), px(700.)), |w, cx| {
+            let view = cx.new(|cx| Workspace::new(Store::temporary().unwrap(), w, cx));
+            workspace = Some(view.clone());
+            Root::new(view, w, cx)
+        });
+        let view = workspace.unwrap();
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click("笔记", cx);
+            w.click("note-body", cx);
+            w.input("复核合同", cx);
+            w.click("保存笔记", cx);
+            w.click("编辑", cx);
+            assert_eq!(view.read(cx).draft(cx).as_ref(), "复核合同");
+            w.click("取消", cx);
+            assert!(view.read(cx).draft(cx).is_empty());
+            assert_eq!(view.read(cx).notes[0].body, "复核合同");
         }).unwrap();
     }
 

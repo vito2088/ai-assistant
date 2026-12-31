@@ -1,5 +1,15 @@
 // UI messages. Chinese source strings are stable keys; interpolation uses {0}, {1}, …
 export const translations: Record<string, { en: string; es: string }> = {
+  "搜索应用或页面": { en: "Search apps or pages", es: "Buscar aplicaciones o páginas" },
+  "区域截图与标注": { en: "Capture and annotate", es: "Capturar y anotar" },
+  "录制屏幕区域": { en: "Record a region", es: "Grabar una región" },
+  "算式计算与历史记录": { en: "Expressions and history", es: "Cálculos e historial" },
+  "倒计时与定时提醒": { en: "Timers and alarms", es: "Temporizadores y alarmas" },
+  "拾取屏幕颜色": { en: "Sample screen colors", es: "Tomar colores de pantalla" },
+  "自由绘制与导出": { en: "Sketch and export", es: "Dibujar y exportar" },
+  "查找占用空间的文件": { en: "Find large files", es: "Buscar archivos grandes" },
+  "查看容量与清理磁盘": { en: "Storage and cleanup", es: "Espacio y limpieza" },
+  "移动鼠标即可唤醒": { en: "Move mouse to wake", es: "Mover el ratón para activar" },
   "有 {0} 个同名项目": {"en": "{0} name conflicts", "es": "{0} conflictos de nombres"},
   "目标文件夹": {"en": "Destination folder", "es": "Carpeta de destino"},
   "保留两者会为新项目自动改名。替换会覆盖目标文件。": {"en": "Keep both renames incoming items. Replace overwrites destination files.", "es": "Conservar ambos cambia el nombre de los elementos entrantes. Reemplazar sobrescribe los archivos de destino."},

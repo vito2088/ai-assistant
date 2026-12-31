@@ -110,6 +110,7 @@ impl Tab {
 }
 
 enum Event {
+    Create(usize),
     Popup(usize, String),
     Url(usize, String, bool),
     Title(usize, String),
@@ -129,7 +130,6 @@ pub(super) struct Browser {
     tabs: Vec<Tab>,
     active: usize,
     next: usize,
-    web_context: Option<WebContext>,
     prefs: Prefs,
     address: Entity<InputState>,
     start_search: Entity<InputState>,
@@ -223,7 +223,51 @@ impl Browser {
         .detach();
         let (tx, rx) = async_channel::unbounded();
         cx.spawn_in(window, async move |weak, cx| {
+            let mut context = None;
             while let Ok(event) = rx.recv().await {
+                if let Event::Create(id) = event {
+                    // WebView2 pumps Windows messages during setup. Release GPUI's
+                    // App borrow first so cursor timers and other UI tasks can run.
+                    let Ok(Ok(Some((parent, tx)))) = cx.update(|w, cx| {
+                        weak.update(cx, |this, _| {
+                            this.browser.tabs.iter().find(|t| t.id == id)?;
+                            let parent = raw_window_handle::HasWindowHandle::window_handle(w)
+                                .map(|handle| handle.as_raw());
+                            Some((parent, this.browser.tx.clone()))
+                        })
+                    }) else {
+                        continue;
+                    };
+                    let result = parent.map_err(anyhow::Error::from).and_then(|raw| {
+                        // SAFETY: obtained from the live parent on this UI thread
+                        // immediately above, without yielding. Wry takes the handle
+                        // synchronously to create its child window.
+                        let parent = unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) };
+                        Self::create(id, tx, &mut context, &parent)
+                    });
+                    let _ = cx.update(|_, cx| weak.update(cx, |this, cx| {
+                        let b = &mut this.browser;
+                        let Some(tab) = b.tabs.iter_mut().find(|t| t.id == id) else {
+                            return;
+                        };
+                        // The user may have submitted another URL during setup.
+                        match result.and_then(|view| {
+                            view.zoom(f64::from(b.prefs.zoom.unwrap_or(100).clamp(50, 200)) / 100.)?;
+                            view.load_url(&tab.url)?;
+                            Ok(view)
+                        }) {
+                            Ok(view) => tab.view = Some(Rc::new(view)),
+                            Err(e) => {
+                                tab.loading = false;
+                                if b.tab().id == id {
+                                    b.status = format!("无法加载网页 · {e}");
+                                }
+                            }
+                        }
+                        cx.notify();
+                    }));
+                    continue;
+                }
                 if !matches!(
                     cx.update(|w, cx| weak.update(cx, |this, cx| {
                         if this.page == Page::Browser || !matches!(event, Event::Popup(..)) {
@@ -241,7 +285,6 @@ impl Browser {
             tabs: vec![Tab::blank(1)],
             active: 0,
             next: 2,
-            web_context: None,
             prefs,
             address,
             start_search,
@@ -349,18 +392,22 @@ impl Browser {
         cx.notify();
     }
 
-    fn create(&mut self, id: usize, url: &str, w: &Window) -> Result<Rc<WebView>> {
-        let popup = self.tx.clone();
-        let load = self.tx.clone();
-        let title = self.tx.clone();
-        let ctx = self.web_context.get_or_insert_with(|| {
+    fn create(
+        id: usize,
+        tx: async_channel::Sender<Event>,
+        context: &mut Option<WebContext>,
+        w: &raw_window_handle::WindowHandle<'_>,
+    ) -> Result<WebView> {
+        let popup = tx.clone();
+        let load = tx.clone();
+        let title = tx;
+        let ctx = context.get_or_insert_with(|| {
             WebContext::new(
                 dirs::data_local_dir().map(|d| d.join("com.myassistant.native").join("webview")),
             )
         });
         let v = WebViewBuilder::new_with_web_context(ctx)
             .with_initialization_script(include_str!("browser/menu.js"))
-            .with_url(url)
             .with_visible(false)
             .with_focused(false)
             .with_incognito(cfg!(test) || std::env::args_os().any(|a| a == "--temporary"))
@@ -383,8 +430,7 @@ impl Browser {
                 let _ = title.try_send(Event::Title(id, value));
             })
             .build_as_child(w)?;
-        v.zoom(f64::from(self.prefs.zoom.unwrap_or(100).clamp(50, 200)) / 100.)?;
-        Ok(Rc::new(v))
+        Ok(v)
     }
     fn go(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
         let typed = self.address.read(cx).value().to_string();
@@ -411,13 +457,16 @@ impl Browser {
         } else if !allowed(&url) {
             self.status = "无法打开这个地址".into();
         } else {
-            let result = if let Some(v) = self.tab().view.clone() {
-                v.load_url(&url).map(|_| v).map_err(Into::into)
+            let result = if let Some(v) = &self.tab().view {
+                v.load_url(&url).map_err(anyhow::Error::from)
+            } else if self.tab().loading {
+                Ok(())
             } else {
-                self.create(self.tab().id, &url, w)
+                self.tx.try_send(Event::Create(self.tab().id))
+                    .map_err(|_| anyhow::anyhow!("浏览器已关闭"))
             };
             match result {
-                Ok(v) => {
+                Ok(()) => {
                     let tab = &mut self.tabs[self.active];
                     tab.title = Url::parse(&url)
                         .ok()
@@ -426,7 +475,6 @@ impl Browser {
                     tab.url = url.clone();
                     tab.loading = true;
                     tab.typed.clear();
-                    tab.view = Some(v);
                 }
                 Err(e) => self.status = format!("无法加载网页 · {e}"),
             }
@@ -452,7 +500,7 @@ impl Browser {
         if !url.is_empty() {
             self.open(url, w, cx);
         } else {
-            self.address.update(cx, |s, cx| s.focus(w, cx));
+            self.start_search.update(cx, |s, cx| s.focus(w, cx));
         }
     }
     fn add_tab(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {

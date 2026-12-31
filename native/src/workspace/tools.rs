@@ -51,9 +51,9 @@ pub(super) fn detail_bar() -> Div {
         .items_center()
         .gap_2()
         .flex_shrink_0()
-        .rounded_lg()
-        .bg(palette::ink(TINT))
-        .px_3()
+        .border_b_1()
+        .border_color(palette::ink(LINE))
+        .mb_2()
         .py_2()
         .text_sm()
 }
@@ -67,7 +67,7 @@ impl Workspace {
     ) -> Div {
         detail_bar()
             .child(
-                action("返回应用列表", ACCENT).on_click(cx.listener(|this, _, w, cx| {
+                action("返回应用列表", MUTED).on_click(cx.listener(|this, _, w, cx| {
                     this.invoke(Command::Navigate { page: Page::Tools }, w, cx)
                 })),
             )
@@ -79,12 +79,13 @@ impl Workspace {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
+                    .text_base()
                     .child(palette::tr(name)),
             )
     }
 
     fn utility_line(&self, cx: &mut Context<Self>) -> Div {
-        let mut line = detail_bar();
+        let mut line = detail_bar().px_3().rounded_lg().bg(palette::ink(TINT));
         if self.utility.power && self.layout.feature("screenOff") {
             line = line
                 .child(palette::tr("关闭显示器？移动鼠标即可唤醒。"))
@@ -134,7 +135,7 @@ impl Workspace {
                 line = line.child(
                     div()
                         .id(("picked-color", i))
-                        .size(px(22.))
+                        .size(px(30.))
                         .rounded_md()
                         .border_1()
                         .border_color(palette::ink(LINE))
@@ -327,7 +328,11 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn calculator(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn calculator(
+        &self,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         use assistant_protocol::MemoryAction;
         let preview = self.calculator_preview(cx);
         let hint = if self.showing_result {
@@ -346,16 +351,18 @@ impl Workspace {
         ];
         div()
             .flex()
-            .gap_4()
+            .gap_3()
+            .when(narrow, |d| d.flex_col())
             .flex_1()
             .min_h_0()
-            .pt_2()
+            .mx_2()
             .child(
                 div()
                     .id("calculator-keys")
+                    .min_h_0()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(3.))
                     .flex_1()
                     .min_w_0()
                     .overflow_y_scroll()
@@ -371,7 +378,10 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_shrink_0()
-                            .h(px(32.))
+                            .h(px(36.))
+                            .px_2()
+                            .rounded_md()
+                            .bg(palette::ink(0xf5f7fc))
                             .items_center()
                             .child(
                                 div()
@@ -428,7 +438,9 @@ impl Workspace {
                     .children(keys.into_iter().map(|row| {
                         div()
                             .flex()
-                            .flex_shrink_0()
+                            .flex_1()
+                            .min_h(px(27.))
+                            .max_h(px(58.))
                             .gap_2()
                             .children(row.iter().map(|&key| {
                                 let operator = !matches!(
@@ -442,14 +454,20 @@ impl Workspace {
                                     .aria_label(key)
                                     .cursor_pointer()
                                     .flex_1()
-                                    .h(px(35.))
+                                    .h_full()
                                     .rounded_lg()
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .bg(palette::ink(if operator { TINT } else { 0xf5f7fc }))
-                                    .text_color(palette::ink(if operator { ACCENT } else { INK }))
+                                    .text_color(palette::ink(if key == "C" {
+                                        RED
+                                    } else if operator {
+                                        ACCENT
+                                    } else {
+                                        INK
+                                    }))
                                     .hover(move |s| {
                                         s.bg(palette::ink(if key == "=" {
                                             0x3746bd
@@ -473,12 +491,13 @@ impl Workspace {
             .child(
                 div()
                     .id("history")
-                    .w(px(208.))
+                    .when(narrow, |d| d.max_h(px(116.)).w_full())
+                    .when(!narrow, |d| d.w(relative(0.29)).min_w(px(148.)))
                     .overflow_y_scroll()
-                    .border_l_1()
+                    .p_3()
+                    .rounded_xl()
+                    .border_1()
                     .border_color(palette::ink(LINE))
-                    .pl_4()
-                    .child(self.app_heading(Glyph::Calculator, "计算器", cx).mb_2())
                     .child(
                         div()
                             .text_sm()
@@ -495,8 +514,12 @@ impl Workspace {
                         )
                     })
                     .children(self.history.iter().enumerate().map(|(i, (expr, result))| {
-                        div().id(("calculation", i)).mt_2().children(
-                            [(true, expr.clone()), (false, format!("= {result}"))].map(
+                        div()
+                            .id(("calculation", i))
+                            .mt_2()
+                            .rounded_lg()
+                            .bg(palette::ink(0xf5f7fc))
+                            .children([(true, expr.clone()), (false, format!("= {result}"))].map(
                                 |(expression, label)| {
                                     div()
                                         .id(if expression {
@@ -526,8 +549,7 @@ impl Workspace {
                                             );
                                         }))
                                 },
-                            ),
-                        )
+                            ))
                     })),
             )
     }
@@ -537,6 +559,32 @@ impl Workspace {
 mod tests {
     use super::{Store, Workspace};
     use gpui_kit::{AppContext, TestAppContext, px, size};
+    #[gpui_kit::test]
+    fn title_search_opens_pages_and_filters_apps(cx: &mut TestAppContext) {
+        use gpui_kit::{base::Root, test::TestWindowExt};
+        cx.update(gpui_kit::init);
+        let handle = cx.open_window(size(px(1080.), px(700.)), |w, cx| {
+            let view = cx.new(|cx| Workspace::new(Store::temporary().unwrap(), w, cx));
+            Root::new(view, w, cx)
+        });
+        for (query, result) in [("计算器", "formula"), ("录", "tools-search")] {
+            cx.update_window(handle.into(), |_, w, cx| {
+                w.render_frame(cx);
+                w.click("title-search", cx);
+                w.input(query, cx);
+                w.press("enter", cx);
+            }).unwrap();
+            cx.run_until_parked();
+            cx.update_window(handle.into(), |_, w, cx| {
+                w.render_frame(cx);
+                let field = w.find(result);
+                if result == "tools-search" {
+                    assert_eq!(field.value(), Some(query));
+                }
+            }).unwrap();
+        }
+    }
+
     #[gpui_kit::test]
     fn keypad_and_enter(cx: &mut TestAppContext) {
         use gpui_kit::{base::Root, test::TestWindowExt};

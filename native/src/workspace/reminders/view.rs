@@ -133,22 +133,33 @@ impl Workspace {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap_1()
+            .gap_2()
+            .px_2()
+            .py_1()
             .child(
-                div()
-                    .w(px(200.))
-                    .child(Input::new(&self.alerts.search).id("reminder-search")),
+                div().flex_1().min_w(px(160.)).max_w(px(320.)).child(
+                    Input::new(&self.alerts.search)
+                        .id("reminder-search")
+                        .cleanable(true)
+                        .prefix(Icon::new(Glyph::Search).size(px(15.))),
+                ),
             )
             .child(
                 div()
                     .id("reminder-kinds")
+                    .p_1()
+                    .rounded_lg()
+                    .bg(palette::ink(0xf5f7fc))
+                    .flex_wrap()
                     .flex()
                     .items_center()
                     .children(KINDS.map(|(kind, label)| {
                         let selected = self.alerts.kind == kind;
                         div()
                             .rounded_lg()
-                            .when(selected, |d| d.bg(palette::ink(TINT)))
+                            .when(selected, |d| {
+                                d.bg(palette::surface()).font_weight(FontWeight::SEMIBOLD)
+                            })
                             .child(
                                 action(label, if selected { ACCENT } else { MUTED }).on_click(
                                     cx.listener(move |this, _, _, cx| {
@@ -201,13 +212,12 @@ impl Workspace {
                 },
             )));
         }
-        toolbar = toolbar.child(primary("新增提醒").on_click(cx.listener(|this, _, w, cx| {
-            this.invoke(Command::OpenReminderDraft { id: None }, w, cx)
-        })));
+
         div()
             .flex()
             .flex_col()
             .gap_1()
+            .flex_shrink_0()
             .child(toolbar)
             .when(result.due_ids.len() > 1, |d| {
                 let ids = &result.due_ids;
@@ -267,6 +277,10 @@ impl Workspace {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
+                    .px_2()
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(palette::ink(LINE))
                     .children(TABS.map(|(filter, label)| {
                         let selected = self.alerts.filter == filter;
                         div()
@@ -281,11 +295,16 @@ impl Workspace {
                             .text_color(palette::ink(if selected { ACCENT } else { MUTED }))
                             .when(selected, |d| d.bg(palette::ink(TINT)))
                             .hover(|d| d.bg(palette::ink(TINT)))
-                            .child(format!(
-                                "{}  {}",
-                                palette::tr(label),
-                                result.counts[filter as usize]
-                            ))
+                            .gap_2()
+                            .child(palette::tr(label))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .px_1()
+                                    .rounded_md()
+                                    .bg(palette::ink(0xf1f5fd))
+                                    .child(result.counts[filter as usize].to_string()),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.alerts.filter = filter;
                                 cx.notify();

@@ -138,6 +138,13 @@ impl Workspace {
             .gap_2()
             .flex_1()
             .min_h_0()
+            .child(
+                self.app_heading(Glyph::AlarmClock, "提醒", cx)
+                    .child(div().flex_1())
+                    .child(primary("新增提醒").on_click(cx.listener(|this, _, w, cx| {
+                        this.invoke(Command::OpenReminderDraft { id: None }, w, cx)
+                    }))),
+            )
             .child(self.reminder_toolbar(&result, cx))
             .when(result.rows.is_empty(), |d| {
                 d.child(
@@ -149,7 +156,20 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .text_color(palette::ink(MUTED))
-                        .child(Icon::new(Glyph::AlarmClock))
+                        .child(
+                            div()
+                                .size(px(56.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(palette::ink(TINT))
+                                .child(
+                                    Icon::new(Glyph::AlarmClock)
+                                        .size(px(26.))
+                                        .text_color(palette::ink(ACCENT)),
+                                ),
+                        )
                         .child(palette::tr(if self.alerts.items.is_empty() {
                             "还没有提醒"
                         } else {
@@ -160,6 +180,7 @@ impl Workspace {
             .child(
                 div()
                     .id("reminder-list")
+                    .when(result.rows.is_empty(), |d| d.hidden())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -198,11 +219,15 @@ impl Workspace {
                         let full = r.text.clone();
                         div()
                             .id(("alarm", id as u64))
+                            .px_3()
+                            .mb_2()
+                            .rounded_lg()
+                            .border_1()
+                            .when(due, |d| d.bg(palette::ink(0xffeeee)))
                             .flex()
                             .flex_col()
                             .gap_1()
                             .py_2()
-                            .border_b_1()
                             .border_color(palette::ink(LINE))
                             .child(
                                 div()
@@ -212,6 +237,7 @@ impl Workspace {
                                     .child(
                                         div()
                                             .id(("alert-text", id as u64))
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()

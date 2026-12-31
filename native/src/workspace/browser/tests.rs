@@ -84,10 +84,10 @@ fn browser_preferences(cx: &mut gpui_kit::TestAppContext) {
         w.click("新建标签", cx);
         assert_eq!(view.read(cx).browser.tabs.len(), 2);
         w.click("定制浏览器", cx);
-        w.click("顶部", cx);
-        w.click("标准", cx);
-        w.click("显示", cx);
-        w.click("必应", cx);
+        w.click("左侧", cx);
+        w.click("紧凑", cx);
+        w.click("隐藏", cx);
+        w.click("Google", cx);
         w.click("home-url", cx);
         w.input("example.org", cx);
         w.click("保存主页", cx);

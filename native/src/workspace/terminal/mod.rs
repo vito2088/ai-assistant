@@ -557,22 +557,10 @@ impl Workspace {
                             .text_color(rgb(muted))
                             .hover(move |s| s.text_color(rgb(fg)))
                             .child(palette::tr("选择目录"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                let picker = cx.prompt_for_paths(PathPromptOptions {
-                                    files: false,
-                                    directories: true,
-                                    multiple: false,
-                                    prompt: Some("选择启动目录".into()),
-                                });
-                                cx.spawn(async move |weak, cx| {
-                                    if let Ok(Ok(Some(paths))) = picker.await {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            this.terminals.folder = paths.into_iter().next();
-                                            cx.notify();
-                                        });
-                                    }
-                                })
-                                .detach();
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.choose_directory(this.terminals.dir(), |app, path| {
+                                    app.terminals.folder = Some(path);
+                                }, w, cx);
                             })),
                     ),
             )
@@ -660,7 +648,7 @@ impl Workspace {
                     cx.notify()
                 })),
             );
-        body.child(header)
+        body.relative().child(header)
         .child(div().id("terminal-launcher").flex_1().min_h_0().overflow_y_scroll().child(
             div().flex().flex_col().gap_4().pb_3()
             .when(settings,|d|d.child(div().flex().flex_wrap().items_center().gap_2().bg(palette::ink(0xf6f8fc)).rounded_lg().p_2()
@@ -674,6 +662,7 @@ impl Workspace {
                 .child(div().text_xs().text_color(palette::ink(MUTED))
                 .child("首次连接请核对 SHA256 指纹。密钥变化时拒绝连接。远程文件需已信任的主机和密钥登录。")))
             .child(self.profile_panel(cx))))
+        .children(self.directory_dialog(cx))
     }
 
     pub(super) fn close_shell(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {

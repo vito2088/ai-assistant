@@ -1,6 +1,5 @@
 //! A single desktop copy, without opening a Windows Graphics Capture session.
 use windows::Win32::Graphics::Gdi::*;
-use windows_capture::monitor::Monitor;
 
 struct Bitmap {
     screen: HDC,
@@ -26,7 +25,7 @@ pub fn capture(display_id: usize) -> Result<DesktopFrame,String> {
 }
 
 pub fn capture_display(display_id: usize, wait_for_compositor: bool) -> Result<DesktopFrame,String> {
-    let monitor=Monitor::from_index(display_id).map_err(|e|e.to_string())?;
+    let monitor=super::tools::native::selected_monitor(display_id)?;
     let mut info=MONITORINFO {cbSize:std::mem::size_of::<MONITORINFO>() as u32,..Default::default()};
     // All handles and the DIB pointer stay on this thread and are released on every exit path.
     unsafe {

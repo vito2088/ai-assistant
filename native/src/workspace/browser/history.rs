@@ -1,8 +1,11 @@
-use super::super::{ACCENT, MUTED, RED, TINT, action};
+use super::super::{ACCENT, LINE, MUTED, RED, TINT, action};
 use super::*;
 use assistant_protocol::{BrowserAction as Op, HistoryRange};
 use chrono::{DateTime, Local, NaiveDate};
-use gpui_kit::{component::input::Input, prelude::*};
+use gpui_kit::{
+    component::{Icon, IconName, input::Input},
+    prelude::*,
+};
 
 fn in_range(range: HistoryRange, today: NaiveDate, date: Option<NaiveDate>) -> bool {
     let days = match range {
@@ -286,20 +289,32 @@ impl Workspace {
             cards = cards.child(
                 div()
                     .id(("recent", seen.len()))
-                    .w(px(122.))
+                    .w(px(202.))
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .border_1()
+                    .border_color(palette::ink(LINE))
                     .px_2()
-                    .py_1()
-                    .rounded_md()
+                    .py_2()
+                    .rounded_lg()
                     .cursor_pointer()
-                    .bg(palette::ink(0xf6f8fc))
+                    .bg(palette::surface())
+                    .child(super::ui::site_mark(&host))
                     .hover(|d| d.bg(palette::ink(TINT)))
-                    .child(div().truncate().text_sm().child(row.label()))
                     .child(
                         div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(palette::ink(MUTED))
-                            .child(host),
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().text_sm().child(row.label()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(palette::ink(MUTED))
+                                    .child(host),
+                            ),
                     )
                     .on_click(
                         cx.listener(move |this, _, w, cx| this.browser.open(target.clone(), w, cx)),
@@ -317,7 +332,13 @@ impl Workspace {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("最近访问"),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child("最近访问")
+                    .child(action("查看全部历史", ACCENT).on_click(
+                        cx.listener(|this, _, w, cx| this.run_browser(Op::History {}, w, cx)),
+                    )),
             )
             .child(cards)
     }
@@ -331,17 +352,23 @@ impl Workspace {
             .overflow_y_scroll();
         let mut found = 0;
         let mut previous = None;
+        let today = Local::now().date_naive();
         for (i, row, timestamp) in h.filtered(cx) {
             let day = timestamp.map(|date| date.date_naive());
             if found == 0 || previous != day {
                 previous = day;
                 let label = day
-                    .map(|d| d.to_string())
+                    .map(|d| match (today - d).num_days() {
+                        0 => format!("今天  ·  {d}"),
+                        1 => format!("昨天  ·  {d}"),
+                        _ => d.to_string(),
+                    })
                     .unwrap_or_else(|| palette::tr("未知日期").to_string());
                 list = list.child(
                     div()
-                        .pt_2()
-                        .pb_1()
+                        .mt_3()
+                        .py_2()
+                        .text_color(palette::ink(MUTED))
                         .px_2()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -360,29 +387,59 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .py_1()
-                    .rounded_md()
+                    .pr_2()
+                    .bg(palette::surface())
+                    .rounded_lg()
+                    .mb_1()
                     .hover(|d| d.bg(palette::ink(TINT)))
                     .child(
                         div()
                             .id("visit-url")
+                            .flex()
+                            .items_center()
+                            .gap_3()
                             .flex_1()
                             .min_w_0()
                             .cursor_pointer()
-                            .px_2()
-                            .child(div().truncate().text_sm().child(row.label()))
+                            .p_2()
                             .child(
                                 div()
-                                    .truncate()
+                                    .w(px(44.))
+                                    .flex_shrink_0()
                                     .text_xs()
                                     .text_color(palette::ink(MUTED))
-                                    .child(url.clone()),
+                                    .child(date),
+                            )
+                            .child(super::ui::site_mark(
+                                Url::parse(&url)
+                                    .ok()
+                                    .and_then(|u| u.host_str().map(str::to_owned))
+                                    .as_deref()
+                                    .unwrap_or_default(),
+                            ))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(row.label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(palette::ink(MUTED))
+                                            .child(url.clone()),
+                                    ),
                             )
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.browser.open(url.clone(), w, cx)
                             })),
                     )
-                    .child(div().text_xs().text_color(palette::ink(MUTED)).child(date))
                     .child(
                         action("移除", MUTED).on_click(cx.listener(move |this, _, _, cx| {
                             this.browser.visits.remove(&this.store, Some(&remove));
@@ -392,104 +449,142 @@ impl Workspace {
             );
         }
         if found == 0 {
-            list = list.child(div().text_sm().child(if h.rows.is_empty() {
-                "暂无历史记录"
-            } else {
-                "没有匹配的记录"
-            }));
+            list = list.child(
+                div()
+                    .mt_5()
+                    .p_5()
+                    .rounded_xl()
+                    .bg(palette::surface())
+                    .text_center()
+                    .text_color(palette::ink(MUTED))
+                    .text_sm()
+                    .child(if h.rows.is_empty() {
+                        "暂无历史记录"
+                    } else {
+                        "没有匹配的记录，试试其他关键词或时间范围"
+                    }),
+            );
         }
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .gap_2()
-            .p_3()
+            .bg(palette::ink(0xf6f8fc))
+            .items_center()
+            .p_4()
             .child(
                 div()
+                    .w_full()
+                    .max_w(px(840.))
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
                     .gap_2()
-                    .child(div().flex_1().child("浏览历史"))
-                    .when(!h.rows.is_empty() && !h.clearing, |d| {
-                        d.child(action("清空历史记录", RED).on_click(cx.listener(
-                            |this, _, w, cx| this.run_browser(Op::PromptClearHistory {}, w, cx),
-                        )))
-                    })
-                    .child(action("返回网页", ACCENT).on_click(
-                        cx.listener(|this, _, w, cx| this.run_browser(Op::History {}, w, cx)),
-                    )),
-            )
-            .when(h.failed, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(palette::ink(RED))
-                        .child("无法保存历史记录的更改"),
-                )
-            })
-            .when(h.clearing, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .text_sm()
-                        .child("清空全部访问记录和地址建议？书签会保留。")
-                        .child(
-                            action("取消", MUTED).on_click(cx.listener(|this, _, _, cx| {
-                                this.browser.visits.clearing = false;
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            action("确认清空", RED).on_click(cx.listener(|this, _, _, cx| {
-                                if this.browser.visits.clearing {
-                                    this.browser.visits.remove(&this.store, None);
-                                    cx.notify();
-                                }
-                            })),
-                        ),
-                )
-            })
-            .when(!h.clearing, |d| {
-                let ranges = [
-                    (HistoryRange::All, "全部时间"),
-                    (HistoryRange::Today, "今天"),
-                    (HistoryRange::Last7Days, "近 7 天"),
-                    (HistoryRange::Last30Days, "近 30 天"),
-                ];
-                d.child(Input::new(&h.query).id("visit-query").cleanable(true))
                     .child(
                         div()
-                            .id("visit-ranges")
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap_1()
-                            .children(ranges.map(|(range, label)| {
-                                let selected = h.range == range;
-                                div()
-                                    .rounded_lg()
-                                    .when(selected, |d| d.bg(palette::ink(TINT)))
-                                    .child(
-                                        action(label, if selected { ACCENT } else { MUTED })
-                                            .on_click(cx.listener(move |this, _, w, cx| {
-                                                this.run_browser(Op::FilterHistory { range }, w, cx)
-                                            })),
-                                    )
-                            }))
-                            .child(div().flex_1())
+                            .gap_2()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(palette::ink(MUTED))
-                                    .child(format!("{found} / {}", h.rows.len())),
-                            ),
+                                    .flex_1()
+                                    .text_xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("浏览历史"),
+                            )
+                            .when(!h.rows.is_empty() && !h.clearing, |d| {
+                                d.child(action("清空历史记录", RED).on_click(cx.listener(
+                                    |this, _, w, cx| {
+                                        this.run_browser(Op::PromptClearHistory {}, w, cx)
+                                    },
+                                )))
+                            })
+                            .child(action("返回网页", ACCENT).on_click(cx.listener(
+                                |this, _, w, cx| this.run_browser(Op::History {}, w, cx),
+                            ))),
                     )
-                    .child(list)
-            })
+                    .when(h.failed, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(palette::ink(RED))
+                                .child("无法保存历史记录的更改"),
+                        )
+                    })
+                    .when(h.clearing, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .text_sm()
+                                .child("清空全部访问记录和地址建议？书签会保留。")
+                                .child(action("取消", MUTED).on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.browser.visits.clearing = false;
+                                        cx.notify();
+                                    },
+                                )))
+                                .child(action("确认清空", RED).on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        if this.browser.visits.clearing {
+                                            this.browser.visits.remove(&this.store, None);
+                                            cx.notify();
+                                        }
+                                    },
+                                ))),
+                        )
+                    })
+                    .when(!h.clearing, |d| {
+                        let ranges = [
+                            (HistoryRange::All, "全部时间"),
+                            (HistoryRange::Today, "今天"),
+                            (HistoryRange::Last7Days, "近 7 天"),
+                            (HistoryRange::Last30Days, "近 30 天"),
+                        ];
+                        d.child(
+                            Input::new(&h.query)
+                                .id("visit-query")
+                                .prefix(Icon::new(IconName::Search).size(px(16.)))
+                                .cleanable(true),
+                        )
+                        .child(
+                            div()
+                                .id("visit-ranges")
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .children(ranges.map(|(range, label)| {
+                                    let selected = h.range == range;
+                                    div()
+                                        .rounded_lg()
+                                        .when(selected, |d| d.bg(palette::ink(TINT)))
+                                        .child(
+                                            action(label, if selected { ACCENT } else { MUTED })
+                                                .on_click(cx.listener(move |this, _, w, cx| {
+                                                    this.run_browser(
+                                                        Op::FilterHistory { range },
+                                                        w,
+                                                        cx,
+                                                    )
+                                                })),
+                                        )
+                                }))
+                                .child(div().flex_1())
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(palette::ink(MUTED))
+                                        .child(format!("{found} / {}", h.rows.len())),
+                                ),
+                        )
+                        .child(list)
+                    }),
+            )
     }
 }
 

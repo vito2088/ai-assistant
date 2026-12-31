@@ -1,5 +1,6 @@
 use super::*;
 use assistant_protocol::BrowserAction;
+use gpui_kit::base::ElementExt as _;
 
 #[derive(Clone, Copy)]
 enum Target {
@@ -136,9 +137,38 @@ impl Workspace {
         }
         result
     }
+    fn displayed_group(&self) -> Option<&str> {
+        if self.collapsed {
+            self.rail_menu.as_deref()
+        } else {
+            self.open_group.as_deref()
+        }
+    }
+
+    fn hover_group(&mut self, id: &'static str, inside: bool, cx: &mut Context<Self>) {
+        if inside {
+            self.rail_dismiss = None;
+            if self.displayed_group() != Some(id) {
+                self.rail_menu = Some(id.into());
+                cx.notify();
+            }
+        } else if self.rail_menu.as_deref() == Some(id) {
+            // Leave enough time to cross the gap between icon and panel.
+            self.rail_dismiss = Some(cx.spawn(async move |weak, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(200))
+                    .await;
+                let _ = weak.update(cx, |this, cx| {
+                    this.rail_menu = None;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
     pub(super) fn opened_state(&self) -> Value {
         Value::Array(self.live_sections().into_iter().map(|s|json!({
-            "group":s.id,"count":s.items.len(),"expanded":self.open_group.as_deref()==Some(s.id)
+            "group":s.id,"count":s.items.len(),"expanded":self.displayed_group()==Some(s.id)
         })).collect())
     }
     pub(in crate::workspace) fn set_open_group(
@@ -151,7 +181,12 @@ impl Workspace {
                 "没有此窗口组"
             );
         }
-        self.open_group = group;
+        if self.collapsed {
+            self.rail_dismiss = None;
+            self.rail_menu = group;
+        } else {
+            self.open_group = group;
+        }
         Ok(())
     }
     fn activate_item(&mut self, target: Target, w: &mut Window, cx: &mut Context<Self>) {
@@ -208,7 +243,7 @@ impl Workspace {
     }
     fn group_rows(&self, section: Section, cx: &mut Context<Self>) -> Div {
         let Section { id, name, items } = section;
-        let expanded = self.open_group.as_deref() == Some(id);
+        let expanded = self.displayed_group() == Some(id);
         let short = self.collapsed;
         let label = palette::tr(name);
         let icon = groups().into_iter().find(|g| g.id == id).unwrap().icon;
@@ -217,14 +252,39 @@ impl Workspace {
             div()
                 .id(format!("opened-group-{id}"))
                 .role(Role::Button)
-                .aria_label(format!("已打开 · {label}"))
+                .aria_label(format!("已打开 · {label} ({})", items.len()))
                 .flex()
                 .items_center()
                 .h(px(29.))
                 .rounded_md()
                 .gap(px(4.))
                 .cursor_pointer()
-                .when(short, |d| d.justify_center())
+                .when(short, |d| {
+                    d.relative()
+                        .justify_center()
+                        .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
+                            this.hover_group(id, *inside, cx)
+                        }))
+                        .when(expanded, |d| d.bg(palette::ink(TINT)))
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(0.))
+                                .right(px(0.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .min_w(px(14.))
+                                .h(px(14.))
+                                .px(px(3.))
+                                .bg(palette::ink(ACCENT))
+                                .text_color(rgb(0xffffff))
+                                .text_size(px(10.))
+                                .line_height(px(14.))
+                                .child(items.len().to_string()),
+                        )
+                })
                 .when(!short, |d| d.px_2())
                 .when(current && (!expanded || short), |d| {
                     d.bg(palette::ink(TINT))
@@ -263,11 +323,10 @@ impl Workspace {
                             .text_color(palette::ink(MUTED)),
                         )
                 })
-                .tooltip(move |w, cx| component::tooltip::Tooltip::new(label).build(w, cx))
+                .when(!short, |d| {
+                    d.tooltip(move |w, cx| component::tooltip::Tooltip::new(label).build(w, cx))
+                })
                 .on_click(cx.listener(move |this, _, w, cx| {
-                    if short {
-                        this.invoke(Command::SetSidebar { collapsed: false }, w, cx)
-                    }
                     this.invoke(
                         Command::SetOpenGroup {
                             group: (!expanded || short).then(|| id.to_string()),
@@ -277,7 +336,10 @@ impl Workspace {
                     )
                 })),
         );
-        if expanded && !short {
+        if expanded {
+            let mut entries = div().flex().flex_col().gap(px(1.));
+            let count = items.len();
+
             for (index, item) in items.into_iter().enumerate() {
                 let target = item.target;
                 let hint = item.label;
@@ -290,7 +352,7 @@ impl Workspace {
                 } else {
                     hint.clone()
                 };
-                rows = rows.child(
+                entries = entries.child(
                     div()
                         .id((id, index))
                         .pl(px(15.))
@@ -340,10 +402,58 @@ impl Workspace {
                         .tooltip(move |w, cx| {
                             component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
                         })
-                        .on_click(
-                            cx.listener(move |this, _, w, cx| this.activate_item(target, w, cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.rail_menu = None;
+                            this.activate_item(target, w, cx);
+                            cx.notify();
+                        })),
                 );
+            }
+            if short {
+                let bounds = self.rail_bounds.clone();
+                let panel = div()
+                    .id(format!("rail-menu-{id}"))
+                    .occlude()
+                    .w(px(244.))
+                    .p_1()
+                    .rounded_lg()
+                    .shadow_lg()
+                    .bg(palette::ink(0xffffff))
+                    .border_1()
+                    .border_color(palette::ink(LINE))
+                    .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
+                        this.hover_group(id, *inside, cx)
+                    }))
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.rail_menu = None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .text_xs()
+                            .text_color(palette::ink(MUTED))
+                            .child(format!("{label} · {count}")),
+                    )
+                    .child(
+                        div()
+                            .id(format!("rail-scroll-{id}"))
+                            .max_h(px(270.))
+                            .overflow_y_scroll()
+                            .child(entries),
+                    );
+                rows =
+                    rows.relative().child(deferred(
+                        anchored()
+                            .snap_to_window_with_margin(px(6.))
+                            .offset(point(px(51.), px(0.)))
+                            .child(panel.on_prepaint(move |rect, _, _| {
+                                bounds.set(Some(rect.dilate(px(1.))))
+                            })),
+                    ));
+            } else {
+                rows = rows.child(entries);
             }
         }
         rows
@@ -356,21 +466,14 @@ impl Workspace {
         list
     }
     pub(in crate::workspace) fn workspace_home(&self, cx: &mut Context<Self>) -> Div {
-        let mut content = div()
+        let content = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .gap_3()
             .child(self.header());
-        let mut links = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .flex_shrink_0()
-            .bg(palette::ink(0xf6f8fc))
-            .rounded_lg()
-            .p_2();
+        let mut links = div().flex().flex_wrap().gap_2();
         for (page, name) in [
             (Page::Assistant, "AI 助手"),
             (Page::Files, "文件"),
@@ -379,28 +482,90 @@ impl Workspace {
             (Page::Notes, "笔记"),
             (Page::Tools, "全部应用"),
         ] {
-            if self.layout.available(page) {
-                links = links.child(action(name, ACCENT).on_click(cx.listener(
-                    move |this, _, w, cx| this.invoke(Command::Navigate { page }, w, cx),
-                )));
+            if self.layout.available(page)
+                && let Some(group) = groups().into_iter().find(|g| g.pages.contains(&page))
+            {
+                links = links.child(
+                    div()
+                        .id(name)
+                        .role(Role::Button)
+                        .aria_label(name)
+                        .flex()
+                        .flex_1()
+                        .min_w(px(106.))
+                        .h(px(52.))
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(palette::ink(LINE))
+                        .text_sm()
+                        .text_color(palette::ink(NAV_TEXT))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(palette::ink(TINT)).border_color(palette::ink(ACCENT)))
+                        .child(div().text_color(palette::ink(ACCENT)).child(
+                            if page == Page::Agenda {
+                                Icon::new(Glyph::Calendar).size(px(18.))
+                            } else {
+                                Icon::default().data(group.icon).size(px(18.))
+                            },
+                        ))
+                        .child(palette::tr(name))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.invoke(Command::Navigate { page }, w, cx)
+                        })),
+                );
             }
         }
-        content = content.child(links);
-        let mut body = div()
-            .id("home-activity")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let card = |title: &'static str, count: usize| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(260.))
+                .rounded_xl()
+                .border_1()
+                .border_color(palette::ink(LINE))
+                .p_3()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .pb_2()
+                        .border_b_1()
+                        .border_color(palette::ink(LINE))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(palette::tr(title)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .rounded_md()
+                                .px_2()
+                                .bg(palette::ink(TINT))
+                                .text_color(palette::ink(ACCENT))
+                                .child(count.to_string()),
+                        ),
+                )
+        };
+        let mut cards = div().flex().flex_wrap().items_start().gap_3().mt_3();
         if self.layout.feature("todo") {
-            body = body.child(
-                div()
-                    .py_2()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!(
-                        "待完成事项　{}",
-                        self.todos.iter().filter(|e| !e.done).count()
-                    )),
-            );
+            let count = self.todos.iter().filter(|e| !e.done).count();
+            let mut body = card("待完成事项", count).when(count == 0, |d| {
+                d.child(
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(palette::ink(MUTED))
+                        .child(palette::tr("暂无待办事项")),
+                )
+            });
             for e in self.todos.iter().filter(|e| !e.done).take(4) {
                 let id = e.id;
                 body = body.child(
@@ -421,23 +586,16 @@ impl Workspace {
                         })),
                 );
             }
+            cards = cards.child(body);
         }
         for section in self.live_sections() {
-            body = body.child(
-                div()
-                    .mt_3()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(palette::ink(LINE))
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(palette::tr(section.name)),
-            );
+            let mut body = card(section.name, section.items.len());
             for (idx, item) in section.items.into_iter().enumerate() {
                 let target = item.target;
                 body = body.child(
                     div()
                         .id((section.id, idx))
+                        .rounded_md()
                         .truncate()
                         .p_2()
                         .text_sm()
@@ -449,7 +607,16 @@ impl Workspace {
                         ),
                 );
             }
+            cards = cards.child(body);
         }
-        content.child(body)
+        content.child(
+            div()
+                .id("home-activity")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(links)
+                .child(cards),
+        )
     }
 }

@@ -17,7 +17,14 @@ fn colors(route: &str) -> (u32, u32) {
 
 impl Workspace {
     pub(super) fn apps_header(&self, system: bool, cx: &mut Context<Self>) -> Div {
-        let mut header = div().flex().items_center().flex_wrap().gap_2().pt_2();
+        let mut header = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_2()
+            .py_2()
+            .border_b_1()
+            .border_color(palette::ink(LINE));
         if self.layout.feature("systemApps") {
             header = header.child(
                 div()
@@ -159,7 +166,7 @@ impl Workspace {
         }
         let available = f32::from(width) - if self.collapsed { 56. } else { self.rail } - 40.;
         let compact = available < 670.;
-        let cols = if available < 350. {
+        let cols = if available < 390. {
             1
         } else if compact {
             2
@@ -172,24 +179,51 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll();
         if self.search.read(cx).value().trim().is_empty() {
-            let mut links = div().flex().gap_2().flex_wrap().pb_3();
+            let mut links = div().flex().gap_2().flex_wrap().pb_4();
             for (page, label, group) in [
-                (Page::Terminal,"终端","terminal"),(Page::Editor,"代码编辑器","editor"),
-                (Page::Ai,"AI 协作","ai"),(Page::Browser,"浏览器","browser")
+                (Page::Terminal, "终端", "terminal"),
+                (Page::Editor, "代码编辑器", "editor"),
+                (Page::Ai, "AI 协作", "ai"),
+                (Page::Browser, "浏览器", "browser"),
             ] {
                 if self.layout.available(page) {
-                    let pinned=self.layout.pinned(group);
-                    links=links.child(div().flex().items_center().rounded_lg().border_1()
-                        .border_color(palette::ink(LINE))
-                        .child(action(label, ACCENT).on_click(cx.listener(move|this,_,w,cx|{
-                            this.invoke(Command::Navigate{page},w,cx)
-                        })))
-                        .child(div().id(("pin-app",page as usize)).px_2().py_1().text_xs()
-                            .text_color(palette::ink(MUTED)).cursor_pointer()
-                            .child(if pinned{"取消固定"}else{"固定"})
-                            .on_click(cx.listener(move|this,_,w,cx|{
-                                this.invoke(Command::PinApplication{group:group.into(),pinned:!pinned},w,cx)
-                            }))));
+                    let pinned = self.layout.pinned(group);
+                    links = links.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(palette::ink(LINE))
+                            .child(action(label, ACCENT).on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    this.invoke(Command::Navigate { page }, w, cx)
+                                },
+                            )))
+                            .child(
+                                div()
+                                    .id(("pin-app", page as usize))
+                                    .border_l_1()
+                                    .border_color(palette::ink(LINE))
+                                    .hover(|s| s.bg(palette::ink(TINT)))
+                                    .px_2()
+                                    .py_1()
+                                    .text_xs()
+                                    .text_color(palette::ink(MUTED))
+                                    .cursor_pointer()
+                                    .child(if pinned { "取消固定" } else { "固定" })
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.invoke(
+                                            Command::PinApplication {
+                                                group: group.into(),
+                                                pinned: !pinned,
+                                            },
+                                            w,
+                                            cx,
+                                        )
+                                    })),
+                            ),
+                    );
                 }
             }
             list = list.child(links);
@@ -201,7 +235,7 @@ impl Workspace {
                 .pb(px(if compact { 10. } else { 15. }));
             for &(name, glyph, route) in row {
                 let (tint, accent) = colors(route);
-                let icon = if compact { 36. } else { 48. };
+                let icon = if compact { 34. } else { 42. };
                 let badge = div()
                     .flex_shrink_0()
                     .size(px(icon))
@@ -227,7 +261,7 @@ impl Workspace {
                         .aria_label(palette::tr(name))
                         .flex_1()
                         .min_w_0()
-                        .h(px(if compact { 72. } else { 108. }))
+                        .h(px(if compact { 68. } else { 88. }))
                         .flex()
                         .items_center()
                         .gap(px(if compact { 9. } else { 14. }))
@@ -248,7 +282,31 @@ impl Workspace {
                                 .min_w_0()
                                 .text_size(px(if compact { 14. } else { 15. }))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(palette::tr(name)),
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(palette::tr(name))
+                                .when(!compact, |d| {
+                                    d.child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::NORMAL)
+                                            .text_color(palette::ink(MUTED))
+                                            .truncate()
+                                            .child(palette::tr(match route {
+                                                "tools/screenshot" => "区域截图与标注",
+                                                "tools/recording" => "录制屏幕区域",
+                                                "calculator" => "算式计算与历史记录",
+                                                "reminders" => "倒计时与定时提醒",
+                                                "tools/colorPicker" => "拾取屏幕颜色",
+                                                "tools/drawing" => "自由绘制与导出",
+                                                "tools/largeFiles" => "查找占用空间的文件",
+                                                "tools/diskCleanup" => "查看容量与清理磁盘",
+                                                "tools/system" => "Windows 应用设置",
+                                                _ => "移动鼠标即可唤醒",
+                                            })),
+                                    )
+                                }),
                         )
                         .child(
                             Icon::new(Glyph::ChevronRight)

@@ -131,7 +131,7 @@ impl Workspace {
 
     // The cache belongs to the computer, not to a tab. Coalesce concurrent
     // refreshes and never change the current folder when a read finishes.
-    fn start_drive_scan(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_drive_scan(&mut self, cx: &mut Context<Self>) {
         let drives = &mut self.files.drives;
         if drives.loading {
             return;
@@ -538,5 +538,11 @@ mod tests {
             assert_eq!(files.history, [None, files.path.clone()]);
         })
         .unwrap();
+    }
+}
+
+impl Drives {
+    pub(super) fn paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.rows.iter().map(|volume| PathBuf::from(&volume.path))
     }
 }
